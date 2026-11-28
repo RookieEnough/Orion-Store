@@ -1400,11 +1400,11 @@
     <string name="new_tap_the_developer_s_name_on_an">Tap the developer\'s name on an app page to see every app they have in Orion.</string>
     <string name="new_the_name_on_your_phone_is_a">The %1$s on your phone is a newer version than this one, and Android won\'t go back to an older version. Uninstall it first if you really want this one.</string>
     <string name="new_the_downloaded_file_isn_t_a_working">The downloaded file isn\'t a working app. Delete it and download again.</string>
-    <string name="new_the_file_is_damaged">The file is damaged</string>
-    <string name="new_the_silent_install_needs_shizuku_running_and">The silent install needs Shizuku running and allowed. Open Shizuku, start it, then try again.</string>
-    <string name="new_there_isn_t_enough_free_space_to">There isn\'t enough free space to install %1$s. Delete a few things and try again.</string>
-    <string name="new_this_name_needs_a_newer_android_version">This %1$s needs a newer Android version than your phone has.</string>
-    <string name="new_this_name_was_built_for_a_different">This %1$s was built for a different phone processor. Pick another architecture on the app page.</string>
+    <string name="new_the_file_is_damaged">Le fichier est endommagé</string>
+    <string name="new_the_silent_install_needs_shizuku_running_and">L\'installation silencieuse nécessite que Shizuku soit en cours d\'exécution et autorisé. Ouvrez Shizuku, lancez-le, puis réessayez.</string>
+    <string name="new_there_isn_t_enough_free_space_to">L\'espace disponible est insuffisant pour installer %1$s. Supprimez quelques fichiers, puis réessayez.</string>
+    <string name="new_this_name_needs_a_newer_android_version">Cette application %1$s nécessite une version d\'Android plus récente que celle installée sur votre téléphone.</string>
+    <string name="new_this_name_was_built_for_a_different">Ce %1$s a été conçu pour un processeur de téléphone différent. Choisissez une autre architecture sur la page de l\'application.</string>
     <string name="new_this_won_t_install_over_your_name">This won\'t install over your %1$s</string>
     <string name="new_try_anyway">Try anyway</string>
     <string name="new_uninstall_current">Uninstall current</string>
