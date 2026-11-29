@@ -24,8 +24,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Background auto-update: the job survives reboots, and Android 12+ lets Orion update apps it installed without a prompt -->
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Auto-update re-schedules when Orion opens; removing boot & implicit phone-state permissions avoids false scanner flags -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" tools:node="remove" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Android TV (beta): installable on TVs, which have no touchscreen; phones and tablets stay the main target -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -38,6 +39,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:banner="@drawable/tv_banner"
+        android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.Orion.Splash">
@@ -71,7 +73,7 @@
         <activity
             android:name=".ui.ApkInstallActivity"
             android:exported="true"
-            android:label="Install with Orion"
+            android:label="@string/app_install_with_orion"
             android:launchMode="singleInstance"
             android:taskAffinity=""
             android:excludeFromRecents="true"
@@ -253,6 +255,7 @@
             <meta-data android:name="com.unity3d.services.core.configuration.AdsSdkInitializer" tools:node="remove" />
         </provider>
         <service android:name="com.unity3d.ads.adplayer.AdTaskRemovalDetectionService" tools:node="remove" />
+        <receiver android:name="androidx.work.impl.background.systemalarm.RescheduleReceiver" tools:node="remove" />
         <service android:name=".platform.DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
         <receiver android:name=".platform.AdbPairReceiver" android:exported="false" />
         <service android:name=".AutoUpdateJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />

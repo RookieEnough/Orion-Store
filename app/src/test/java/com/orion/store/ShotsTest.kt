@@ -54,13 +54,13 @@ class ShotsTest {
         java.io.File("build/shots").mkdirs(); org.robolectric.shadows.ShadowLog.stream = java.io.PrintStream(java.io.File("build/shots/log.txt"))
         SingletonImageLoader.setUnsafe { ImageLoader.Builder(it).allowHardware(false).imageDecoderEnabled(false).build() }
         val vm = MainViewModel(ApplicationProvider.getApplicationContext())
-        vm.set { it.copy(hasSeenModernUITutorial = true, seenNativeWelcome = true, theme = System.getProperty("orion.theme") ?: "light") }
+        vm.set { it.copy(hasSeenModernUITutorial = true, seenNativeWelcome = true, seenFlags = it.seenFlags + "tour=1" + "guide=${com.orion.store.ui.STORE_VERSION}", theme = System.getProperty("orion.theme") ?: "light") }
         if (System.getProperty("orion.shots").orEmpty().contains("ann")) vm.announceNow = true
         rule.mainClock.autoAdvance = false
         rule.setContent { OrionRoot(vm) }
         var waited = 0L
         while ((vm.loading || vm.allApps().isEmpty()) && waited < 60_000) { pump(500); waited += 500 }
-        pump(4000); vm.overlays.clear()
+        pump(4000); vm.overlays.clear(); vm.guidePrompt = false; vm.tour = false
         return vm
     }
 
@@ -150,14 +150,19 @@ class ShotsTest {
         val vm = boot()
         fun shot(name: String, setup: () -> Unit) {
             if ("all" !in want && name !in want) return
-            setup(); pump(3500)
+            vm.guidePrompt = false; vm.tour = false
+            setup(); vm.guidePrompt = false; pump(3500)
             captureScreenRoboImage("build/shots/$name.png", roborazziOptions = opts)
         }
-        shot("home") { vm.navTo(Tab.ANDROID) }
+        shot("home") { vm.navTo(Tab.ANDROID); vm.switchDock(0) }
+        shot("dock2") { vm.navTo(Tab.ANDROID); vm.switchDock(1) }
+        shot("dockbar") { vm.set { it.copy(navDock = "bar") }; vm.navTo(Tab.ANDROID); vm.switchDock(0) }
         shot("search") { vm.navTo(Tab.ANDROID); vm.search("youtube") }
         shot("classic") { vm.set { it.copy(storeLayout = "classic") } }
         shot("classicaz") { vm.set { it.copy(storeLayout = "classic") }; vm.sort(com.orion.store.data.SortOption.NAME_ASC) }
         shot("network") { vm.openSettings("network") }
+        shot("orbitsettings") { vm.openSettings("orbit") }
+        shot("sounds") { vm.openSettings("sounds") }
         shot("backup") { vm.openSettings("identity") }
         shot("modern") { vm.set { it.copy(storeLayout = "modern") } }
         shot("pc") { vm.navTo(Tab.PC) }
@@ -172,9 +177,11 @@ class ShotsTest {
         shot("tvend") { vm.navTo(Tab.TV); end() }
         shot("aboutend") { vm.navTo(Tab.ABOUT); end() }
         shot("settings") { vm.openSettings() }
-        shot("settingsend") { vm.openSettings(); pump(1500); end(last = true) }
-        shot("visuals") { vm.openSettings("visuals") }
-        shot("palette") { vm.openSettings("visuals"); vm.set { it.copy(palette = "ocean", theme = "dusk") } }
+        shot("settingslite") { vm.overlays.clear(); vm.tour = false; vm.set { it.copy(perfMode = "lite") }; vm.openSettings() }
+        shot("settingsend") { vm.set { it.copy(perfMode = "balanced") }; vm.openSettings(); pump(1500); end(last = true) }
+        shot("visuals") { vm.set { it.copy(perfMode = "balanced") }; vm.openSettings("visuals") }
+        shot("visualslite") { vm.overlays.clear(); vm.tour = false; vm.set { it.copy(perfMode = "lite") }; vm.openSettings("visuals") }
+        shot("palette") { vm.set { it.copy(perfMode = "balanced") }; vm.openSettings("visuals"); vm.set { it.copy(palette = "ocean", theme = "dusk") } }
         shot("xtra") { vm.settingsMenu = "installer" }
         shot("vt") { vm.close(Overlay.SETTINGS); vm.vtTarget = vm.allApps().first { it.platform == "Android" } }
         shot("submit") { vm.vtTarget = null; vm.open(Overlay.SUBMISSION) }
@@ -215,6 +222,39 @@ class ShotsTest {
         shot("aisettings") { vm.overlays.clear(); vm.set { it.copy(storeLayout = "modern", compactMode = false) }; pump(800); vm.openSettings("interface"); pump(2500)
             rule.onAllNodesWithText("Provider and key").onFirst().performScrollTo().performClick() }
         shot("guidechips") { vm.overlays.clear(); pump(800); vm.open(Overlay.GUIDE); pump(2500); end() }
+        shot("doubledock") {
+            vm.overlays.clear(); vm.tour = false
+            vm.set { it.copy(storeLayout = "modern", dock2Enabled = true, navDock = "pill") }
+            vm.openSettings("visuals"); pump(2000)
+            rule.onAllNodesWithText("Arrange docks").onFirst().performScrollTo().performClick()
+            pump(1500)
+        }
+        shot("relay") {
+            vm.overlays.clear(); vm.tour = false
+            vm.set { it.copy(navDock = "pill") }
+            vm.shizuCache = com.orion.store.data.ShizuCache(
+                fetchedAt = System.currentTimeMillis(),
+                apps = listOf(
+                    com.orion.store.data.ShizuAppSummary(slug = "hail", name = "Hail", description = "Freeze Android apps via Shizuku or Dhizuku", license = "GPL-3.0", isRecommended = true, dhizukuDeclared = true, packageName = "com.aistra.hail", versionName = "1.8.0", categorySlug = "apps/app-managers", authorName = "aistra0528", stars = 4200),
+                    com.orion.store.data.ShizuAppSummary(slug = "installwithoptions", name = "InstallWithOptions", description = "Install APKs using Shizuku with advanced flags", license = "GPL-3.0", isRecommended = true, packageName = "dev.zwander.installwithoptions", versionName = "0.7.0", categorySlug = "apps/app-managers", authorName = "zacharee", stars = 1850),
+                ),
+                categories = listOf(com.orion.store.data.ShizuCategoryNode(slug = "apps/app-managers", name = "App Managers", appCount = 2)),
+                trending = listOf(com.orion.store.data.ShizuTrendingItem(slug = "hail", installs = 1200, delta = 120)),
+            )
+            vm.navTo(Tab.SHIZU)
+        }
+        shot("magisk") {
+            vm.overlays.clear(); vm.tour = false
+            vm.set { it.copy(navDock = "pill") }
+            vm.magiskCache = com.orion.store.data.MagiskCache(
+                fetchedAt = System.currentTimeMillis(),
+                modules = listOf(
+                    com.orion.store.data.MagiskModule(id = "zygisk_lsposed", name = "LSPosed", version = "v1.9.3", versionCode = 7024, author = "LSPosed", description = "Zygisk ART hooking framework for Android", minApi = 27, verified = true, stars = 980, size = 2400000L, sourceUrl = "https://github.com/JingMatrix/LSPosed", zipUrl = "https://github.com/JingMatrix/LSPosed/releases/download/v1.9.3/LSPosed.zip"),
+                    com.orion.store.data.MagiskModule(id = "playintegrityfix", name = "Play Integrity Fix", version = "v18.0", versionCode = 18000, author = "chiteroman", description = "Pass Play Integrity basic and device verdicts", minApi = 26, verified = true, stars = 2100, size = 512000L),
+                ),
+            )
+            vm.navTo(Tab.MAGISK)
+        }
     }
 
     /** Small phone with a bigger font, like budget HiOS phones: -Pshots=smallcompact */

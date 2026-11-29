@@ -1,8 +1,6 @@
 package com.orion.store.ui
 
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
+import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -37,6 +35,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -45,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
+import com.orion.store.R
 import com.orion.store.data.*
 import com.orion.store.platform.AiError
 import com.orion.store.platform.AiProvider
@@ -52,14 +52,12 @@ import com.orion.store.platform.DlStatus
 import com.orion.store.platform.Downloads
 import com.orion.store.platform.LocalLlm
 import com.orion.store.platform.OrionAi
+import com.orion.store.platform.OrionSounds
+import com.orion.store.platform.SoundEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.concurrent.Executors
-import kotlin.math.PI
-import kotlin.math.exp
-import kotlin.math.sin
 
 /** One chat bubble. Replies stream in, so their text and apps are state; [raw] keeps the [12] markers for the next turn's context. */
 class AiMsg(val user: Boolean, text: String, apps: List<AppItem> = emptyList(), val error: Boolean = false) {
@@ -94,12 +92,13 @@ class AiSession {
         val s = vm.s; val p = OrionAi.provider(s.aiProvider); val local = p == AiProvider.LOCAL
         val history = messages.filter { !it.error && it.raw.isNotBlank() }.takeLast(if (local) 2 else 10)
         messages += AiMsg(true, q); val reply = AiMsg(false, ""); messages += reply; busy = true
-        if (s.aiSounds) AiSound.send(); vm.haptic(H.LIGHT)
+        vm.sound(SoundEvent.AI_SEND); vm.haptic(H.LIGHT, click = false)
         job = vm.viewModelScope.launch {
             try {
+                val guideText = guideText(vm.getApplication())
                 val all = vm.allApps()
                 val now = all.size * 31 + all.sumOf { it.id.hashCode() }
-                if (now != sig || system.isEmpty() || local != forLocal) { catalog = all; sig = now; forLocal = local; system = OrionAi.system(Device.isTv, all, GUIDE_TEXT, full = !local) }
+                if (now != sig || system.isEmpty() || local != forLocal) { catalog = all; sig = now; forLocal = local; system = OrionAi.system(Device.isTv, all, guideText, full = !local) }
                 // This message's local matches, plus what was already suggested so follow-ups like "something lighter" still have it
                 val earlier = history.flatMap { m -> m.apps.map { catalog.indexOf(it) } }.filter { it >= 0 }.takeLast(5)
                 val ids = (OrionAi.matches(catalog, q, if (local) 4 else 20) + earlier).distinct()
@@ -107,66 +106,36 @@ class AiSession {
                 val mine = catalog.withIndex().filter { it.value.id in s.installedVersions }.take(if (local) 6 else 60)
                     .joinToString("; ") { (i, a) -> "$i ${a.name}" + if (a.id in up) " (update ready)" else "" }.ifEmpty { "none" }
                 val turns = history.map { OrionAi.Turn(it.user, it.raw) } + OrionAi.Turn(true, q + "\n\nOn this phone: $mine\n" + OrionAi.describe(catalog, ids, if (local) 24 else 110) +
-                    if (local) OrionAi.guideMatches(GUIDE_TEXT, q, 3).joinToString("") { "\nOrion guide g$it ${GUIDE_TEXT[it].first}: ${GUIDE_TEXT[it].second}" } else "")
+                    if (local) OrionAi.guideMatches(guideText, q, 3).joinToString("") { "\nOrion guide g$it ${guideText[it].first}: ${guideText[it].second}" } else "")
                 val show: (String) -> Unit = { t -> reply.text = OrionAi.parse(t).reply }
-                val raw = if (local) LocalLlm.chat(vm.getApplication(), LocalLlm.model(s.aiLocalModel) ?: throw AiError("Pick an on-device model in AI settings."), system, turns, show)
+                val raw = if (local) LocalLlm.chat(vm.getApplication(), LocalLlm.model(s.aiLocalModel) ?: throw AiError(vm.getApplication<android.app.Application>().getString(R.string.ai_pick_on_device_model)), system, turns, show)
                     else OrionAi.stream(p, s.aiKeys[p.id].orEmpty(), s.aiModels[p.id].orEmpty(), s.aiBaseUrl, system, turns, show)
                 val ans = OrionAi.parse(raw)
                 reply.raw = raw; reply.text = ans.reply; reply.apps = ans.picks.mapNotNull { catalog.getOrNull(it) }.distinctBy { it.id }.take(6)
                 reply.features = ans.features.mapNotNull { GUIDE.getOrNull(it)?.second }.filter { it.go != null }.take(3)
-                if (vm.s.aiSounds) AiSound.receive(); vm.haptic(H.SUCCESS)
+                vm.sound(SoundEvent.AI_RECEIVE); vm.haptic(H.SUCCESS)
             } catch (e: CancellationException) {
                 if (reply.text.isBlank()) messages.remove(reply) else { reply.raw = reply.text; reply.stopped = true }
                 throw e
             } catch (e: Exception) {
                 messages.remove(reply)
-                messages += AiMsg(false, (e as? AiError)?.message ?: "Something went wrong: ${e.message ?: e.javaClass.simpleName}", error = true)
-                if (vm.s.aiSounds) AiSound.error(); vm.haptic(H.ERROR)
+                messages += AiMsg(false, (e as? AiError)?.message ?: vm.getApplication<android.app.Application>().getString(R.string.ai_something_went_wrong, e.message ?: e.javaClass.simpleName), error = true)
+                vm.sound(SoundEvent.AI_ERROR); vm.haptic(H.ERROR)
             } finally { busy = false }
         }
     }
 }
 
-private val GUIDE_TEXT by lazy { GUIDE.map { (c, f) -> "$c / ${f.title}" to f.body } }
-
-/** Short synthesized chimes for the chat: a rising blip on send, a bright arpeggio on reply, a soft drop on errors. */
-object AiSound {
-    private const val RATE = 44_100
-    private val player = Executors.newSingleThreadExecutor()
-    fun send() = play(listOf(659.25 to 45, 987.77 to 70))
-    fun receive() = play(listOf(523.25 to 60, 659.25 to 60, 783.99 to 60, 1046.5 to 150))
-    fun error() = play(listOf(392.0 to 80, 311.13 to 170))
-
-    private fun play(notes: List<Pair<Double, Int>>) = player.execute {
-        runCatching {
-            val pcm = ShortArray(notes.sumOf { RATE * it.second / 1000 } + RATE / 20); var at = 0
-            notes.forEachIndexed { i, (f, ms) ->
-                val n = RATE * ms / 1000; val tail = if (i == notes.lastIndex) RATE / 20 else 0
-                for (k in 0 until n + tail) {
-                    val t = k.toDouble() / RATE
-                    val env = minOf(1.0, k / (RATE * .004)) * exp(-3.2 * k / (n + tail))
-                    val v = (sin(2 * PI * f * t) + .22 * sin(4 * PI * f * t)) * env * .2
-                    if (at + k < pcm.size) pcm[at + k] = (pcm[at + k] + v * Short.MAX_VALUE).toInt().coerceIn(-32768, 32767).toShort()
-                }
-                at += n
-            }
-            val track = AudioTrack.Builder()
-                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                .setBufferSizeInBytes(pcm.size * 2).setTransferMode(AudioTrack.MODE_STATIC).build()
-            try { track.write(pcm, 0, pcm.size); track.play(); Thread.sleep(pcm.size * 1000L / RATE + 40) } finally { track.release() }
-        }
-    }
-}
+private fun guideText(ctx: android.content.Context): List<Pair<String, String>> = GUIDE.map { (c, f) -> "${ctx.getString(c)} / ${ctx.getString(f.title)}" to ctx.getString(f.body) }
 
 private val AI_SHAPES = listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Sunny, MaterialShapes.Clover4Leaf, MaterialShapes.Gem, MaterialShapes.Flower, MaterialShapes.SoftBurst)
 /** Starter prompts, a few per topic: one row of topics, three prompts for the picked one. */
-private val STARTERS = listOf(
-    Triple(Sym.MusicNote, "Music", listOf("Listen to music for free", "Download songs for offline", "A better YouTube Music")),
-    Triple(Sym.Movie, "Watch", listOf("Watch movies and shows", "YouTube without ads", "Stream anime")),
-    Triple(Sym.Shield, "Privacy", listOf("Block ads and trackers", "A private browser", "Secure messaging")),
-    Triple(Sym.SportsEsports, "Games", listOf("Play retro console games", "Games that work offline", "Emulate PlayStation games")),
-    Triple(Sym.Lightbulb, "Orion", listOf("How do I make my own palette?", "How do auto updates work?", "What can Guardian do?")),
+private val STARTERS: List<Triple<ImageVector, Int, List<Int>>> = listOf(
+    Triple(Sym.MusicNote, R.string.ai_starter_topic_music, listOf(R.string.ai_starter_music_free, R.string.ai_starter_music_offline, R.string.ai_starter_music_youtube)),
+    Triple(Sym.Movie, R.string.ai_starter_topic_watch, listOf(R.string.ai_starter_watch_movies, R.string.ai_starter_watch_youtube_no_ads, R.string.ai_starter_watch_anime)),
+    Triple(Sym.Shield, R.string.ai_starter_topic_privacy, listOf(R.string.ai_starter_privacy_block_ads, R.string.ai_starter_privacy_browser, R.string.ai_starter_privacy_messaging)),
+    Triple(Sym.SportsEsports, R.string.ai_starter_topic_games, listOf(R.string.ai_starter_games_retro, R.string.ai_starter_games_offline, R.string.ai_starter_games_playstation)),
+    Triple(Sym.Lightbulb, R.string.ai_starter_topic_orion, listOf(R.string.ai_starter_orion_palette, R.string.ai_starter_orion_auto_updates, R.string.ai_starter_orion_guardian)),
 )
 private val AiTop @Composable get() = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
 
@@ -193,25 +162,25 @@ fun AiScreen(vm: MainViewModel, onClose: () -> Unit) {
     val last = ai.messages.lastOrNull()?.text
     LaunchedEffect(ai.messages.size, last) { if (ai.messages.isNotEmpty()) list.animateScrollToItem(ai.messages.lastIndex) }
     fun send(t: String) { if (ready) { ai.send(vm, t); input = "" } else settings = true }
-    val label = when { p == AiProvider.LOCAL -> LocalLlm.model(s.aiLocalModel)?.name ?: "On device"; else -> "${p.label} · ${s.aiModels[p.id].orEmpty().ifBlank { p.model }}" }
+    val label = when { p == AiProvider.LOCAL -> LocalLlm.model(s.aiLocalModel)?.name ?: stringResource(R.string.ai_on_device); else -> "${p.label} · ${s.aiModels[p.id].orEmpty().ifBlank { p.model }}" }
     Column(Modifier.fillMaxSize().background(cs.surface).windowInsetsPadding(AiTop).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom))) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             AiOrb(40.dp, ai.busy); Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Orion AI", style = MaterialTheme.typography.titleLargeEmphasized)
-                Text(if (ready) label else "Not connected", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.guide_orion_ai), style = MaterialTheme.typography.titleLargeEmphasized)
+                Text(if (ready) label else stringResource(R.string.ai_not_connected), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             AnimatedVisibility(ai.messages.isNotEmpty(), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
-                IconButton({ vm.haptic(H.LIGHT); ai.clear() }) { Icon(Sym.RestartAlt, "New chat") }
+                IconButton({ vm.haptic(H.LIGHT); ai.clear() }) { Icon(Sym.RestartAlt, stringResource(R.string.ai_new_chat)) }
             }
-            IconButton({ settings = true }) { Icon(Sym.Tune, "AI settings") }
+            IconButton({ settings = true }) { Icon(Sym.Tune, stringResource(R.string.ai_settings)) }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                !ready -> AiIntro("Connect an AI", "Use your own key from Gemini, ChatGPT, Claude and more, or download a model that runs right on this phone, even offline.") {
-                    CtaButton("Set up Orion AI", { settings = true }, Modifier.padding(horizontal = 28.dp).padding(top = 20.dp), icon = Sym.Key)
+                !ready -> AiIntro(stringResource(R.string.ai_connect_title), stringResource(R.string.ai_connect_body)) {
+                    CtaButton(stringResource(R.string.ai_set_up), { settings = true }, Modifier.padding(horizontal = 28.dp).padding(top = 20.dp), icon = Sym.Key)
                 }
-                ai.messages.isEmpty() -> AiIntro("Ask for any app", "Describe what you need, or ask anything about Orion.") {
+                ai.messages.isEmpty() -> AiIntro(stringResource(R.string.ai_ask_title), stringResource(R.string.ai_ask_body)) {
                     Starters { send(it) }
                 }
                 else -> LazyColumn(Modifier.fillMaxSize().readableWidth(), list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -229,14 +198,15 @@ private fun Starters(onPick: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     var topic by rememberSaveable { mutableIntStateOf(0) }
     Row(Modifier.padding(top = 24.dp).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        STARTERS.forEachIndexed { i, (ic, label, _) -> Choice(topic == i, label, ic) { topic = i } }
+        STARTERS.forEachIndexed { i, (ic, label, _) -> Choice(topic == i, stringResource(label), ic) { topic = i } }
     }
     AnimatedContent(topic, Modifier.padding(horizontal = 20.dp).padding(top = 12.dp).fillMaxWidth(), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "topic") { t ->
         Column {
             STARTERS[t].third.forEachIndexed { i, q ->
-                Row(Modifier.padding(bottom = 2.dp).fillMaxWidth().springClick(colShape(i, 3)) { onPick(q) }.background(cs.surfaceContainer).padding(horizontal = 18.dp, vertical = 14.dp),
+                val qText = stringResource(q)
+                Row(Modifier.padding(bottom = 2.dp).fillMaxWidth().springClick(colShape(i, 3)) { onPick(qText) }.background(cs.surfaceContainer).padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(q, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Text(qText, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     Icon(Sym.NorthEast, null, Modifier.size(18.dp), tint = cs.primary)
                 }
             }
@@ -285,7 +255,7 @@ private fun AiBubble(vm: MainViewModel, m: AiMsg) = Row(Modifier.fillMaxWidth())
             if (m.text.isEmpty()) Waiting()
             else Text(m.text, style = MaterialTheme.typography.bodyLarge, color = if (m.error) cs.onErrorContainer else cs.onSurface)
         }
-        if (m.stopped) Text("Stopped", Modifier.padding(start = 12.dp, top = 4.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+        if (m.stopped) Text(stringResource(R.string.ai_stopped), Modifier.padding(start = 12.dp, top = 4.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
         // Features Orion AI pointed at, one tap away: the chat closes and the screen or setting opens
         AnimatedVisibility(m.features.isNotEmpty()) {
             FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -293,7 +263,7 @@ private fun AiBubble(vm: MainViewModel, m: AiMsg) = Row(Modifier.fillMaxWidth())
                     Row(Modifier.springClick(Pill) { vm.close(Overlay.AI); vm.viewModelScope.launch { delay(120); f.go?.invoke(vm) } }.background(cs.secondaryContainer)
                         .padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(f.icon, null, Modifier.size(18.dp), tint = cs.onSecondaryContainer); Spacer(Modifier.width(6.dp))
-                        Text(f.title, style = MaterialTheme.typography.labelLarge, color = cs.onSecondaryContainer)
+                        Text(stringResource(f.title), style = MaterialTheme.typography.labelLarge, color = cs.onSecondaryContainer)
                         Icon(Sym.ArrowForward, null, Modifier.padding(start = 4.dp).size(16.dp), tint = cs.onSecondaryContainer)
                     }
                 }
@@ -310,11 +280,11 @@ private fun Waiting() = Row(verticalAlignment = Alignment.CenterVertically) {
     LaunchedEffect(Unit) { while (true) { delay(1400); step++ } }
     LoadingIndicator(Modifier.size(28.dp))
     AnimatedContent(WAITING[step % WAITING.size], transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) }, label = "wait") {
-        Text(it, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(it), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-private val WAITING = listOf("Looking through the catalog", "Matching apps", "Reading descriptions", "Picking the best ones", "Almost there")
+private val WAITING: List<Int> = listOf(R.string.ai_waiting_catalog, R.string.ai_waiting_matching, R.string.ai_waiting_reading, R.string.ai_waiting_picking, R.string.ai_waiting_almost)
 
 @Composable
 private fun AiAppCard(vm: MainViewModel, app: AppItem, i: Int, n: Int) {
@@ -340,14 +310,14 @@ private fun AiAction(vm: MainViewModel, app: AppItem) {
         CardState.DOWNLOADING -> CircularWavyProgressIndicator(Modifier.size(36.dp))
         CardState.INSTALLED -> FilledTonalButton({
             runCatching { vm.tracker.launch(s.resolvedPackageNames[app.id] ?: app.packageName.orEmpty()) }.onFailure { vm.selectApp(app, "ai") }
-        }, shapes = ButtonDefaults.shapes(), contentPadding = pad) { Text("Open") }
-        CardState.READY -> Button({ vm.download(app) }, shapes = ButtonDefaults.shapes(), contentPadding = pad) { Text("Install") }
-        CardState.UPDATE -> Button({ vm.download(app) }, shapes = ButtonDefaults.shapes(), contentPadding = pad) { Text("Update") }
+        }, shapes = ButtonDefaults.shapes(), contentPadding = pad) { Text(stringResource(R.string.myapps_open)) }
+        CardState.READY -> Button({ vm.download(app) }, shapes = ButtonDefaults.shapes(), contentPadding = pad) { Text(stringResource(R.string.ai_install)) }
+        CardState.UPDATE -> Button({ vm.download(app) }, shapes = ButtonDefaults.shapes(), contentPadding = pad) { Text(stringResource(R.string.ai_update)) }
         else -> {
             val url = app.variants.firstOrNull()?.url ?: app.downloadUrl
             val direct = app.installsHere() && app.variants.size <= 1 && url.isNotEmpty() && url != "#" && app.id !in Defaults.MICROG_DEPENDENT_APPS
-            if (direct) Button({ vm.download(app) }, shapes = ButtonDefaults.shapes(), contentPadding = pad) { Icon(Sym.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Get") }
-            else FilledTonalButton({ vm.selectApp(app, "ai") }, shapes = ButtonDefaults.shapes(), contentPadding = pad) { Text("View") }
+            if (direct) Button({ vm.download(app) }, shapes = ButtonDefaults.shapes(), contentPadding = pad) { Icon(Sym.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.ai_get)) }
+            else FilledTonalButton({ vm.selectApp(app, "ai") }, shapes = ButtonDefaults.shapes(), contentPadding = pad) { Text(stringResource(R.string.ai_view)) }
         }
     }
 }
@@ -361,12 +331,12 @@ private fun AiInput(text: String, onText: (String) -> Unit, busy: Boolean, onSto
         BasicTextField(text, onText, Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp)).background(cs.surfaceContainerHigh).padding(horizontal = 20.dp, vertical = 16.dp),
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary), maxLines = 5,
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { if (!busy && text.isNotBlank()) onSend() }),
-            decorationBox = { f -> Box { if (text.isEmpty()) Text("Describe the app you need", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant); f() } })
+            decorationBox = { f -> Box { if (text.isEmpty()) Text(stringResource(R.string.ai_describe_app_need), style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant); f() } })
         Spacer(Modifier.width(8.dp))
         FilledIconButton({ if (busy) { vm.haptic(H.LIGHT); onStop() } else onSend() }, modifier = Modifier.size(56.dp), enabled = busy || text.isNotBlank(), shapes = IconButtonDefaults.shapes(),
             colors = if (busy) IconButtonDefaults.filledIconButtonColors(containerColor = cs.tertiaryContainer, contentColor = cs.onTertiaryContainer) else IconButtonDefaults.filledIconButtonColors()) {
             AnimatedContent(busy, label = "send") { b ->
-                if (b) Box(Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).background(LocalContentColor.current)) else Icon(Sym.ArrowUpward, "Send")
+                if (b) Box(Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).background(LocalContentColor.current)) else Icon(Sym.ArrowUpward, stringResource(R.string.ai_send))
             }
         }
     }
@@ -385,25 +355,26 @@ fun AiSettingsSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
     var sounds by rememberSaveable { mutableStateOf(s.aiSounds) }
     var reveal by remember { mutableStateOf(false) }
     var models by remember(prov) { mutableStateOf<List<String>?>(null) }; var loading by remember { mutableStateOf(false) }; var err by remember(prov) { mutableStateOf<String?>(null) }
+    val noModelsMsg = stringResource(R.string.ai_no_chat_models)
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SheetTitle("AI settings", Sym.Key, "Keys stay on this device and only go to the provider you pick")
+        SheetTitle(stringResource(R.string.ai_settings), Sym.Key, stringResource(R.string.ai_settings_subtitle))
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ProviderPicker(p) { prov = it.id }
             if (p == AiProvider.LOCAL) LocalModels(local) { local = it }
             else {
-                if (p == AiProvider.CUSTOM) OutlinedTextField(base, { base = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Server address") },
-                    placeholder = { Text("https://example.com/v1") }, supportingText = { Text("Any server that speaks the OpenAI chat format") }, singleLine = true, shape = RoundedCornerShape(20.dp))
-                OutlinedTextField(key, { key = it.trim() }, Modifier.fillMaxWidth(), label = { Text("API key") }, placeholder = { Text(p.keyHint) }, singleLine = true,
+                if (p == AiProvider.CUSTOM) OutlinedTextField(base, { base = it.trim() }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ai_server_address)) },
+                    placeholder = { Text("https://example.com/v1") }, supportingText = { Text(stringResource(R.string.ai_server_openai_format)) }, singleLine = true, shape = RoundedCornerShape(20.dp))
+                OutlinedTextField(key, { key = it.trim() }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ai_api_key)) }, placeholder = { Text(p.keyHint) }, singleLine = true,
                     shape = RoundedCornerShape(20.dp), visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = { IconButton({ reveal = !reveal }) { Icon(if (reveal) Sym.VisibilityOff else Sym.Visibility, if (reveal) "Hide key" else "Show key") } })
-                if (p.keyUrl.isNotEmpty()) TextButton({ vm.tracker.open(p.keyUrl) }) { Icon(Sym.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Get a ${p.label} key") }
-                OutlinedTextField(model, { model = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Model") }, placeholder = { Text(p.model.ifEmpty { "Model name" }) }, singleLine = true,
-                    shape = RoundedCornerShape(20.dp), supportingText = { Text(if (p.model.isNotEmpty()) "Leave empty for ${p.model}" else "The model name your server uses") },
+                    trailingIcon = { IconButton({ reveal = !reveal }) { Icon(if (reveal) Sym.VisibilityOff else Sym.Visibility, if (reveal) stringResource(R.string.sheets_hide_key) else stringResource(R.string.sheets_show_key)) } })
+                if (p.keyUrl.isNotEmpty()) TextButton({ vm.tracker.open(p.keyUrl) }) { Icon(Sym.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ai_get_key, p.label)) }
+                OutlinedTextField(model, { model = it.trim() }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ai_model)) }, placeholder = { Text(p.model.ifEmpty { stringResource(R.string.ai_model_name) }) }, singleLine = true,
+                    shape = RoundedCornerShape(20.dp), supportingText = { Text(if (p.model.isNotEmpty()) stringResource(R.string.ai_leave_empty_for, p.model) else stringResource(R.string.ai_model_name_server)) },
                     trailingIcon = {
                         IconButton({
                             loading = true; err = null
-                            scope.launch { runCatching { OrionAi.models(p, key, base) }.onSuccess { models = it; if (it.isEmpty()) err = "No chat models came back for this key." }.onFailure { err = it.message }; loading = false }
-                        }, enabled = !loading && (key.isNotBlank() || p == AiProvider.CUSTOM)) { if (loading) LoadingIndicator(Modifier.size(24.dp)) else Icon(Sym.FilterList, "Browse models") }
+                            scope.launch { runCatching { OrionAi.models(p, key, base) }.onSuccess { models = it; if (it.isEmpty()) err = noModelsMsg }.onFailure { err = it.message }; loading = false }
+                        }, enabled = !loading && (key.isNotBlank() || p == AiProvider.CUSTOM)) { if (loading) LoadingIndicator(Modifier.size(24.dp)) else Icon(Sym.FilterList, stringResource(R.string.ai_browse_models)) }
                     })
                 err?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error) }
                 models?.takeIf { it.isNotEmpty() }?.let { list ->
@@ -418,12 +389,12 @@ fun AiSettingsSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainer).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TonalIcon(if (sounds) Sym.Notifications else Sym.NotificationsOff, cs.primary); Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Sound effects", style = MaterialTheme.typography.titleMedium)
-                    Text("Little chimes when you send and get replies", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text(stringResource(R.string.ai_sound_effects), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.ai_sound_effects_desc), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
-                Switch(sounds, { sounds = it; vm.haptic(H.SELECTION); if (it) AiSound.receive() })
+                Switch(sounds, { sounds = it; vm.haptic(H.SELECTION, click = !it); if (it) OrionSounds.play(vm.s.copy(soundEnabled = true, aiSounds = true), SoundEvent.AI_RECEIVE, preview = true) })
             }
-            CtaButton("Save", {
+            CtaButton(stringResource(R.string.ai_save), {
                 vm.set { st ->
                     st.copy(aiProvider = prov, aiKeys = if (key.isBlank()) st.aiKeys - prov else st.aiKeys + (prov to key),
                         aiModels = if (model.isBlank()) st.aiModels - prov else st.aiModels + (prov to model), aiBaseUrl = base, aiLocalModel = local, aiSounds = sounds)
@@ -435,9 +406,9 @@ fun AiSettingsSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
 }
 
 private val CLOUD = AiProvider.entries - AiProvider.LOCAL
-private val PROVIDER_NOTES = mapOf(AiProvider.GEMINI to "Free tier available", AiProvider.OPENAI to "GPT models", AiProvider.CLAUDE to "Claude models",
-    AiProvider.OPENROUTER to "Hundreds of models, one key", AiProvider.GROQ to "Very fast replies", AiProvider.DEEPSEEK to "Low cost",
-    AiProvider.MISTRAL to "Made in Europe", AiProvider.CUSTOM to "Any OpenAI-compatible server")
+private val PROVIDER_NOTES: Map<AiProvider, Int> = mapOf(AiProvider.GEMINI to R.string.ai_provider_note_gemini, AiProvider.OPENAI to R.string.ai_provider_note_openai, AiProvider.CLAUDE to R.string.ai_provider_note_claude,
+    AiProvider.OPENROUTER to R.string.ai_provider_note_openrouter, AiProvider.GROQ to R.string.ai_provider_note_groq, AiProvider.DEEPSEEK to R.string.ai_provider_note_deepseek,
+    AiProvider.MISTRAL to R.string.ai_provider_note_mistral, AiProvider.CUSTOM to R.string.ai_provider_note_custom)
 
 /** Where Orion AI runs: two big choices, then one clean dropdown for the cloud provider. */
 @Composable
@@ -446,7 +417,7 @@ private fun ProviderPicker(p: AiProvider, onPick: (AiProvider) -> Unit) {
     var lastCloud by rememberSaveable { mutableStateOf(if (local) AiProvider.GEMINI.id else p.id) }
     var open by remember { mutableStateOf(false) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(false to (Sym.Cloud to "Cloud"), true to (Sym.PhoneAndroid to "On device")).forEach { (dev, look) ->
+        listOf(false to (Sym.Cloud to stringResource(R.string.ai_cloud)), true to (Sym.PhoneAndroid to stringResource(R.string.ai_on_device))).forEach { (dev, look) ->
             val on = local == dev
             ToggleButton(on, { if (dev) onPick(AiProvider.LOCAL) else onPick(OrionAi.provider(lastCloud)) }, Modifier.weight(1f).heightIn(min = 52.dp),
                 shapes = ToggleButtonDefaults.shapesFor(52.dp)) {
@@ -456,11 +427,11 @@ private fun ProviderPicker(p: AiProvider, onPick: (AiProvider) -> Unit) {
     }
     if (!local) ExposedDropdownMenuBox(open, { open = it }) {
         OutlinedTextField(p.label, {}, Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable), readOnly = true, singleLine = true,
-            label = { Text("Provider") }, supportingText = { Text(PROVIDER_NOTES[p].orEmpty()) }, shape = RoundedCornerShape(20.dp),
+            label = { Text(stringResource(R.string.ai_provider)) }, supportingText = { Text(PROVIDER_NOTES[p]?.let { stringResource(it) }.orEmpty()) }, shape = RoundedCornerShape(20.dp),
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) })
         ExposedDropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp), containerColor = cs.surfaceContainerHigh) {
             CLOUD.forEach { e ->
-                DropdownMenuItem({ Column { Text(e.label, style = MaterialTheme.typography.titleSmall); Text(PROVIDER_NOTES[e].orEmpty(), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) } },
+                DropdownMenuItem({ Column { Text(e.label, style = MaterialTheme.typography.titleSmall); Text(PROVIDER_NOTES[e]?.let { stringResource(it) }.orEmpty(), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) } },
                     { lastCloud = e.id; onPick(e); open = false },
                     trailingIcon = { if (e == p) Icon(Sym.Check, null, tint = cs.primary) })
             }
@@ -472,20 +443,22 @@ private fun ProviderPicker(p: AiProvider, onPick: (AiProvider) -> Unit) {
 @Composable
 private fun LocalModels(picked: String, onPick: (String) -> Unit) {
     val ctx = LocalContext.current; val cs = MaterialTheme.colorScheme; val vm = LocalVm.current
+    val notLitertMsg = stringResource(R.string.ai_link_not_litert); val couldNotImportMsg = stringResource(R.string.ai_could_not_import)
+    val downloadFailedMsg = stringResource(R.string.autoupdate_download_could_not_start)
     val ram = remember { LocalLlm.ramGb(ctx) }; val best = remember { LocalLlm.recommended(ctx) }
     val dl by Downloads.state.collectAsState()
     var tick by remember { mutableIntStateOf(0) }
     val free = remember(dl, tick) { LocalLlm.freeMb() }
-    Text(if (LocalLlm.supported) "This phone: $ram GB of memory, ${"%.1f".format(free / 1000.0)} GB free. Built-in models are the quickest. You can also import a .litertlm file or paste a Hugging Face link to one."
-        else "On-device models need a 64-bit ARM phone. Pick a cloud provider instead.", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+    Text(if (LocalLlm.supported) stringResource(R.string.ai_this_phone, ram, "%.1f".format(free / 1000.0))
+        else stringResource(R.string.ai_on_device_unsupported), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
     if (!LocalLlm.supported) return
     var link by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     OutlinedTextField(link, { link = it }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp),
-        label = { Text("Hugging Face link") }, placeholder = { Text("https://huggingface.co/.../model.litertlm") },
+        label = { Text(stringResource(R.string.ai_hugging_face_link)) }, placeholder = { Text("https://huggingface.co/.../model.litertlm") },
         trailingIcon = { IconButton({
-            runCatching { LocalLlm.downloadLink(ctx, link); link = ""; tick++; vm.haptic(H.MEDIUM) }.onFailure { vm.error(it.message ?: "That link is not a LiteRT model.") }
-        }, enabled = link.isNotBlank()) { Icon(Sym.Download, "Download model") } })
+            runCatching { LocalLlm.downloadLink(ctx, link); link = ""; tick++; vm.haptic(H.MEDIUM) }.onFailure { vm.error(it.message ?: notLitertMsg) }
+        }, enabled = link.isNotBlank()) { Icon(Sym.Download, stringResource(R.string.ai_download_model)) } })
     OutlinedButton({
         scope.launch {
             val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("*/*")
@@ -494,14 +467,14 @@ private fun LocalModels(picked: String, onPick: (String) -> Unit) {
             val name = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }.orEmpty().ifBlank { "model.litertlm" }
             runCatching {
                 ctx.contentResolver.openInputStream(uri)!!.use { LocalLlm.import(ctx, name, it) }
-            }.onSuccess { id -> onPick(id); tick++; vm.haptic(H.SUCCESS) }.onFailure { vm.error(it.message ?: "Could not import that file.") }
+            }.onSuccess { id -> onPick(id); tick++; vm.haptic(H.SUCCESS) }.onFailure { vm.error(it.message ?: couldNotImportMsg) }
         }
-    }, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) { Icon(Sym.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Import from this phone") }
-    Text("The file has to be a LiteRT model, ending in .litertlm. GGUF models such as MiniCPM will not run in this engine.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+    }, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) { Icon(Sym.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ai_import_from_phone)) }
+    Text(stringResource(R.string.ai_litert_note), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
     val extra = remember(dl, tick) { LocalLlm.added() }
     val order = remember(best, extra) { listOf(best) + (LocalLlm.MODELS - best) + extra }
     val engine = remember(dl, tick) { LocalLlm.engineReady(ctx) }
-    if (!engine && dl[LocalLlm.ENGINE_FILE]?.status == DlStatus.RUNNING) Text("Getting the on-device engine first (${LocalLlm.ENGINE_MB} MB) · ${dl[LocalLlm.ENGINE_FILE]?.progress ?: 0}%",
+    if (!engine && dl[LocalLlm.ENGINE_FILE]?.status == DlStatus.RUNNING) Text(stringResource(R.string.ai_getting_engine, LocalLlm.ENGINE_MB, dl[LocalLlm.ENGINE_FILE]?.progress ?: 0),
         style = MaterialTheme.typography.labelMedium, color = cs.primary)
     order.forEachIndexed { i, m ->
         val state = dl[m.fileName]; val running = state?.status == DlStatus.RUNNING
@@ -512,32 +485,32 @@ private fun LocalModels(picked: String, onPick: (String) -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (m == best) Box(Modifier.padding(end = 8.dp).size(22.dp).background(cs.primary, MaterialShapes.Sunny.toShape()), contentAlignment = Alignment.Center) {
-                            Icon(Sym.StarFilled, "Best for this phone", Modifier.size(13.dp), tint = cs.onPrimary)
+                            Icon(Sym.StarFilled, stringResource(R.string.ai_best_for_phone), Modifier.size(13.dp), tint = cs.onPrimary)
                         }
                         Text(m.name, style = MaterialTheme.typography.titleMedium)
                     }
-                    Text(if (m == best) "Best for this phone. ${m.blurb}" else m.blurb, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text(if (m == best) stringResource(R.string.ai_best_for_phone_blurb, m.blurb) else m.blurb, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     Text((if (m.mb >= 1000) "%.1f GB".format(m.mb / 1000.0) else "${m.mb} MB") +
-                        (if (m.ramGb == 0) "" else " · for ${m.ramGb} GB+ phones" + if (m.ramGb > ram) " · may be too big here" else ""),
+                        (if (m.ramGb == 0) "" else stringResource(R.string.ai_for_gb_phones, m.ramGb) + if (m.ramGb > ram) stringResource(R.string.ai_may_be_too_big) else ""),
                         style = MaterialTheme.typography.labelMedium, color = if (m.ramGb > ram) cs.error else cs.primary)
                 }
                 when {
-                    running -> IconButton({ LocalLlm.cancel(m); tick++ }) { Icon(Sym.Close, "Cancel download") }
+                    running -> IconButton({ LocalLlm.cancel(m); tick++ }) { Icon(Sym.Close, stringResource(R.string.detail_cancel_download)) }
                     ready -> {
-                        if (on) Icon(Sym.CheckCircleFilled, "In use", tint = cs.primary)
-                        IconButton({ LocalLlm.delete(m); if (picked == m.id) onPick(""); tick++; vm.haptic(H.WARNING) }) { Icon(Sym.DeleteOutline, "Delete ${m.name}") }
+                        if (on) Icon(Sym.CheckCircleFilled, stringResource(R.string.ai_in_use), tint = cs.primary)
+                        IconButton({ LocalLlm.delete(m); if (picked == m.id) onPick(""); tick++; vm.haptic(H.WARNING) }) { Icon(Sym.DeleteOutline, stringResource(R.string.settings_delete, m.name)) }
                     }
                     else -> FilledTonalButton({
-                        runCatching { LocalLlm.download(ctx, m); if (picked.isEmpty()) onPick(m.id); vm.haptic(H.MEDIUM) }.onFailure { vm.error("Download could not start.") }
+                        runCatching { LocalLlm.download(ctx, m); if (picked.isEmpty()) onPick(m.id); vm.haptic(H.MEDIUM) }.onFailure { vm.error(downloadFailedMsg) }
                     }, enabled = m.mb + 200 < free, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) {
-                        Icon(Sym.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (state?.status == DlStatus.FAILED) "Retry" else "Get")
+                        Icon(Sym.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (state?.status == DlStatus.FAILED) stringResource(R.string.ai_retry) else stringResource(R.string.ai_get))
                     }
                 }
             }
             if (running) {
                 val p = (state?.progress ?: 0) / 100f
                 LinearWavyProgressIndicator({ p }, Modifier.fillMaxWidth().padding(top = 10.dp))
-                Text("${state?.progress ?: 0}% · keeps going in the background", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                Text(stringResource(R.string.ai_progress_background, state?.progress ?: 0), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
             }
         }
     }

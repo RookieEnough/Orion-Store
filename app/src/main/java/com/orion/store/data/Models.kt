@@ -1,5 +1,7 @@
 package com.orion.store.data
 
+import androidx.annotation.StringRes
+import com.orion.store.R
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -14,16 +16,16 @@ object Device { @Volatile var isTv = false; @Volatile var lowEnd = false }
 /** Android apps install everywhere; TV apps install natively too when Orion runs on a TV (beta). */
 fun AppItem.installsHere() = platform == Platform.ANDROID || (platform == Platform.TV && Device.isTv)
 
-enum class SortOption(val label: String) {
-    HOME("Home Page"), NEWEST("Recently Added"), MOST_STARRED("Most Starred"),
-    MOST_DOWNLOADED("Most Downloaded"), RECENTLY_UPDATED("Recently Updated"), NAME_ASC("Name (A-Z)")
+enum class SortOption(val label: String, @StringRes val labelRes: Int) {
+    HOME("Home Page", R.string.sort_home_page), NEWEST("Recently Added", R.string.sort_recently_added), MOST_STARRED("Most Starred", R.string.sort_most_starred),
+    MOST_DOWNLOADED("Most Downloaded", R.string.sort_most_downloaded), RECENTLY_UPDATED("Recently Updated", R.string.sort_recently_updated), NAME_ASC("Name (A-Z)", R.string.sort_name_az)
 }
 
-enum class OrbitSort(val label: String) {
-    UPDATE_DATE("Update Date"), DATE_ADDED("Date Added"), NAME("By Name")
+enum class OrbitSort(val label: String, @StringRes val labelRes: Int) {
+    UPDATE_DATE("Update Date", R.string.orbit_sort_update_date), DATE_ADDED("Date Added", R.string.orbit_sort_date_added), NAME("By Name", R.string.orbit_sort_by_name)
 }
 
-enum class Tab(val platform: String?) { ANDROID(Platform.ANDROID), PC(Platform.PC), TV(Platform.TV), ORBIT(null), MYAPPS(null), ABOUT(null), UPDATES(null) }
+enum class Tab(val platform: String?) { ANDROID(Platform.ANDROID), PC(Platform.PC), TV(Platform.TV), ORBIT(null), SHIZU(null), MAGISK(null), MYAPPS(null), ABOUT(null), UPDATES(null) }
 
 val STREAMS = listOf("Stable", "Beta", "Alpha", "Nightly")
 
@@ -61,6 +63,8 @@ val STREAMS = listOf("Stable", "Beta", "Alpha", "Nightly")
     val stars: Int? = null,
     /** Times the release files were downloaded, from the host, when it reports a count. */
     val downloadCount: Long? = null,
+    val shizukuUsage: String? = null,
+    val releaseNotes: String? = null,
 )
 
 @Serializable data class SocialLinks(val github: String = "", val x: String = "", val discord: String = "", val coffee: String = "")
@@ -123,7 +127,22 @@ object Defaults {
         "https://codeberg.org/RookieZ/Orion-Data/raw/branch/main/config.json",
         "https://cdn.jsdelivr.net/gh/RookieEnough/Orion-Data@main/config.json",
     )
-    val APPS_URLS = CONFIG_URLS.map { it.replace("config.json", "apps.json") }
+    /**
+     * The tiered data plane. Release history is no longer one monolithic mirror.json:
+     * it is one small bucket per repository, fetched on demand.
+     */
+    const val DATA_BASE = "https://raw.githubusercontent.com/RookieEnough/Orion-Data/data/"
+    /**
+     * apps.json as the build publishes it: `version` and `size` already resolved from the
+     * release data, so a card is complete without downloading the mirror. Same JSON shape
+     * as apps.json on `main`; that file stays the human-edited source.
+     */
+    val APPS_URLS = listOf(
+        "https://raw.githubusercontent.com/RookieEnough/Orion-Data/data/apps.json",
+        "https://gitlab.com/Grininja/orion-data/-/raw/data/apps.json",
+        "https://codeberg.org/RookieZ/Orion-Data/raw/branch/data/apps.json",
+        "https://cdn.jsdelivr.net/gh/RookieEnough/Orion-Data@data/apps.json",
+    )
     val MIRROR_URLS = listOf(
         "https://raw.githubusercontent.com/RookieEnough/Orion-Data/data/mirror.json",
         "https://gitlab.com/Grininja/orion-data/-/raw/data/mirror.json",
@@ -140,7 +159,11 @@ object Defaults {
     const val EASTER_EGG = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
     const val SELF_PACKAGE = "com.orion.store"
     const val UNITY_GAME_ID = "5996387"
-    val PACKAGE_SUFFIXES = listOf(".preview", ".debug", ".test", ".beta", ".canary", ".dev", ".alpha", ".nightly", ".staging", ".release")
+    val PACKAGE_SUFFIXES = listOf(
+        ".preview", ".debug", ".test", ".beta", ".canary", ".dev", ".alpha", ".nightly", ".staging", ".release",
+        ".prerelease", ".pre", ".rc", ".fdroid", ".foss", ".libre", ".github", ".insider", ".snapshot", ".next",
+        ".edge", ".experimental", ".unstable",
+    )
     val FONTS = listOf(
         "spaceGrotesk" to "Space Grotesk", "inter" to "Inter", "poppins" to "Poppins", "manrope" to "Manrope", "outfit" to "Outfit",
         "dmSans" to "DM Sans", "plusJakartaSans" to "Plus Jakarta Sans", "rubik" to "Rubik", "nunitoSans" to "Nunito Sans",

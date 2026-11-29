@@ -2,6 +2,7 @@ package com.orion.store.data
 
 import android.content.Context
 import androidx.core.util.AtomicFile
+import com.orion.store.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
@@ -15,6 +16,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import okhttp3.Cache
 import okhttp3.CacheControl
 import okhttp3.Cookie
@@ -173,23 +175,63 @@ class Repository(private val ctx: Context) {
         runCatching { out.write(json.encodeToString(CatalogCache.serializer(), c).toByteArray()); cache.finishWrite(out) }.onFailure { cache.failWrite(out) }
     }
 
+    // region release tier
+    /** Parsed buckets, kept for the session. A bucket holds a few dozen repositories, so a
+     *  second app in the same bucket costs no request. */
+    private val bucketCache = java.util.concurrent.ConcurrentHashMap<String, Map<String, List<CatalogProcessor.Release>>>()
+
+    /**
+     * One repository's release history from tier 3 of the data plane.
+     * Empty when the repository has no releases, or the tier is unreachable.
+     */
+    suspend fun releasesFor(repo: String): List<CatalogProcessor.Release> {
+        val key = repo.trim().trim('/').lowercase()
+        if (key.isEmpty()) return emptyList()
+        val (h1, h2) = OrionDataPlane.shardOf(key)
+        val url = Defaults.DATA_BASE + "releases/$h1/$h2.json"
+        bucketCache[url]?.let { return it[key].orEmpty() }
+        val root = withContext(Dispatchers.IO) { fetchBucket(url) } ?: return emptyList()
+        val parsed = (root as? JsonObject)?.keys.orEmpty().associate { k ->
+            k.lowercase() to CatalogProcessor.releasesFromBucket(k, root)
+        }
+        bucketCache[url] = parsed
+        return parsed[key].orEmpty()
+    }
+
+    /** Every host that serves raw GitHub, so a network that blocks raw.githubusercontent still works. */
+    private suspend fun fetchBucket(url: String): JsonElement? {
+        for (u in rawMirrors(url)) {
+            val text = runCatching { Net.text(u, c = Net.catalog) }.getOrNull() ?: continue
+            return runCatching { json.parseToJsonElement(text) }.getOrNull() ?: continue
+        }
+        return null
+    }
+    // endregion
+
     /** GitHub → GitLab → Codeberg → JSDelivr → embedded local_apps.json. */
-    suspend fun loadCatalog(s: Settings, manual: Boolean): CatalogLoad {
+    suspend fun loadCatalog(s: Settings, manual: Boolean, withMirror: Boolean = true): CatalogLoad {
         val useDev = s.devConfigEnabled; val remote = useDev || s.useRemoteJson
         val ts = System.currentTimeMillis().toString(); val a = Attempt()
         if (!remote) return if (s.loadLocalData) CatalogLoad(embeddedApps(), null, null, "Disabled") else CatalogLoad(null, null, null, "Disabled & Blocked Local", failed = true)
         var devError: String? = null
         if (useDev) {
             try {
-                val url = s.devConfigUrl.trim().ifEmpty { throw IOException("Enter a developer config URL before reloading.") }
-                val cfgText = try { Net.retry(bust(url, ts), 1, noStore = true) } catch (e: HttpError) { throw IOException("Dev config request failed with ${e.code}") }
+                val url = s.devConfigUrl.trim().ifEmpty { throw IOException(ctx.getString(R.string.repository_enter_a_developer_config_url_before)) }
+                val cfgText = try { Net.retry(bust(url, ts), 1, noStore = true) } catch (e: HttpError) { throw IOException(ctx.getString(R.string.repository_dev_config_request_failed_with, e.code)) }
                 val cfg = CatalogProcessor.parseConfig(cfgText)
-                if (cfg.appsJsonUrl.isEmpty()) throw IOException("Dev config is missing appsJsonUrl.")
-                val (apps, mirror, stars) = try { fetchSet(cfg, null, null, ts, a) } catch (e: HttpError) { throw IOException("Dev apps request failed with ${e.code}") }
+                if (cfg.appsJsonUrl.isEmpty()) throw IOException(ctx.getString(R.string.repository_dev_config_is_missing_appsjsonurl))
+                val (apps, mirror, stars) = try { fetchSet(cfg, null, null, ts, a, mirrorEnabled = withMirror) } catch (e: HttpError) { throw IOException(ctx.getString(R.string.repository_dev_apps_request_failed_with, e.code)) }
                 return CatalogLoad(apps, mirror, cfg, "Developer Config", stars = stars)
             } catch (e: Exception) { devError = e.message ?: "Failed to load developer config." }
         } else {
-            loadCatalogFromHosts(ts = ts)?.let { return it }
+            loadCatalogFromHosts(ts = ts, mirrorEnabled = withMirror)?.let { return it }
+            if (!withMirror) {
+                loadCatalogFromHosts(
+                    appsUrls = Defaults.CONFIG_URLS.map { it.replace("config.json", "apps.json") },
+                    ts = ts,
+                    mirrorEnabled = true,
+                )?.let { return it }
+            }
         }
         return if (s.loadLocalData) CatalogLoad(embeddedApps(), null, null, if (useDev) "Developer Config Failed (Local Fallback)" else "Offline (Local)", devError)
         else CatalogLoad(null, null, null, if (useDev) "Developer Config Failed" else "Failed (Offline)", devError, failed = true)
@@ -259,12 +301,14 @@ class Repository(private val ctx: Context) {
             a: Attempt,
             catalogClient: OkHttpClient = Net.catalog,
             starsEnabled: Boolean = true,
+            mirrorEnabled: Boolean = true,
         ): Triple<JsonElement, Map<String, List<CatalogProcessor.Release>>?, Map<String, Int>?> = coroutineScope {
             val strict = appsUrlOverride != null && mirrorUrlOverride != null
             val appsUrl = appsUrlOverride ?: config.appsJsonUrl.ifEmpty { throw IOException("Dev config is missing appsJsonUrl.") }
             val mirrorUrl = mirrorUrlOverride ?: config.mirrorJsonUrl?.ifEmpty { null } ?: Defaults.MIRROR_JSON
             val mirror = async {
-                if (strict) fetchMirrorDirect(mirrorUrl, a, catalogClient)
+                if (!mirrorEnabled) null
+                else if (strict) fetchMirrorDirect(mirrorUrl, a, catalogClient)
                 else fetchMirror(mirrorUrl, a, catalogClient)
             }
             val stars = async { if (starsEnabled) fetchStars(a, catalogClient) else null }
@@ -296,6 +340,7 @@ class Repository(private val ctx: Context) {
             configClient: OkHttpClient = Net.client,
             catalogClient: OkHttpClient = Net.catalog,
             starsEnabled: Boolean = true,
+            mirrorEnabled: Boolean = true,
         ): CatalogLoad? {
             val a = Attempt()
             for (i in configUrls.indices) {
@@ -320,6 +365,7 @@ class Repository(private val ctx: Context) {
                         a = a,
                         catalogClient = catalogClient,
                         starsEnabled = starsEnabled,
+                        mirrorEnabled = mirrorEnabled,
                     )
                     return CatalogLoad(apps, mirror, cfg, label, stars = stars)
                 } catch (_: Exception) {

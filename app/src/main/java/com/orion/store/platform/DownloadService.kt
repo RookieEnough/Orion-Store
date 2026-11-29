@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.orion.store.R
 import com.orion.store.data.Net
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -276,8 +277,8 @@ class DownloadService : Service() {
     private fun note(count: Int, avg: Int): Notification {
         val launch = packageManager.getLaunchIntentForPackage(packageName)?.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(if (count > 1) "$count downloads in progress" else "Downloading…")
-            .setContentText(if (avg in 1..99) "$avg% · Orion Store will keep going in the background" else "Orion Store will keep going in the background")
+            .setContentTitle(if (count > 1) getString(R.string.dl_downloads_in_progress, count) else getString(R.string.dl_downloading))
+            .setContentText(if (avg in 1..99) getString(R.string.dl_progress_background, avg) else getString(R.string.dl_will_keep_going_background))
             .setOnlyAlertOnce(true).setOngoing(true).setSilent(true).setCategory(NotificationCompat.CATEGORY_PROGRESS).setPriority(NotificationCompat.PRIORITY_LOW)
             .setProgress(100, avg.coerceIn(0, 100), avg <= 0)
             .apply { launch?.let { setContentIntent(PendingIntent.getActivity(this@DownloadService, 0, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)) } }
@@ -288,7 +289,7 @@ class DownloadService : Service() {
         const val CHANNEL = "orion_downloads_foreground"
         const val ID = 7301
         fun ensureChannel(ctx: Context) = NotificationManagerCompat.from(ctx).createNotificationChannel(
-            NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_LOW).setName("Download Progress").setShowBadge(false).build())
+            NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_LOW).setName(ctx.getString(R.string.dl_download_progress)).setShowBadge(false).build())
         fun sync(ctx: Context) { runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, DownloadService::class.java)) } }
     }
 }

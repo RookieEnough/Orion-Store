@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -31,6 +33,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.orion.store.R
 import com.orion.store.data.*
 import kotlinx.coroutines.launch
 
@@ -39,7 +42,7 @@ private fun filterIcon(f: MyAppsFilter) = when (f) {
     MyAppsFilter.ALL -> Sym.Inventory2; MyAppsFilter.INSTALLED -> Sym.CheckCircle
     MyAppsFilter.DOWNLOADED -> Sym.Download; MyAppsFilter.UPDATES -> Sym.ArrowUpward
 }
-private val EMPTY = mapOf(MyAppsFilter.ALL to "No apps yet", MyAppsFilter.INSTALLED to "No installed apps", MyAppsFilter.DOWNLOADED to "No downloaded apps", MyAppsFilter.UPDATES to "No pending updates")
+private val EMPTY = mapOf(MyAppsFilter.ALL to R.string.myapps_no_apps_yet, MyAppsFilter.INSTALLED to R.string.myapps_no_installed_apps, MyAppsFilter.DOWNLOADED to R.string.myapps_no_downloaded_apps, MyAppsFilter.UPDATES to R.string.myapps_no_pending_updates)
 
 @Composable
 private fun tone(r: MyAppRow): Pair<ImageVector, Color> = when {
@@ -91,11 +94,11 @@ fun MyAppsTab(vm: MainViewModel, padding: PaddingValues) {
         }
         if (picked.isNotEmpty()) Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), shape = RoundedCornerShape(28.dp), color = cs.secondaryContainer, contentColor = cs.onSecondaryContainer, shadowElevation = 2.dp) {
             Row(Modifier.padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ picked = emptySet(); vm.haptic(H.LIGHT) }) { Icon(Sym.Close, "Stop selecting") }
-                Text("${picked.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                if (picked.size < removable.size) TextButton({ picked = removable.map { it.app.id }.toSet(); vm.haptic(H.SELECTION) }) { Text("All") }
+                IconButton({ picked = emptySet(); vm.haptic(H.LIGHT) }) { Icon(Sym.Close, stringResource(R.string.myapps_stop_selecting)) }
+                Text(stringResource(R.string.myapps_selected_count, picked.size), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                if (picked.size < removable.size) TextButton({ picked = removable.map { it.app.id }.toSet(); vm.haptic(H.SELECTION) }) { Text(stringResource(R.string.myapps_select_all)) }
                 Button({ vm.uninstallManyAsk = rows.filter { it.app.id in picked }.map { it.app }; picked = emptySet() }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) {
-                    Icon(Sym.Delete, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Uninstall")
+                    Icon(Sym.Delete, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.myapps_uninstall))
                 }
             }
         }
@@ -104,15 +107,15 @@ fun MyAppsTab(vm: MainViewModel, padding: PaddingValues) {
             val shown = rows.filter { it.matches(filter) && it.matchesQuery(query) }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = padding.calculateBottomPadding())) {
                 if (filter == MyAppsFilter.UPDATES && pending.isNotEmpty()) item {
-                    CtaButton("Update all (${pending.size})", { vm.haptic(H.MEDIUM); pending.forEach { vm.download(it.app) } }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Sym.SystemUpdate)
+                    CtaButton(stringResource(R.string.myapps_update_all, pending.size), { vm.haptic(H.MEDIUM); pending.forEach { vm.download(it.app) } }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Sym.SystemUpdate)
                 }
                 if (vm.loading) item("loading") { StoreSkeleton(false) }
                 else if (shown.isEmpty()) item {
                     if (query.isNotBlank()) Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Sym.SearchOff, null, Modifier.size(48.dp), tint = cs.onSurfaceVariant)
-                        Text("No apps matching “$query”", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
-                        TextButton({ vm.libraryQuery = "" }) { Text("Clear search") }
-                    } else EmptyState(filterIcon(filter), EMPTY.getValue(filter), if (filter == MyAppsFilter.ALL) "Apps you download from Orion show up here. Swipe sideways for the other lists." else "Swipe sideways for the other lists.", Modifier.padding(top = 32.dp))
+                        Text(stringResource(R.string.myapps_no_apps_matching, query), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+                        TextButton({ vm.libraryQuery = "" }) { Text(stringResource(R.string.guide_clear_search)) }
+                    } else EmptyState(filterIcon(filter), stringResource(EMPTY.getValue(filter)), if (filter == MyAppsFilter.ALL) stringResource(R.string.myapps_apps_you_download_swipe) else stringResource(R.string.myapps_swipe_sideways), Modifier.padding(top = 32.dp))
                 }
                 itemsIndexed(shown, key = { _, it -> it.app.id }) { i, r ->
                     val can = r.isInstalledNow && r.app.installsHere()
@@ -123,15 +126,15 @@ fun MyAppsTab(vm: MainViewModel, padding: PaddingValues) {
                 val ignored = if (filter == MyAppsFilter.ALL || filter == MyAppsFilter.UPDATES)
                     s.ignoredUpdates.keys.mapNotNull { id -> lookup[id]?.takeIf { isManaged(id, s) && isUpdateIgnored(it, s, now) } } else emptyList()
                 if (ignored.isNotEmpty()) item("ignored-title") {
-                    Text("Ignored updates · ${ignored.size}", Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMediumEmphasized)
+                    Text(stringResource(R.string.myapps_ignored_updates, ignored.size), Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMediumEmphasized)
                 }
                 itemsIndexed(ignored, key = { _, a -> "ignored-${a.id}" }) { i, a ->
                     val ig = s.ignoredUpdates[a.id]
                     val until = when (ig?.type) {
-                        "week" -> ((ONE_WEEK_MS - (now - (ig.timestamp ?: now))) / 86_400_000L + 1).coerceIn(1, 7).let { "Hidden for $it more day${if (it == 1L) "" else "s"}" }
-                        "version" -> "Hidden until the next version"; else -> "Hidden for good"
+                        "week" -> ((ONE_WEEK_MS - (now - (ig.timestamp ?: now))) / 86_400_000L + 1).coerceIn(1, 7).let { if (it == 1L) stringResource(R.string.myapps_hidden_more_day) else stringResource(R.string.myapps_hidden_more_days, it) }
+                        "version" -> stringResource(R.string.myapps_hidden_until_the_next_version); else -> stringResource(R.string.myapps_hidden_for_good)
                     }
-                    SideRow(a, i, ignored.size, until, "Unignore") { vm.set { it.copy(ignoredUpdates = it.ignoredUpdates - a.id) } }
+                    SideRow(a, i, ignored.size, until, stringResource(R.string.myapps_unignore)) { vm.set { it.copy(ignoredUpdates = it.ignoredUpdates - a.id) } }
                 }
                 if (filter == MyAppsFilter.ALL || filter == MyAppsFilter.INSTALLED) {
                     val off = vm.allApps().filter { !isManaged(it.id, s) && (it.id in s.installedVersions || s.appManage[it.id] == false) }
@@ -139,13 +142,13 @@ fun MyAppsTab(vm: MainViewModel, padding: PaddingValues) {
                         val open = unmanagedOpen
                         Row(Modifier.fillMaxWidth().padding(top = 16.dp).clickable { vm.haptic(H.SELECTION); unmanagedOpen = !open }.padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Text("Not managed · ${off.size}", Modifier.weight(1f), style = MaterialTheme.typography.titleMediumEmphasized)
-                            Icon(if (open) Sym.ExpandLess else Sym.ExpandMore, if (open) "Collapse" else "Expand", tint = cs.onSurfaceVariant)
+                            Text(stringResource(R.string.myapps_not_managed_count, off.size), Modifier.weight(1f), style = MaterialTheme.typography.titleMediumEmphasized)
+                            Icon(if (open) Sym.ExpandLess else Sym.ExpandMore, if (open) stringResource(R.string.myapps_collapse) else stringResource(R.string.myapps_expand), tint = cs.onSurfaceVariant)
                         }
                     }
                     if (unmanagedOpen) itemsIndexed(off, key = { _, a -> "unmanaged-${a.id}" }) { i, a ->
-                        val why = if (s.appManage[a.id] == false) "Hidden by you" else otherStore(a.id, s)?.let { "Installed by ${vm.tracker.labelOf(it)}" } ?: "Not managed"
-                        SideRow(a, i, off.size, why, "Manage") { vm.set { it.withManaged(a.id, true) } }
+                        val why = if (s.appManage[a.id] == false) stringResource(R.string.myapps_hidden_by_you) else otherStore(a.id, s)?.let { stringResource(R.string.myapps_installed_by, vm.tracker.labelOf(it)) } ?: stringResource(R.string.myapps_not_managed)
+                        SideRow(a, i, off.size, why, stringResource(R.string.myapps_manage)) { vm.set { it.withManaged(a.id, true) } }
                     }
                 }
             }
@@ -216,29 +219,33 @@ private fun LibraryRow(vm: MainViewModel, r: MyAppRow, modifier: Modifier, picke
                 }
             }
             val action = r.primaryAction
-            if (r.hasSavedApk && action in setOf("install", "update", "download")) IconButton({ vm.deleteLibraryApk(r.app) }) { Icon(Sym.DeleteOutline, "Delete APK") }
+            if (r.hasSavedApk && action in setOf("install", "update", "download")) IconButton({ vm.deleteLibraryApk(r.app) }) { Icon(Sym.DeleteOutline, stringResource(R.string.detail_delete_apk)) }
             @Composable fun Primary(label: String, onClick: () -> Unit) =
                 FilledTonalButton(onClick, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text(label) }
             when {
-                r.status == "downloading" -> FilledTonalIconButton({ vm.cancelDownload(r.app.id) }, shapes = IconButtonDefaults.shapes()) { Icon(Sym.Close, "Cancel download") }
+                r.status == "downloading" -> FilledTonalIconButton({ vm.cancelDownload(r.app.id) }, shapes = IconButtonDefaults.shapes()) { Icon(Sym.Close, stringResource(R.string.detail_cancel_download)) }
                 action == "install" -> Primary("Install") { r.savedFile?.let { vm.installFile(r.app, it) } }
                 action == "update" -> Primary("Update") { vm.download(r.app) }
                 action == "download" -> Primary("Download") { vm.download(r.app) }
-                action == "delete" -> IconButton({ vm.deleteLibraryApk(r.app) }) { Icon(Sym.DeleteOutline, "Delete APK") }
-                !r.isInstalledNow || !r.app.installsHere() -> Icon(Sym.ChevronRight, "Open details", tint = cs.onSurfaceVariant)
+                action == "delete" -> IconButton({ vm.deleteLibraryApk(r.app) }) { Icon(Sym.DeleteOutline, stringResource(R.string.detail_delete_apk)) }
+                !r.isInstalledNow || !r.app.installsHere() -> Icon(Sym.ChevronRight, stringResource(R.string.myapps_open_details), tint = cs.onSurfaceVariant)
             }
             if (picked == null && r.isInstalledNow && r.app.installsHere() && r.status != "downloading") Box {
                 var menu by remember { mutableStateOf(false) }
-                IconButton({ menu = true; vm.haptic(H.LIGHT) }) { Icon(Sym.MoreVert, "More options for ${r.app.name}") }
+                val launchErr = stringResource(R.string.myapps_could_not_launch)
+                IconButton({ menu = true; vm.haptic(H.LIGHT) }) { Icon(Sym.MoreVert, stringResource(R.string.myapps_more_options_for, r.app.name)) }
                 DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(20.dp)) {
                     val pkg = LocalS.current.resolvedPackageNames[r.app.id] ?: r.app.packageName
-                    if (pkg != null) DropdownMenuItem({ Text("Open") }, { menu = false; runCatching { vm.tracker.launch(pkg) }.onFailure { vm.error("Could not launch app. It may be restricted.") } },
+                    if (pkg != null) DropdownMenuItem({ Text(stringResource(R.string.myapps_open)) }, { menu = false; runCatching { vm.tracker.launch(pkg) }.onFailure { vm.error(launchErr) } },
                         leadingIcon = { Icon(Sym.OpenInNew, null) })
-                    DropdownMenuItem({ Text("Uninstall") }, { menu = false; vm.uninstall(r.app) }, leadingIcon = { Icon(Sym.Delete, null) })
+                    DropdownMenuItem({ Text(stringResource(R.string.myapps_uninstall)) }, { menu = false; vm.uninstall(r.app) }, leadingIcon = { Icon(Sym.Delete, null) })
                     val skip = r.app.id in LocalS.current.autoSkip
-                    DropdownMenuItem({ Text(if (skip) "Include in auto-update" else "Skip auto-update") }, {
+                    DropdownMenuItem({ Text(if (skip) stringResource(R.string.myapps_include_auto_update) else stringResource(R.string.myapps_skip_auto_update)) }, {
                         menu = false; vm.haptic(H.SUCCESS); vm.set { it.copy(autoSkip = if (skip) it.autoSkip - r.app.id else it.autoSkip + r.app.id) }
                     }, leadingIcon = { Icon(Sym.Autorenew, null) })
+                    if (!Orbit.owns(r.app.id) && Orbit.findForCatalog(LocalD.current.orbit, r.app) == null && catalogSourceUrl(r.app) != null) {
+                        DropdownMenuItem({ Text(stringResource(R.string.detail_add_to_orbit)) }, { menu = false; vm.addCatalogToOrbit(r.app) }, leadingIcon = { Icon(Sym.Orbit, null) })
+                    }
                 }
             }
         }

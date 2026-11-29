@@ -32,6 +32,7 @@ import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.toPath
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,9 +40,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.orion.store.R
 import com.orion.store.data.*
 import kotlinx.coroutines.launch
 import android.content.Context
+import com.orion.store.findActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -57,6 +60,7 @@ import androidx.compose.foundation.border
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -190,14 +194,15 @@ fun readableGutter(width: Dp) = ((width - 840.dp) / 2).coerceAtLeast(0.dp)
 @Composable
 fun Modifier.springClick(shape: Shape = RoundedCornerShape(20.dp), onLongClick: (() -> Unit)? = null, src: MutableInteractionSource = remember { MutableInteractionSource() }, onClick: () -> Unit): Modifier {
     val vm = LocalVm.current
-    val tap = Modifier.focusRing(src, shape).clip(shape).combinedClickable(src, ripple(), onLongClick = onLongClick, onClick = { vm.haptic(H.SELECTION); onClick() })
-    if (LocalS.current.calm) return tap
-    val pressed by src.collectIsPressedAsState()
-    val focused = if (Device.isTv) src.collectIsFocusedAsState().value else false
-    // D-pad and keyboard focus (TV remotes) lifts the card a little; touch phones skip the focus observer altogether
-    val k by animateFloatAsState(if (pressed) .94f else if (focused) 1.04f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "press")
+    val base = if (LocalS.current.calm) this else {
+        val pressed by src.collectIsPressedAsState()
+        val focused = if (Device.isTv) src.collectIsFocusedAsState().value else false
+        // D-pad and keyboard focus (TV remotes) lifts the card a little; touch phones skip the focus observer altogether
+        val k by animateFloatAsState(if (pressed) .94f else if (focused) 1.04f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "press")
+        this.graphicsLayer { scaleX = k; scaleY = k }
+    }
     // Every card and tile in the app routes through here, so this is the one place that gives taps their tick.
-    return graphicsLayer { scaleX = k; scaleY = k }.then(tap)
+    return base.focusRing(src, shape).clip(shape).combinedClickable(src, ripple(), onLongClick = onLongClick, onClick = { vm.haptic(H.SELECTION); onClick() })
 }
 
 /** A primary ring around whatever has D-pad or keyboard focus, so a TV remote always shows where it is. */
@@ -273,13 +278,29 @@ fun cardStateOf(app: AppItem, s: Settings, d: DataState, dlProgress: Map<String,
 @Composable
 fun cardState(app: AppItem): Pair<CardState, Float> = cardStateOf(app, LocalS.current, LocalD.current, LocalVm.current.dlProgress)
 
+private val MAGISK_TONES = listOf(Color(0xFF009688), Color(0xFF3F51B5), Color(0xFF673AB7), Color(0xFF0288D1), Color(0xFF2E7D32), Color(0xFFD81B60))
+
+internal fun magiskTone(id: String): Color = MAGISK_TONES[kotlin.math.abs(id.hashCode()) % MAGISK_TONES.size]
+
 /** App icon. With [state], download progress wraps the icon as a wavy ring and install state sits in a cut-out corner badge. */
 @Composable
 fun AppIcon(app: AppItem, size: Dp, modifier: Modifier = Modifier, state: Boolean = false, from: String? = null, target: Boolean = false) {
     val vm = LocalVm.current
     val visible = if (target) vm.selectedApp?.id == app.id else !(vm.selectedApp?.id == app.id && vm.openFrom == from)
     val shared = Modifier.sharedIcon(from?.let { "$it|${app.id}" }, visible)
-    if (!state) return RemoteIcon(app.icon, app.name, size, modifier.then(shared))
+    val isMagiskPuzzle = app.icon.isEmpty() && app.id.startsWith("magisk:")
+    @Composable
+    fun Art(artSize: Dp, artMod: Modifier, artShape: Shape = RoundedCornerShape(artSize * .24f)) {
+        if (isMagiskPuzzle) {
+            val (bg, fg) = tonal(magiskTone(app.id))
+            Box(artMod.size(artSize).background(bg, MaterialShapes.Cookie6Sided.toShape()), contentAlignment = Alignment.Center) {
+                Icon(Sym.Extension, app.name, Modifier.size(artSize * .54f), tint = fg)
+            }
+        } else {
+            RemoteIcon(app.icon, app.name, artSize, artMod, artShape)
+        }
+    }
+    if (!state) return Art(size, modifier.then(shared))
     val (st, p) = cardState(app)
     val cs = MaterialTheme.colorScheme
     val dl = st == CardState.DOWNLOADING
@@ -291,7 +312,7 @@ fun AppIcon(app: AppItem, size: Dp, modifier: Modifier = Modifier, state: Boolea
     val round = if (calm || !everDl) { if (dl) 50 else 24 }
     else animateIntAsState(if (dl) 50 else 24, MaterialTheme.motionScheme.fastSpatialSpec(), label = "round").value
     Box(modifier.size(size)) {
-        RemoteIcon(app.icon, app.name, size - inset * 2, Modifier.align(Alignment.Center).then(shared), RoundedCornerShape(round))
+        Art(size - inset * 2, Modifier.align(Alignment.Center).then(shared), RoundedCornerShape(round))
         if (dl) {
             val prog by animateFloatAsState(p / 100f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "dl")
             if (p <= 0f) CircularWavyProgressIndicator(Modifier.fillMaxSize()) else CircularWavyProgressIndicator({ prog }, Modifier.fillMaxSize())
@@ -311,14 +332,15 @@ fun AppIcon(app: AppItem, size: Dp, modifier: Modifier = Modifier, state: Boolea
     }
 }
 
+@Composable
 fun statusTextOf(app: AppItem, cs: ColorScheme, s: Settings, card: Pair<CardState, Float>): Pair<String, Color>? {
     val (st, p) = card
     val local = s.installedVersions[app.id]
     return when (st) {
-        CardState.DOWNLOADING -> (if (p > 0f) "Downloading ${p.toInt()}%" else "Starting download") to cs.primary
-        CardState.READY -> "Ready to install" to cs.primary
-        CardState.UPDATE -> "Update · v${preferredVersion(app, s.streamFor(app)).removePrefix("v")}" to cs.tertiary
-        CardState.INSTALLED -> "Installed · v${local.orEmpty().removePrefix("v")}" to cs.onSurfaceVariant
+        CardState.DOWNLOADING -> (if (p > 0f) stringResource(R.string.common_downloading, p.toInt()) else stringResource(R.string.common_starting_download)) to cs.primary
+        CardState.READY -> stringResource(R.string.logic_ready_to_install) to cs.primary
+        CardState.UPDATE -> stringResource(R.string.common_update_v, preferredVersion(app, s.streamFor(app)).removePrefix("v")) to cs.tertiary
+        CardState.INSTALLED -> stringResource(R.string.common_installed_v, local.orEmpty().removePrefix("v")) to cs.onSurfaceVariant
         CardState.NONE -> null
     }
 }
@@ -336,7 +358,7 @@ fun SectionTitle(title: String, modifier: Modifier = Modifier, subtitle: String?
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
         action?.invoke()
-        onMore?.let { FilledTonalIconButton(it, shapes = IconButtonDefaults.shapes()) { Icon(Sym.ArrowForward, "See all $title") } }
+        onMore?.let { FilledTonalIconButton(it, shapes = IconButtonDefaults.shapes()) { Icon(Sym.ArrowForward, stringResource(R.string.common_see_all, title)) } }
     }
 
 @Composable
@@ -426,14 +448,24 @@ class MorphShape(private val morph: Morph, private val progress: Float) : Shape 
 
 /** Hero blob: morphs to shapes[index] with the expressive slow spatial spring and a quarter turn. */
 @Composable
-fun MorphBlob(shapes: List<RoundedPolygon>, index: Int, size: Dp, color: Color, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+fun MorphBlob(shapes: List<RoundedPolygon>, index: Int, size: Dp, color: Color, modifier: Modifier = Modifier, surfaceModifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     var from by remember { mutableIntStateOf(index) }; var to by remember { mutableIntStateOf(index) }
     val prog = remember { Animatable(1f) }
     val spec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
     LaunchedEffect(index) { if (index != to) { from = to; to = index; prog.snapTo(0f); prog.animateTo(1f, spec) } }
     val morph = remember(from, to) { Morph(shapes[from % shapes.size], shapes[to % shapes.size]) }
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
-        Box(Modifier.matchParentSize().graphicsLayer { rotationZ = (to + prog.value - 1) * 90f }.background(color, MorphShape(morph, prog.value)))
+        val mShape = MorphShape(morph, prog.value)
+        Box(
+            Modifier.matchParentSize()
+                .graphicsLayer {
+                    rotationZ = (to + prog.value - 1) * 90f
+                    clip = surfaceModifier !== Modifier
+                    shape = mShape
+                }
+                .background(color, mShape)
+                .then(surfaceModifier),
+        )
         content()
     }
 }
@@ -473,12 +505,6 @@ fun rememberTilt(): State<Offset> {
         onDispose { sm.unregisterListener(l) }
     }
     return tilt
-}
-
-private tailrec fun Context.findActivity(): android.app.Activity? = when (this) {
-    is android.app.Activity -> this
-    is android.content.ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
 
 private suspend fun captureViewBitmap(view: android.view.View): androidx.compose.ui.graphics.ImageBitmap? {
@@ -565,4 +591,82 @@ fun Modifier.bleed(h: androidx.compose.ui.unit.Dp) = layout { m, c ->
     val wide = if (c.hasBoundedWidth) c.copy(minWidth = c.minWidth + 2 * px, maxWidth = c.maxWidth + 2 * px) else c
     val p = m.measure(wide)
     layout(if (c.hasBoundedWidth) p.width - 2 * px else p.width, p.height) { p.place(if (c.hasBoundedWidth) -px else 0, 0) }
+}
+
+@Composable
+fun HorizontalScrollSound(state: androidx.compose.foundation.lazy.LazyListState, vm: MainViewModel, event: com.orion.store.platform.SoundEvent = com.orion.store.platform.SoundEvent.CARD_ROW_SCROLL) {
+    LaunchedEffect(state) {
+        var lastIdx = state.firstVisibleItemIndex
+        snapshotFlow { state.firstVisibleItemIndex to state.isScrollInProgress }.collect { (idx, scrolling) ->
+            if (idx != lastIdx) {
+                lastIdx = idx
+                if (scrolling) vm.sound(event)
+            }
+        }
+    }
+}
+
+@Composable
+fun HorizontalGridScrollSound(state: androidx.compose.foundation.lazy.grid.LazyGridState, vm: MainViewModel, event: com.orion.store.platform.SoundEvent = com.orion.store.platform.SoundEvent.CARD_ROW_SCROLL) {
+    LaunchedEffect(state) {
+        var lastIdx = state.firstVisibleItemIndex
+        snapshotFlow { state.firstVisibleItemIndex to state.isScrollInProgress }.collect { (idx, scrolling) ->
+            if (idx != lastIdx) {
+                lastIdx = idx
+                if (scrolling) vm.sound(event)
+            }
+        }
+    }
+}
+
+@Composable
+fun PagerScrollSound(state: androidx.compose.foundation.pager.PagerState, vm: MainViewModel, event: com.orion.store.platform.SoundEvent = com.orion.store.platform.SoundEvent.CARD_ROW_SCROLL, manualOnly: Boolean = false) {
+    var dragged by remember { mutableStateOf(false) }
+    var manual by remember { mutableStateOf(false) }
+    LaunchedEffect(state.interactionSource) {
+        state.interactionSource.interactions.collect { inter ->
+            when (inter) {
+                is androidx.compose.foundation.interaction.DragInteraction.Start -> { dragged = true; manual = true }
+                is androidx.compose.foundation.interaction.DragInteraction.Stop,
+                is androidx.compose.foundation.interaction.DragInteraction.Cancel -> dragged = false
+            }
+        }
+    }
+    LaunchedEffect(state) {
+        var lastPage = state.currentPage
+        snapshotFlow { Triple(state.currentPage, state.isScrollInProgress, manual) }.collect { (page, scrolling, isManual) ->
+            if (!scrolling && !dragged) manual = false
+            if (page != lastPage) {
+                lastPage = page
+                if (scrolling && (!manualOnly || isManual)) vm.sound(event)
+            }
+        }
+    }
+}
+
+@Composable
+fun Modifier.horizontalStepScrollSound(vm: MainViewModel, event: com.orion.store.platform.SoundEvent, stepDp: Dp = 120.dp): Modifier {
+    val stepPx = with(LocalDensity.current) { stepDp.toPx() }.coerceAtLeast(1f)
+    val latestVm by rememberUpdatedState(vm)
+    val conn = remember(stepPx, event) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            var acc = 0f
+            override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                val dx = kotlin.math.abs(consumed.x)
+                if (dx > 0.5f) {
+                    acc += dx
+                    if (acc >= stepPx) {
+                        acc %= stepPx
+                        latestVm.sound(event)
+                    }
+                }
+                return Offset.Zero
+            }
+            override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                acc = 0f
+                return super.onPostFling(consumed, available)
+            }
+        }
+    }
+    return this.nestedScroll(conn)
 }

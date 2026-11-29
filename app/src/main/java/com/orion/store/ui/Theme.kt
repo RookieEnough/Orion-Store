@@ -6,6 +6,7 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -78,16 +79,27 @@ object Fonts {
     }
 }
 
-private fun TextStyle.f(ff: FontFamily?) = if (ff == null) this else copy(fontFamily = ff)
+val LocalFontScale = androidx.compose.runtime.compositionLocalOf { 1f }
+
+private fun TextStyle.f(ff: FontFamily?, scale: Float = 1f): TextStyle {
+    var out = if (ff == null) this else copy(fontFamily = ff)
+    if (scale != 1f) {
+        out = out.copy(
+            fontSize = if (out.fontSize.isSp) out.fontSize * scale else out.fontSize,
+            lineHeight = if (out.lineHeight.isSp) out.lineHeight * scale else out.lineHeight,
+        )
+    }
+    return out
+}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-private fun typography(ff: FontFamily?) = Typography().run {
+private fun typography(ff: FontFamily?, scale: Float = 1f) = Typography().run {
     Typography(
-        displayLarge.f(ff), displayMedium.f(ff), displaySmall.f(ff), headlineLarge.f(ff), headlineMedium.f(ff), headlineSmall.f(ff),
-        titleLarge.f(ff), titleMedium.f(ff), titleSmall.f(ff), bodyLarge.f(ff), bodyMedium.f(ff), bodySmall.f(ff), labelLarge.f(ff), labelMedium.f(ff), labelSmall.f(ff),
-        displayLargeEmphasized.f(ff), displayMediumEmphasized.f(ff), displaySmallEmphasized.f(ff), headlineLargeEmphasized.f(ff), headlineMediumEmphasized.f(ff),
-        headlineSmallEmphasized.f(ff), titleLargeEmphasized.f(ff), titleMediumEmphasized.f(ff), titleSmallEmphasized.f(ff), bodyLargeEmphasized.f(ff),
-        bodyMediumEmphasized.f(ff), bodySmallEmphasized.f(ff), labelLargeEmphasized.f(ff), labelMediumEmphasized.f(ff), labelSmallEmphasized.f(ff),
+        displayLarge.f(ff, scale), displayMedium.f(ff, scale), displaySmall.f(ff, scale), headlineLarge.f(ff, scale), headlineMedium.f(ff, scale), headlineSmall.f(ff, scale),
+        titleLarge.f(ff, scale), titleMedium.f(ff, scale), titleSmall.f(ff, scale), bodyLarge.f(ff, scale), bodyMedium.f(ff, scale), bodySmall.f(ff, scale), labelLarge.f(ff, scale), labelMedium.f(ff, scale), labelSmall.f(ff, scale),
+        displayLargeEmphasized.f(ff, scale), displayMediumEmphasized.f(ff, scale), displaySmallEmphasized.f(ff, scale), headlineLargeEmphasized.f(ff, scale), headlineMediumEmphasized.f(ff, scale),
+        headlineSmallEmphasized.f(ff, scale), titleLargeEmphasized.f(ff, scale), titleMediumEmphasized.f(ff, scale), titleSmallEmphasized.f(ff, scale), bodyLargeEmphasized.f(ff, scale),
+        bodyMediumEmphasized.f(ff, scale), bodySmallEmphasized.f(ff, scale), labelLargeEmphasized.f(ff, scale), labelMediumEmphasized.f(ff, scale), labelSmallEmphasized.f(ff, scale),
     )
 }
 
@@ -124,7 +136,8 @@ fun OrionTheme(s: Settings, content: @Composable () -> Unit) {
     }
     val first = remember { Fonts.cached(ctx, s.appFont, s) }
     val ff by produceState(first, s.appFont, s.customFonts) { value = Fonts.load(ctx, s.appFont, s) }
-    val type = remember(ff) { typography(ff) }
+    val fontScale = (s.fontScale.takeIf { it.isFinite() } ?: 1f).coerceIn(0.80f, 1.35f)
+    val type = remember(ff, fontScale) { typography(ff, fontScale) }
     val motion = remember(s.disableAnimations) { if (s.disableAnimations) InstantMotion else MotionScheme.expressive() }
     // Bar icons follow Orion's own theme, not the system's: a dark Orion on a light-mode phone kept dark icons on a dark page
     val view = androidx.compose.ui.platform.LocalView.current; val light = colors.isLight
@@ -133,7 +146,9 @@ fun OrionTheme(s: Settings, content: @Composable () -> Unit) {
             androidx.core.view.WindowCompat.getInsetsController(w, view).run { isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light }
         }
     }
-    MaterialExpressiveTheme(colorScheme = colors, motionScheme = motion, typography = type, content = content)
+    CompositionLocalProvider(LocalFontScale provides fontScale) {
+        MaterialExpressiveTheme(colorScheme = colors, motionScheme = motion, typography = type, content = content)
+    }
 }
 
 val ColorScheme.isLight get() = background.luminanceApprox() > .5f

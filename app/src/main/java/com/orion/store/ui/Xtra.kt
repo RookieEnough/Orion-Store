@@ -7,6 +7,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.LinkAnnotation
 import android.Manifest
+import android.content.Context
+import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,6 +48,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
+import com.orion.store.R
 import com.orion.store.data.Net
 import com.orion.store.data.json
 import com.orion.store.platform.AppTracker
@@ -94,9 +98,9 @@ fun SheetToastHost(t: SheetToast) {
 }
 
 @Composable
-fun ConfirmDialog(msg: String?, confirm: String = "Confirm", onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    if (msg != null) AlertDialog(onDismiss, confirmButton = { TextButton({ onConfirm(); onDismiss() }) { Text(confirm) } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } }, icon = { Icon(Sym.WarningAmber, null) }, text = { Text(msg) })
+fun ConfirmDialog(msg: String?, confirm: String? = null, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    if (msg != null) AlertDialog(onDismiss, confirmButton = { TextButton({ onConfirm(); onDismiss() }) { Text(confirm ?: stringResource(R.string.common_confirm)) } },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.common_cancel)) } }, icon = { Icon(Sym.WarningAmber, null) }, text = { Text(msg) })
 }
 
 @Composable
@@ -121,8 +125,8 @@ fun PkgIcon(tracker: AppTracker, pkg: String, size: Int = 44) {
 
 // ---------------- Guardian (ShizukuPowerModal) ----------------
 
-private val LOADING_TEXTS = listOf("Waking up the hamsters...", "Consulting the Oracle...", "Decrypting Matrix code...", "Bribing the CPU...", "Sweeping for bugs...",
-    "Loading magic spells...", "Summoning daemons...", "Calculating pi...", "Charging flux capacitor...", "Reticulating splines...", "Checking gravity settings...", "Polishing pixels...")
+private val LOADING_TEXTS = listOf(R.string.xtra_waking_up_the_hamsters, R.string.xtra_consulting_the_oracle, R.string.xtra_decrypting_matrix_code, R.string.xtra_bribing_the_cpu, R.string.xtra_sweeping_for_bugs,
+    R.string.xtra_loading_magic_spells, R.string.xtra_summoning_daemons, R.string.xtra_calculating_pi, R.string.xtra_charging_flux_capacitor, R.string.xtra_reticulating_splines, R.string.xtra_checking_gravity_settings, R.string.xtra_polishing_pixels)
 // UAD-ng: the maintained fork. The original 0x192 list stopped updating and rated many services too eagerly (Bluetooth MIDI as Recommended).
 private const val UAD_URL = "https://raw.githubusercontent.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/main/resources/assets/uad_lists.json"
 
@@ -130,12 +134,12 @@ private data class Uad(val removal: String, val description: String, val list: S
 
 private data class Risk(val label: String, val color: Color)
 
-private fun debloatRisk(removal: String?) = when (removal?.lowercase()) {
-    "recommended" -> Risk("Recommended", Safe); "advanced" -> Risk("Advanced", Yellow); "expert" -> Risk("Expert", Orange)
-    "unsafe" -> Risk("Unsafe", Red); "untested" -> Risk("Untested", Purple); else -> Risk("Unknown", Gray)
+private fun debloatRisk(ctx: Context, removal: String?) = when (removal?.lowercase()) {
+    "recommended" -> Risk(ctx.getString(R.string.xtra_recommended), Safe); "advanced" -> Risk(ctx.getString(R.string.xtra_advanced), Yellow); "expert" -> Risk(ctx.getString(R.string.xtra_expert), Orange)
+    "unsafe" -> Risk(ctx.getString(R.string.xtra_unsafe), Red); "untested" -> Risk(ctx.getString(R.string.xtra_untested), Purple); else -> Risk(ctx.getString(R.string.common_unknown), Gray)
 }
 
-private fun riskLevel(n: Int) = when { n >= 3 -> Risk("CRITICAL", Red); n >= 1 -> Risk("WARNING", Yellow); else -> Risk("SAFE", Safe) }
+private fun riskLevel(ctx: Context, n: Int) = when { n >= 3 -> Risk(ctx.getString(R.string.xtra_critical), Red); n >= 1 -> Risk(ctx.getString(R.string.xtra_warning), Yellow); else -> Risk(ctx.getString(R.string.xtra_safe), Safe) }
 
 private fun permIcon(p: String) = when {
     "CAMERA" in p -> Sym.PhotoCamera; "RECORD_AUDIO" in p -> Sym.Mic; "LOCATION" in p -> Sym.LocationOn
@@ -159,6 +163,10 @@ private fun parseUad(raw: String): Map<String, Uad> {
 @Composable
 fun GuardianSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismiss) {
     val tracker = vm.tracker; val scope = rememberCoroutineScope(); val clip = LocalClipboardManager.current; val toast = rememberSheetToast()
+    val ctx = LocalContext.current
+    val loadDbFailMsg = stringResource(R.string.xtra_failed_to_load_debloat_database)
+    val copyFailMsg = stringResource(R.string.xtra_failed_to_copy)
+    val shizukuDeniedMsg = stringResource(R.string.xtra_shizuku_permission_denied)
     var tab by rememberSaveable { mutableStateOf("permissions") }
     var apps by remember { mutableStateOf(emptyList<RiskyApp>()) }; var sysApps by remember { mutableStateOf(emptyList<SysApp>()) }
     var dCache by remember { mutableStateOf<List<RiskyApp>?>(null) }; var sCache by remember { mutableStateOf<List<SysApp>?>(null) }
@@ -173,53 +181,62 @@ fun GuardianSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismi
     suspend fun fetchApps() {
         loading = true
         try { tracker.riskyApps().sortedByDescending { it.permissions.size }.let { apps = it; dCache = it } }
-        catch (e: Exception) { error = e.message ?: "Failed to scan packages." } finally { loading = false }
+        catch (e: Exception) { error = e.message ?: ctx.getString(R.string.xtra_failed_to_scan_packages) } finally { loading = false }
     }
     suspend fun fetchSystemApps() {
         loading = true
         try { tracker.systemApps().sortedWith(compareBy<SysApp> { it.isInstalled }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }).let { sysApps = it; sCache = it } }
-        catch (e: Exception) { error = e.message ?: "Failed to fetch system apps." } finally { loading = false }
+        catch (e: Exception) { error = e.message ?: ctx.getString(R.string.xtra_failed_to_fetch_system_apps) } finally { loading = false }
     }
 
     LaunchedEffect(tab, accepted) {
         if (tab == "debloater") {
-            if (uad.isEmpty()) launch { runCatching { parseUad(Net.text(UAD_URL)) }.onSuccess { uad = it }.onFailure { toast.show("Failed to load debloat database", true) } }
+            if (uad.isEmpty()) launch { runCatching { parseUad(Net.text(UAD_URL)) }.onSuccess { uad = it }.onFailure { toast.show(loadDbFailMsg, true) } }
             sCache?.let { sysApps = it; loading = false } ?: fetchSystemApps()
         } else dCache?.let { apps = it; loading = false } ?: fetchApps()
     }
     LaunchedEffect(loading) { while (loading) { delay(1500); msgIdx = (msgIdx + 1) % LOADING_TEXTS.size } }
 
-    fun copy(pkg: String) = runCatching { clip.setText(AnnotatedString(pkg)); vm.haptic(H.SELECTION) }.onFailure { toast.show("Failed to copy", true) }
+    fun copy(pkg: String) = runCatching { clip.setText(AnnotatedString(pkg)); vm.haptic(H.SELECTION) }.onFailure { toast.show(copyFailMsg, true) }
 
-    fun revoke(pkg: String, perm: String) = ask("Revoke ${cleanPermName(perm)}? App might crash.") {
+    fun revoke(pkg: String, perm: String) = ask(ctx.getString(R.string.xtra_revoke_app_might_crash, cleanPermName(perm))) {
         processing = pkg
-        try { tracker.requestElevated(); tracker.revokePermission(pkg, perm); vm.haptic(H.SUCCESS); toast.show("Permission Revoked"); dCache = null; delay(500); fetchApps() }
-        catch (e: Exception) { toast.show(e.message ?: "Revoke Failed", true) } finally { processing = null }
+        try { tracker.requestElevated(); tracker.revokePermission(pkg, perm); vm.haptic(H.SUCCESS); toast.show(ctx.getString(R.string.xtra_permission_revoked)); dCache = null; delay(500); fetchApps() }
+        catch (e: Exception) { toast.show(e.message ?: ctx.getString(R.string.xtra_revoke_failed), true) } finally { processing = null }
     }
 
     fun extract(pkg: String) = scope.launch {
         processing = pkg
-        try { toast.show("Extracted: ${tracker.extractApk(pkg).substringAfterLast('/')}") }
-        catch (e: Exception) { toast.show(e.message ?: "Extraction Failed", true) } finally { processing = null }
+        try { toast.show(ctx.getString(R.string.xtra_extracted, tracker.extractApk(pkg).substringAfterLast('/'))) }
+        catch (e: Exception) { toast.show(e.message ?: ctx.getString(R.string.xtra_extraction_failed), true) } finally { processing = null }
     }
 
     // The info dialog is the confirmation: it shows what the app does and how risky removing it is
     fun toggle(a: SysApp) = scope.launch {
         processing = a.packageName
         try {
-            tracker.requestElevated(); tracker.toggleSystemApp(a.packageName, !a.isInstalled); vm.haptic(H.SUCCESS)
-            toast.show(if (a.isInstalled) "${a.name} removed" else "${a.name} restored"); sCache = null; delay(800); fetchSystemApps()
-        } catch (e: Exception) { vm.haptic(H.ERROR); toast.show(e.message ?: "Operation Failed", true) } finally { processing = null }
+            tracker.requestElevated()
+            val uninstalled = tracker.toggleSystemApp(a.packageName, !a.isInstalled)
+            vm.haptic(H.SUCCESS)
+            toast.show(
+                when {
+                    !a.isInstalled -> ctx.getString(R.string.xtra_app_restored, a.name)
+                    uninstalled -> ctx.getString(R.string.xtra_app_removed, a.name)
+                    else -> ctx.getString(R.string.xtra_app_disabled, a.name)
+                }
+            )
+            sCache = null; delay(800); fetchSystemApps()
+        } catch (e: Exception) { vm.haptic(H.ERROR); toast.show(e.message ?: ctx.getString(R.string.xtra_operation_failed), true) } finally { processing = null }
     }
 
     val cs = MaterialTheme.colorScheme; val ty = MaterialTheme.typography
     var shizuku by remember { mutableStateOf(tracker.elevatedReady()) }
     LaunchedEffect(Unit) { while (true) { delay(2000); shizuku = tracker.elevatedReady() } }
-    data class Mode(val id: String, val label: String, val icon: ImageVector, val blurb: String, val shape: RoundedPolygon)
+    data class Mode(val id: String, val label: String, val icon: ImageVector, @StringRes val blurb: Int, val shape: RoundedPolygon)
     val modes = listOf(
-        Mode("permissions", "Perms", Sym.Security, "Spot and revoke risky permissions", MaterialShapes.Cookie9Sided),
-        Mode("surgeon", "Surgeon", Sym.MedicalServices, "Pull the APK out of any app", MaterialShapes.Clover4Leaf),
-        Mode("debloater", "Debloat", Sym.DeleteSweep, "Remove apps you never use, reversibly", MaterialShapes.SoftBurst),
+        Mode("permissions", stringResource(R.string.xtra_perms), Sym.Security, R.string.xtra_spot_and_revoke_risky_permissions, MaterialShapes.Cookie9Sided),
+        Mode("surgeon", stringResource(R.string.xtra_surgeon), Sym.MedicalServices, R.string.xtra_pull_the_apk_out_of_any, MaterialShapes.Clover4Leaf),
+        Mode("debloater", stringResource(R.string.xtra_debloat), Sym.DeleteSweep, R.string.xtra_remove_apps_you_never_use_reversibly, MaterialShapes.SoftBurst),
     )
     val mi = modes.indexOfFirst { it.id == tab }.coerceAtLeast(0); val mode = modes[mi]
 
@@ -240,7 +257,7 @@ fun GuardianSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismi
                     Text("Guardian", style = ty.headlineSmallEmphasized)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(6.dp).clip(CircleShape).background(if (shizuku) Safe else cs.error)); Spacer(Modifier.width(6.dp))
-                        Text(if (tracker.root) "Root" else if (shizuku) "Shizuku on" else "Shizuku off", style = ty.labelMedium, color = cs.onSurfaceVariant)
+                        Text(if (tracker.root) stringResource(R.string.xtra_root) else if (shizuku) stringResource(R.string.xtra_shizuku_on) else stringResource(R.string.xtra_shizuku_off), style = ty.labelMedium, color = cs.onSurfaceVariant)
                     }
                 }
             }
@@ -258,16 +275,16 @@ fun GuardianSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismi
         }
         item("search") {
             TextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true, shape = Pill,
-                placeholder = { Text("Search apps or packages") }, leadingIcon = { Icon(Sym.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Sym.Close, "Clear") } },
+                placeholder = { Text(stringResource(R.string.xtra_search_apps_or_packages)) }, leadingIcon = { Icon(Sym.Search, null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Sym.Close, stringResource(R.string.common_clear)) } },
                 colors = TextFieldDefaults.colors(focusedContainerColor = cs.surfaceContainerHigh, unfocusedContainerColor = cs.surfaceContainerHigh,
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
         }
         item("filters") {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                listOf("all" to "All", "user" to "User", "system" to "System").forEach { (id, label) -> Choice(filter == id, label) { filter = id } }
-                if (!loading && error.isEmpty()) Text(when (tab) { "permissions" -> "$count flagged"; "surgeon" -> "$count apps"; else -> "$count apps" },
+                listOf("all" to stringResource(R.string.myapps_select_all), "user" to stringResource(R.string.common_user), "system" to stringResource(R.string.common_system)).forEach { (id, label) -> Choice(filter == id, label) { filter = id } }
+                if (!loading && error.isEmpty()) Text(when (tab) { "permissions" -> stringResource(R.string.xtra_flagged_count, count); else -> stringResource(R.string.xtra_apps_count, count) },
                     Modifier.padding(start = 8.dp), style = ty.labelLarge, color = cs.onSurfaceVariant)
             }
         }
@@ -276,25 +293,25 @@ fun GuardianSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismi
                 Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     ContainedLoadingIndicator(Modifier.size(64.dp))
                     AnimatedContent(LOADING_TEXTS[msgIdx], transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "load") {
-                        Text(it, style = ty.titleSmallEmphasized, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp))
+                        Text(stringResource(it), style = ty.titleSmallEmphasized, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp))
                     }
                 }
             }
-            error.isNotEmpty() -> item("error") { EmptyState(Sym.ErrorOutline, "Scan failed", error, Modifier.padding(top = 32.dp)) }
-            count == 0 -> item("empty") { EmptyState(Sym.SearchOff, if (tab == "permissions" && q.isEmpty()) "Nothing risky here" else "No apps found", modifier = Modifier.padding(top = 32.dp)) }
+            error.isNotEmpty() -> item("error") { EmptyState(Sym.ErrorOutline, stringResource(R.string.xtra_scan_failed), error, Modifier.padding(top = 32.dp)) }
+            count == 0 -> item("empty") { EmptyState(Sym.SearchOff, if (tab == "permissions" && q.isEmpty()) stringResource(R.string.xtra_nothing_risky_here) else stringResource(R.string.xtra_no_apps_found), modifier = Modifier.padding(top = 32.dp)) }
             tab == "debloater" -> itemsIndexed(bloat, key = { _, a -> "d-" + a.packageName }) { i, a ->
-                val r = debloatRisk(uad[a.packageName]?.removal)
+                val r = debloatRisk(ctx, uad[a.packageName]?.removal)
                 GuardRow(tracker, a.packageName, a.name, i, bloat.size, Modifier.animateItem(), dim = !a.isInstalled, busy = processing == a.packageName, dot = r.color,
-                    sub = if (a.isInstalled) r.label else "Removed") { vm.haptic(H.LIGHT); info = a }
+                    sub = if (a.isInstalled) r.label else stringResource(R.string.xtra_removed)) { vm.haptic(H.LIGHT); info = a }
             }
             tab == "permissions" -> itemsIndexed(perms, key = { _, a -> "p-" + a.packageName }) { i, a ->
                 val n = a.permissions.size
-                GuardRow(tracker, a.packageName, a.name, i, perms.size, Modifier.animateItem(), busy = processing == a.packageName, dot = riskLevel(n).color,
-                    sub = "$n risky permission${if (n == 1) "" else "s"}") { vm.haptic(H.LIGHT); permApp = a.packageName }
+                GuardRow(tracker, a.packageName, a.name, i, perms.size, Modifier.animateItem(), busy = processing == a.packageName, dot = riskLevel(ctx, n).color,
+                    sub = stringResource(if (n == 1) R.string.xtra_risky_permission else R.string.xtra_risky_permissions, n)) { vm.haptic(H.LIGHT); permApp = a.packageName }
             }
             else -> itemsIndexed(surgeon, key = { _, a -> "s-" + a.packageName }) { i, a ->
                 GuardRow(tracker, a.packageName, a.name, i, surgeon.size, Modifier.animateItem(), busy = processing == a.packageName,
-                    sub = if (a.isSystem) "System app" else a.packageName) { vm.haptic(H.LIGHT); surgeApp = a }
+                    sub = if (a.isSystem) stringResource(R.string.xtra_system_app) else a.packageName) { vm.haptic(H.LIGHT); surgeApp = a }
             }
         }
     }
@@ -304,52 +321,52 @@ fun GuardianSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismi
         AlertDialog({ permApp = null }, icon = { PkgIcon(tracker, a.packageName, 48) }, title = { Text(a.name, textAlign = TextAlign.Center) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Allowed to use", Modifier.padding(bottom = 6.dp), style = ty.labelLarge, color = cs.onSurfaceVariant)
+                    Text(stringResource(R.string.xtra_allowed_to_use), Modifier.padding(bottom = 6.dp), style = ty.labelLarge, color = cs.onSurfaceVariant)
                     a.permissions.forEach { p ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(permIcon(p), null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
                             Text(cleanPermName(p).lowercase().replaceFirstChar { it.uppercase() }, Modifier.weight(1f).padding(horizontal = 12.dp), style = ty.bodyMedium)
                             if (processing == a.packageName) LoadingIndicator(Modifier.size(28.dp))
-                            else TextButton({ revoke(a.packageName, p) }, enabled = processing == null, colors = ButtonDefaults.textButtonColors(contentColor = cs.error)) { Text("Revoke") }
+                            else TextButton({ revoke(a.packageName, p) }, enabled = processing == null, colors = ButtonDefaults.textButtonColors(contentColor = cs.error)) { Text(stringResource(R.string.xtra_revoke)) }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton({ permApp = null }) { Text("Done") } })
+            confirmButton = { TextButton({ permApp = null }) { Text(stringResource(R.string.xtra_done)) } })
     }
     surgeApp?.let { a ->
         AlertDialog({ surgeApp = null }, icon = { PkgIcon(tracker, a.packageName, 48) }, title = { Text(a.name, textAlign = TextAlign.Center) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Saves this app's APK to your Downloads folder.", style = ty.bodyMedium)
+                    Text(stringResource(R.string.xtra_saves_this_apps_apk_to_your_downloads), style = ty.bodyMedium)
                     Text(a.packageName, Modifier.clickable { copy(a.packageName) }, style = ty.labelSmall, fontFamily = FontFamily.Monospace, color = cs.onSurfaceVariant)
                 }
             },
-            confirmButton = { TextButton({ surgeApp = null; extract(a.packageName) }, enabled = processing == null) { Text("Extract APK") } },
-            dismissButton = { TextButton({ surgeApp = null }) { Text("Close") } })
+            confirmButton = { TextButton({ surgeApp = null; extract(a.packageName) }, enabled = processing == null) { Text(stringResource(R.string.xtra_extract_apk)) } },
+            dismissButton = { TextButton({ surgeApp = null }) { Text(stringResource(R.string.xtra_close)) } })
     }
-    ConfirmDialog(confirm?.first, "Confirm", { confirm?.second?.let { a -> scope.launch { a() } } }) { confirm = null }
-    if (tab == "debloater" && !accepted) AlertDialog({ tab = "permissions" }, icon = { Icon(Sym.WarningAmber, null) }, title = { Text("Careful with system apps") },
-        text = { Text("Some keep your phone running. Removing the wrong one can break features or stop the phone from starting. Anything removed can be restored here.") },
-        confirmButton = { TextButton({ accepted = true; vm.setFlag("debloat", "1") }) { Text("I understand") } },
-        dismissButton = { TextButton({ tab = "permissions" }) { Text("Back") } })
+    ConfirmDialog(confirm?.first, null, { confirm?.second?.let { a -> scope.launch { a() } } }) { confirm = null }
+    if (tab == "debloater" && !accepted) AlertDialog({ tab = "permissions" }, icon = { Icon(Sym.WarningAmber, null) }, title = { Text(stringResource(R.string.xtra_careful_with_system_apps)) },
+        text = { Text(stringResource(R.string.xtra_some_keep_your_phone_running_removing_the)) },
+        confirmButton = { TextButton({ accepted = true; vm.setFlag("debloat", "1") }) { Text(stringResource(R.string.xtra_i_understand)) } },
+        dismissButton = { TextButton({ tab = "permissions" }) { Text(stringResource(R.string.xtra_back)) } })
     info?.let { a ->
-        val u = uad[a.packageName]; val r = debloatRisk(u?.removal)
+        val u = uad[a.packageName]; val r = debloatRisk(ctx, u?.removal)
         AlertDialog({ info = null }, icon = { PkgIcon(tracker, a.packageName, 48) }, title = { Text(a.name, textAlign = TextAlign.Center) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Tag(r.label, r.color); u?.list?.takeIf { it.isNotEmpty() }?.let { Tag(it, Gray) }; if (!a.isSystem) Tag("User app", Gray)
+                        Tag(r.label, r.color); u?.list?.takeIf { it.isNotEmpty() }?.let { Tag(it, Gray) }; if (!a.isSystem) Tag(stringResource(R.string.xtra_user_app), Gray)
                     }
-                    u?.description?.takeIf { it.isNotEmpty() }?.let { UadNotes(it) } ?: Text("No notes for this app yet. If you are not sure what it does, leave it.", style = ty.bodyMedium)
+                    u?.description?.takeIf { it.isNotEmpty() }?.let { UadNotes(it) } ?: Text(stringResource(R.string.xtra_no_notes_for_this_app_yet_if_you), style = ty.bodyMedium)
                     Text(a.packageName, Modifier.clickable { copy(a.packageName) }, style = ty.labelSmall, fontFamily = FontFamily.Monospace, color = cs.onSurfaceVariant)
                 }
             },
             confirmButton = {
                 TextButton({ info = null; toggle(a) }, enabled = processing == null,
-                    colors = if (a.isInstalled) ButtonDefaults.textButtonColors(contentColor = cs.error) else ButtonDefaults.textButtonColors()) { Text(if (a.isInstalled) "Remove" else "Restore") }
+                    colors = if (a.isInstalled) ButtonDefaults.textButtonColors(contentColor = cs.error) else ButtonDefaults.textButtonColors()) { Text(if (a.isInstalled) stringResource(R.string.xtra_remove) else stringResource(R.string.xtra_restore)) }
             },
-            dismissButton = { TextButton({ info = null }) { Text("Close") } })
+            dismissButton = { TextButton({ info = null }) { Text(stringResource(R.string.xtra_close)) } })
     }
 }
 
@@ -380,7 +397,7 @@ private fun UadNotes(text: String) {
         }
         val urls = sources.flatMap { URL_RE.findAll(it).map { m -> m.value }.toList() }.distinct()
         if (urls.isNotEmpty()) {
-            Text("Sources", Modifier.padding(top = 4.dp), style = ty.labelLarge, color = cs.primary)
+            Text(stringResource(R.string.xtra_sources), Modifier.padding(top = 4.dp), style = ty.labelLarge, color = cs.primary)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 urls.forEachIndexed { i, u ->
                     val shape = RoundedCornerShape(if (i == 0) 16.dp else 4.dp, if (i == 0) 16.dp else 4.dp, if (i == urls.lastIndex) 16.dp else 4.dp, if (i == urls.lastIndex) 16.dp else 4.dp)
@@ -391,7 +408,7 @@ private fun UadNotes(text: String) {
                             Text(site(u), style = ty.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(u.substringAfter("://").substringAfter('/', ""), style = ty.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        Icon(Sym.OpenInNew, "Open", Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+                        Icon(Sym.OpenInNew, stringResource(R.string.myapps_open), Modifier.size(16.dp), tint = cs.onSurfaceVariant)
                     }
                 }
             }
@@ -434,12 +451,12 @@ data class Threat(val path: String, val hash: String, val threat: String)
 
 /** Worker port: the 16 hash shards live in filesDir/sentinel instead of CacheStorage. */
 // Note: parsed shards stay in memory for the sheet's lifetime, stream per bucket if the DB outgrows RAM
-class SentinelDb(dir: File) {
+class SentinelDb(dir: File, private val unknownThreat: String = "Unknown Threat") {
     private val root = File(dir, "sentinel").apply { mkdirs() }
     private val maps = HashMap<String, Map<String, String>>()
     private fun shard(b: String) = File(root, "shard_$b.json")
     private fun load(b: String) = maps.getOrPut(b) {
-        runCatching { json.parseToJsonElement(shard(b).readText()).jsonArray.associate { val o = it.jsonObject; o["h"]!!.jsonPrimitive.content to (o["n"]?.jsonPrimitive?.contentOrNull ?: "Unknown Threat") } }.getOrDefault(emptyMap())
+        runCatching { json.parseToJsonElement(shard(b).readText()).jsonArray.associate { val o = it.jsonObject; o["h"]!!.jsonPrimitive.content to (o["n"]?.jsonPrimitive?.contentOrNull ?: unknownThreat) } }.getOrDefault(emptyMap())
     }
     fun ready() = BUCKETS.all { shard(it).exists() }
     fun count() = BUCKETS.sumOf { load(it).size } + KNOWN_THREATS.size
@@ -451,23 +468,23 @@ class SentinelDb(dir: File) {
     }
 }
 
-private data class Info(val text: String, val color: Color, val desc: String, val icon: ImageVector)
+private data class Info(val text: String, val color: Color, @StringRes val desc: Int, val icon: ImageVector)
 
-private fun encryptionInfo(t: String) = t.uppercase().let {
+private fun encryptionInfo(ctx: Context, t: String) = t.uppercase().let {
     when {
-        "WPA3" in it -> Info("Secure", Safe, "Latest security standard.", Sym.EnhancedEncryption)
-        "WPA2" in it -> Info("Good", Blue, "Industry standard protection.", Sym.Lock)
-        "WPA" in it -> Info("Weak", Caution, "Outdated and vulnerable.", Sym.LockOpen)
-        "WEP" in it -> Info("Insecure", Red, "Easily compromised.", Sym.NoEncryption)
-        "OPEN" in it -> Info("Open", Red, "No encryption. High risk.", Sym.LockOpen)
-        else -> Info("Unknown", Gray, "Could not determine status.", Sym.HelpOutline)
+        "WPA3" in it -> Info(ctx.getString(R.string.xtra_secure), Safe, R.string.xtra_latest_security_standard, Sym.EnhancedEncryption)
+        "WPA2" in it -> Info(ctx.getString(R.string.xtra_good), Blue, R.string.xtra_industry_standard_protection, Sym.Lock)
+        "WPA" in it -> Info(ctx.getString(R.string.xtra_weak), Caution, R.string.xtra_outdated_and_vulnerable, Sym.LockOpen)
+        "WEP" in it -> Info(ctx.getString(R.string.xtra_insecure), Red, R.string.xtra_easily_compromised, Sym.NoEncryption)
+        "OPEN" in it -> Info(ctx.getString(R.string.myapps_open), Red, R.string.xtra_no_encryption_high_risk, Sym.LockOpen)
+        else -> Info(ctx.getString(R.string.common_unknown), Gray, R.string.xtra_could_not_determine_status, Sym.HelpOutline)
     }
 }
 
-private fun dnsInfo(servers: List<String>) = when {
-    servers.isEmpty() -> Info("Unknown", Gray, "No DNS servers detected.", Sym.Dns)
-    servers.any { it in TRUSTED_DNS } -> Info("Trusted", Safe, "Using a known, secure DNS.", Sym.VerifiedUser)
-    else -> Info("Unknown", Caution, "Using default or ISP DNS.", Sym.Dns)
+private fun dnsInfo(ctx: Context, servers: List<String>) = when {
+    servers.isEmpty() -> Info(ctx.getString(R.string.common_unknown), Gray, R.string.xtra_no_dns_servers_detected, Sym.Dns)
+    servers.any { it in TRUSTED_DNS } -> Info(ctx.getString(R.string.xtra_trusted), Safe, R.string.xtra_using_a_known_secure_dns, Sym.VerifiedUser)
+    else -> Info(ctx.getString(R.string.common_unknown), Caution, R.string.xtra_using_default_or_isp_dns, Sym.Dns)
 }
 
 @Composable
@@ -511,23 +528,23 @@ private fun Advisory() {
     val small = MaterialTheme.typography.bodySmall
     Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(Caution.copy(.1f))) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) { Icon(Sym.Info, null, tint = Caution); Spacer(Modifier.width(8.dp)); Text("A Note on These Findings", style = MaterialTheme.typography.titleSmall) }
-            Text("Sentinel's analysis uses a global threat database. While powerful, automated systems can sometimes produce false positives. This means a flagged file may not actually be malicious. We strongly recommend you verify these findings before taking action.", style = small)
-            Text("How to Double-Check:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-            Sec("virustotal", "1. Use VirusTotal") {
-                TextButton({ uri.openUri("https://www.virustotal.com/") }) { Icon(Sym.OpenInNew, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Scan Online") }
-                Text("This service analyzes files with 70+ scanners. Use this guide:", style = small)
-                Text("0 detections: Generally safe.", style = small, color = Safe)
-                Text("1-5 detections: Likely a false positive.", style = small, color = Caution)
-                Text("5+ detections: High caution. Treat as dangerous.", style = small, color = Red)
+            Row(verticalAlignment = Alignment.CenterVertically) { Icon(Sym.Info, null, tint = Caution); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.xtra_a_note_on_these_findings), style = MaterialTheme.typography.titleSmall) }
+            Text(stringResource(R.string.xtra_sentinel_s_analysis_uses_a_global), style = small)
+            Text(stringResource(R.string.xtra_how_to_double_check), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            Sec("virustotal", stringResource(R.string.xtra_1_use_virustotal)) {
+                TextButton({ uri.openUri("https://www.virustotal.com/") }) { Icon(Sym.OpenInNew, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.xtra_scan_online)) }
+                Text(stringResource(R.string.xtra_this_service_analyzes_files_with_70), style = small)
+                Text(stringResource(R.string.xtra_0_detections_generally_safe), style = small, color = Safe)
+                Text(stringResource(R.string.xtra_1_5_detections_likely_a_false), style = small, color = Caution)
+                Text(stringResource(R.string.xtra_5_detections_high_caution_treat_as), style = small, color = Red)
             }
-            Sec("source", "2. Consider the Source") {
-                Text("Official sources like GitHub, F-Droid, or the Play Store are generally trustworthy. Unofficial websites carry higher risk.", style = small)
-                Text("Why do safe sources get flagged?", style = MaterialTheme.typography.labelLarge)
-                Text("Antivirus scanners sometimes use \"heuristic\" analysis, which means they look for suspicious behaviors. Apps that need advanced permissions (like root) or modify other apps (like ReVanced) can trigger these warnings, even if they are perfectly safe.", style = small)
+            Sec("source", stringResource(R.string.xtra_2_consider_the_source)) {
+                Text(stringResource(R.string.xtra_official_sources_like_github_f_droid), style = small)
+                Text(stringResource(R.string.xtra_why_do_safe_sources_get_flagged), style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.xtra_antivirus_scanners_sometimes_use_heuristic_analy), style = small)
             }
-            Sec("community", "3. Search the Community") {
-                Text("Search for the file's hash (use the copy button) online. Communities like Reddit often have discussions about specific files.", style = small)
+            Sec("community", stringResource(R.string.xtra_3_search_the_community)) {
+                Text(stringResource(R.string.xtra_search_for_the_file_s_hash), style = small)
             }
         }
     }
@@ -536,10 +553,16 @@ private fun Advisory() {
 @Composable
 fun SentinelSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismiss) {
     val ctx = LocalContext.current; val tracker = vm.tracker; val scope = rememberCoroutineScope(); val clip = LocalClipboardManager.current; val toast = rememberSheetToast()
-    val db = remember { SentinelDb(ctx.filesDir) }
+    val netScanFailMsg = stringResource(R.string.xtra_failed_to_run_network_scan)
+    val gettingAppsMsg = stringResource(R.string.xtra_getting_app_list)
+    val initScannerMsg = stringResource(R.string.xtra_initializing_scanner)
+    val searchingFilesMsg = stringResource(R.string.xtra_searching_for_files)
+    val finalizingMsg = stringResource(R.string.xtra_finalizing_results)
+    val rapidLabel = stringResource(R.string.xtra_rapid); val deepLabel = stringResource(R.string.xtra_deep); val finalizingShortMsg = stringResource(R.string.xtra_finalizing); val unknownThreatMsg = stringResource(R.string.xtra_unknown_threat)
+    val db = remember { SentinelDb(ctx.filesDir, unknownThreatMsg) }
     var view by remember { mutableStateOf("permissions") }; var perm by remember { mutableStateOf(tracker.permissionStatus()) }
     var dbStatus by remember { mutableStateOf("checking") }; var dbProgress by remember { mutableFloatStateOf(0f) }; var sigs by remember { mutableIntStateOf(0) }
-    var scanType by remember { mutableStateOf("Deep") }; var progress by remember { mutableFloatStateOf(0f) }; var current by remember { mutableStateOf("") }
+    var scanType by remember { mutableStateOf(deepLabel) }; var progress by remember { mutableFloatStateOf(0f) }; var current by remember { mutableStateOf("") }
     var threats by remember { mutableStateOf(emptyList<Threat>()) }; var rapid by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
     var net by remember { mutableStateOf<NetSecurity?>(null) }; var netScanning by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf<String?>(null) }; var job by remember { mutableStateOf<Job?>(null) }
@@ -554,7 +577,7 @@ fun SentinelSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismi
 
     fun netScan() = scope.launch {
         netScanning = true; net = null
-        try { net = withContext(Dispatchers.IO) { tracker.networkSecurity() } } catch (_: Exception) { toast.show("Failed to run network scan.", true) } finally { netScanning = false }
+        try { net = withContext(Dispatchers.IO) { tracker.networkSecurity() } } catch (_: Exception) { toast.show(netScanFailMsg, true) } finally { netScanning = false }
     }
     LaunchedEffect(view) { if (view == "network" && net == null) netScan() }
     BackHandler(view in setOf("results", "network", "scanning")) { job?.cancel(); view = "main" }
@@ -564,32 +587,32 @@ fun SentinelSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismi
         progress = 100f; delay(500); threats = t; rapid = r; vm.haptic(if (t.isEmpty() && r.isEmpty()) H.SUCCESS else H.ERROR); view = "results"
     }
     fun rapidScan() {
-        reset(); scanType = "Rapid"; current = "Getting app list..."
+        reset(); scanType = rapidLabel; current = gettingAppsMsg
         job = scope.launch {
             try {
                 val apps = withContext(Dispatchers.IO) { tracker.installedPackages() }
                 apps.forEachIndexed { i, (n, _) -> current = n; progress = i * 100f / apps.size; delay(50) }
-                current = "Finalizing..."; finish(emptyList(), apps.filter { it.second.lowercase() in KNOWN_BAD_PACKAGES })
+                current = finalizingShortMsg; finish(emptyList(), apps.filter { it.second.lowercase() in KNOWN_BAD_PACKAGES })
             } catch (e: CancellationException) { throw e } catch (_: Exception) { view = "results" }
         }
     }
     fun deepScan() {
-        reset(); scanType = "Deep"; current = "Initializing scanner..."
+        reset(); scanType = deepLabel; current = initScannerMsg
         job = scope.launch {
             val ticker = launch { var p = 0; while (p < 95) { delay(400); p++; progress = p.toFloat() } }
             val names = Channel<String>(64, BufferOverflow.DROP_OLDEST)
-            val marquee = launch { current = "Searching for files..."; for (n in names) { current = n; delay(30) } }
+            val marquee = launch { current = searchingFilesMsg; for (n in names) { current = n; delay(30) } }
             val found = ArrayList<Threat>()
             runCatching { tracker.scanDirectory { batch -> found += db.check(batch); batch.forEach { names.trySend(it.first.substringAfterLast('/')) } } }
-            names.close(); marquee.cancel(); ticker.cancel(); current = "Finalizing results..."
+            names.close(); marquee.cancel(); ticker.cancel(); current = finalizingMsg
             finish(found, emptyList())
         }
     }
 
     val c = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { SheetTitle("Sentinel", Sym.GppGood, "Threat Intelligence") }
-        Tag(if (perm.storage) "Sensors Online" else "Sensors Locked", if (perm.storage) Safe else Red, if (perm.storage) Sym.VerifiedUser else Sym.Lock)
+        Box(Modifier.weight(1f)) { SheetTitle("Sentinel", Sym.GppGood, stringResource(R.string.xtra_threat_intelligence)) }
+        Tag(if (perm.storage) stringResource(R.string.xtra_sensors_online) else stringResource(R.string.xtra_sensors_locked), if (perm.storage) Safe else Red, if (perm.storage) Sym.VerifiedUser else Sym.Lock)
         Spacer(Modifier.width(20.dp))
     }
     SheetToastHost(toast)
@@ -599,44 +622,44 @@ fun SentinelSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismi
             when (v) {
                 "permissions" -> {
                     hero(Sym.Lock, Caution, MaterialShapes.Cookie9Sided)
-                    Text("Access Required", style = MaterialTheme.typography.headlineSmallEmphasized)
-                    Text("Sentinel needs permission to scan your device's storage for threats.", textAlign = TextAlign.Center, color = c.onSurfaceVariant)
+                    Text(stringResource(R.string.xtra_access_required), style = MaterialTheme.typography.headlineSmallEmphasized)
+                    Text(stringResource(R.string.xtra_sentinel_needs_permission_to_scan_your), textAlign = TextAlign.Center, color = c.onSurfaceVariant)
                     Button({
                         tracker.universalStorageIntent()?.let { runCatching { ctx.startActivity(it) } }
                             ?: legacy.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE))
-                    }, modifier = Modifier.fillMaxWidth().height(56.dp), shapes = ButtonDefaults.shapes()) { Icon(Sym.FolderOpen, null); Spacer(Modifier.width(8.dp)); Text("Grant Storage Access") }
-                    Text("This is a one-time request.", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+                    }, modifier = Modifier.fillMaxWidth().height(56.dp), shapes = ButtonDefaults.shapes()) { Icon(Sym.FolderOpen, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.xtra_grant_storage_access)) }
+                    Text(stringResource(R.string.xtra_this_is_a_one_time_request), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
                 }
                 "database" -> {
                     LoadingIndicator(Modifier.size(112.dp))
-                    Text("Syncing Threat Intel", style = MaterialTheme.typography.headlineSmallEmphasized)
-                    Text(if (dbStatus == "updating") "Downloading latest threat signatures..." else "Connecting to Sentinel network...", color = c.onSurfaceVariant)
+                    Text(stringResource(R.string.xtra_syncing_threat_intel), style = MaterialTheme.typography.headlineSmallEmphasized)
+                    Text(if (dbStatus == "updating") stringResource(R.string.xtra_downloading_latest_threat_signatures) else stringResource(R.string.xtra_connecting_to_sentinel_network), color = c.onSurfaceVariant)
                     LinearWavyProgressIndicator({ dbProgress / 100f }, Modifier.fillMaxWidth())
                     if (dbStatus == "updating") Text("${dbProgress.toInt()}%", style = MaterialTheme.typography.labelLarge)
                 }
                 "main" -> {
                     hero(Sym.GppGood, Safe, MaterialShapes.SoftBurst)
-                    Text("System Protected", style = MaterialTheme.typography.headlineSmallEmphasized)
-                    ScanAction(Sym.Bolt, MaterialTheme.colorScheme.primary, "Rapid Scan", "Checks installed apps & APKs", MaterialShapes.Cookie4Sided, ::rapidScan)
-                    ScanAction(Sym.Radar, Purple, "Deep Scan", "Analyzes file storage & downloads", MaterialShapes.Clover4Leaf, ::deepScan)
-                    ScanAction(Sym.Wifi, SkyC, "Network Sentry", "Connection & Security Audit", MaterialShapes.Pill) { view = "network" }
+                    Text(stringResource(R.string.xtra_system_protected), style = MaterialTheme.typography.headlineSmallEmphasized)
+                    ScanAction(Sym.Bolt, MaterialTheme.colorScheme.primary, stringResource(R.string.xtra_rapid_scan), stringResource(R.string.xtra_checks_installed_apps_apks), MaterialShapes.Cookie4Sided, ::rapidScan)
+                    ScanAction(Sym.Radar, Purple, stringResource(R.string.xtra_deep_scan), stringResource(R.string.xtra_analyzes_file_storage_downloads), MaterialShapes.Clover4Leaf, ::deepScan)
+                    ScanAction(Sym.Wifi, SkyC, stringResource(R.string.xtra_network_sentry), stringResource(R.string.xtra_connection_security_audit), MaterialShapes.Pill) { view = "network" }
                 }
                 "scanning" -> {
                     Box(contentAlignment = Alignment.Center) {
                         CircularWavyProgressIndicator({ progress / 100f }, Modifier.size(180.dp))
                         Text("${progress.toInt()}%", style = MaterialTheme.typography.displaySmallEmphasized)
                     }
-                    Text("$scanType Scan...", style = MaterialTheme.typography.headlineSmallEmphasized)
+                    Text(stringResource(R.string.xtra_scan, scanType), style = MaterialTheme.typography.headlineSmallEmphasized)
                     Text(current, style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 }
                 "results" -> {
                     if (threats.isEmpty() && rapid.isEmpty()) {
                         hero(Sym.CheckCircle, Safe, MaterialShapes.Sunny)
-                        Text("System Clean", style = MaterialTheme.typography.headlineSmallEmphasized)
-                        Text("No threats detected.", color = c.onSurfaceVariant)
+                        Text(stringResource(R.string.xtra_system_clean), style = MaterialTheme.typography.headlineSmallEmphasized)
+                        Text(stringResource(R.string.xtra_no_threats_detected), color = c.onSurfaceVariant)
                     } else {
                         Advisory()
-                        Text("Threat Report", Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleLargeEmphasized)
+                        Text(stringResource(R.string.xtra_threat_report), Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleLargeEmphasized)
                         @Composable fun Item(key: String, title: String, sub: String?, fields: List<Pair<String, String>>, copyLabel: String, copyValue: String?) {
                             val open = expanded == key
                             Card({ expanded = if (open) null else key }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(c.errorContainer.copy(.45f))) {
@@ -662,48 +685,48 @@ fun SentinelSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismi
                             }
                         }
                         if (threats.isNotEmpty()) {
-                            Text("Infected Files (Deep Scan)", Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelLarge, color = c.error)
+                            Text(stringResource(R.string.xtra_infected_files_deep_scan), Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelLarge, color = c.error)
                             threats.forEachIndexed { i, t ->
-                                Item("file-$i", t.path.substringAfterLast('/'), t.threat, listOf("Full Path" to t.path) + (if (t.hash.isNotEmpty()) listOf("SHA-256 Hash" to t.hash) else emptyList()), "Copy Hash", t.hash.ifEmpty { null })
+                                Item("file-$i", t.path.substringAfterLast('/'), t.threat, listOf(stringResource(R.string.xtra_full_path) to t.path) + (if (t.hash.isNotEmpty()) listOf(stringResource(R.string.xtra_sha_256_hash) to t.hash) else emptyList()), stringResource(R.string.xtra_copy_hash), t.hash.ifEmpty { null })
                             }
                         }
                         if (rapid.isNotEmpty()) {
-                            Text("Suspicious Apps (Rapid Scan)", Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelLarge, color = c.error)
-                            rapid.forEachIndexed { i, (n, p) -> Item("app-$i", n, null, listOf("Package Name" to p), "Copy Package Name", p) }
+                            Text(stringResource(R.string.xtra_suspicious_apps_rapid_scan), Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelLarge, color = c.error)
+                            rapid.forEachIndexed { i, (n, p) -> Item("app-$i", n, null, listOf(stringResource(R.string.xtra_package_name) to p), stringResource(R.string.xtra_copy_package_name), p) }
                         }
                     }
-                    Button({ view = "main" }, modifier = Modifier.fillMaxWidth().height(56.dp), shapes = ButtonDefaults.shapes()) { Text("Return") }
+                    Button({ view = "main" }, modifier = Modifier.fillMaxWidth().height(56.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.common_return)) }
                 }
                 else -> when {
                     netScanning -> {
                         LoadingIndicator(Modifier.size(112.dp))
-                        Text("Auditing Network...", style = MaterialTheme.typography.headlineSmallEmphasized)
-                        Text("Checking connection integrity", color = c.onSurfaceVariant)
+                        Text(stringResource(R.string.xtra_auditing_network), style = MaterialTheme.typography.headlineSmallEmphasized)
+                        Text(stringResource(R.string.xtra_checking_connection_integrity), color = c.onSurfaceVariant)
                     }
                     net == null -> {
                         hero(Sym.WifiOff, Red, MaterialShapes.Cookie9Sided)
-                        Text("Scan Failed", style = MaterialTheme.typography.headlineSmallEmphasized)
-                        Text("Could not retrieve network information.", color = c.onSurfaceVariant)
-                        Button({ netScan() }, shapes = ButtonDefaults.shapes()) { Icon(Sym.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Rescan") }
+                        Text(stringResource(R.string.xtra_scan_failed_2), style = MaterialTheme.typography.headlineSmallEmphasized)
+                        Text(stringResource(R.string.xtra_could_not_retrieve_network_information), color = c.onSurfaceVariant)
+                        Button({ netScan() }, shapes = ButtonDefaults.shapes()) { Icon(Sym.Refresh, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.xtra_rescan)) }
                     }
                     else -> {
-                        val n = net!!; val enc = encryptionInfo(n.encryptionType); val dns = dnsInfo(n.dnsServers); val adb = n.adbEnabled || n.adbWifiEnabled
+                        val n = net!!; val enc = encryptionInfo(ctx, n.encryptionType); val dns = dnsInfo(ctx, n.dnsServers); val adb = n.adbEnabled || n.adbWifiEnabled
                         hero(Sym.Shield, Blue, MaterialShapes.Cookie12Sided)
-                        Text("Connection Security", style = MaterialTheme.typography.headlineSmallEmphasized)
-                        Text("Live analysis of your current network", color = c.onSurfaceVariant)
-                        SecurityCard("Encryption", enc.desc, enc.text, enc.color, enc.icon)
-                        SecurityCard("DNS Integrity", dns.desc, dns.text, dns.color, dns.icon)
-                        SecurityCard("Captive Portal", if (n.isCaptivePortal) "Web login page detected." else "Direct network access.", if (n.isCaptivePortal) "Active" else "None",
+                        Text(stringResource(R.string.xtra_connection_security), style = MaterialTheme.typography.headlineSmallEmphasized)
+                        Text(stringResource(R.string.xtra_live_analysis_of_your_current_network), color = c.onSurfaceVariant)
+                        SecurityCard(stringResource(R.string.xtra_encryption), stringResource(enc.desc), enc.text, enc.color, enc.icon)
+                        SecurityCard(stringResource(R.string.xtra_dns_integrity), stringResource(dns.desc), dns.text, dns.color, dns.icon)
+                        SecurityCard(stringResource(R.string.xtra_captive_portal), if (n.isCaptivePortal) stringResource(R.string.xtra_web_login_page_detected) else stringResource(R.string.xtra_direct_network_access), if (n.isCaptivePortal) stringResource(R.string.xtra_active) else stringResource(R.string.xtra_none),
                             if (n.isCaptivePortal) Caution else Safe, if (n.isCaptivePortal) Sym.Login else Sym.Lan)
-                        SecurityCard("ADB Watchdog", "Developer bridge status", if (adb) "Active" else "Inactive", if (adb) Red else Safe, Sym.Terminal)
-                        SecurityCard("Proxy Check", "Detects traffic redirection", if (n.hasProxy) "Active" else "Inactive", if (n.hasProxy) Red else Safe, Sym.AccountTree)
-                        SecurityCard("VPN Status", "Checks for active VPN tunnel", if (n.isVpnActive) "Active" else "Inactive", if (n.isVpnActive) Blue else Safe, Sym.VpnLock)
-                        Button({ view = "main" }, modifier = Modifier.fillMaxWidth().height(56.dp), shapes = ButtonDefaults.shapes()) { Text("Return") }
+                        SecurityCard(stringResource(R.string.xtra_adb_watchdog), stringResource(R.string.xtra_developer_bridge_status), if (adb) stringResource(R.string.xtra_active) else stringResource(R.string.xtra_inactive), if (adb) Red else Safe, Sym.Terminal)
+                        SecurityCard(stringResource(R.string.xtra_proxy_check), stringResource(R.string.xtra_detects_traffic_redirection), if (n.hasProxy) stringResource(R.string.xtra_active) else stringResource(R.string.xtra_inactive), if (n.hasProxy) Red else Safe, Sym.AccountTree)
+                        SecurityCard(stringResource(R.string.xtra_vpn_status), stringResource(R.string.xtra_checks_for_active_vpn_tunnel), if (n.isVpnActive) stringResource(R.string.xtra_active) else stringResource(R.string.xtra_inactive), if (n.isVpnActive) Blue else Safe, Sym.VpnLock)
+                        Button({ view = "main" }, modifier = Modifier.fillMaxWidth().height(56.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.common_return)) }
                     }
                 }
             }
         }
     }
-    Text(if (sigs > 0) "%,d Signatures Live".format(sigs) else "...", Modifier.fillMaxWidth().padding(16.dp), textAlign = TextAlign.Center,
+    Text(if (sigs > 0) stringResource(R.string.xtra_d_signatures_live).format(sigs) else "...", Modifier.fillMaxWidth().padding(16.dp), textAlign = TextAlign.Center,
         style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = c.onSurfaceVariant)
 }

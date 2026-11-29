@@ -11,11 +11,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import android.content.Context
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.orion.store.R
 import com.orion.store.data.*
 import com.orion.store.platform.ApkInsights
 import com.orion.store.platform.Bundles
@@ -53,9 +56,9 @@ fun inspectUrl(app: AppItem): String? {
 
 private val inspectClient by lazy { Net.client.newBuilder().callTimeout(0, TimeUnit.MILLISECONDS).readTimeout(30, TimeUnit.SECONDS).build() }
 
-private suspend fun fetchApk(url: String, into: File, progress: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
+private suspend fun fetchApk(ctx: Context, url: String, into: File, progress: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
     inspectClient.newCall(Request.Builder().url(url).build()).execute().use { r ->
-        if (!r.isSuccessful) throw java.io.IOException("The server answered ${r.code}.")
+        if (!r.isSuccessful) throw java.io.IOException(ctx.getString(R.string.inspect_server_answered, r.code))
         val body = r.body; val total = body.contentLength()
         into.parentFile?.mkdirs()
         body.byteStream().use { inp ->
@@ -103,21 +106,21 @@ fun InspectSheet(vm: MainViewModel, app: AppItem, onDismiss: () -> Unit) = Orion
             val file = when (from) {
                 InspectFrom.READY -> ready!!
                 InspectFrom.INSTALLED -> installedApk!!
-                InspectFrom.DOWNLOAD -> { fetchApk(url ?: throw java.io.IOException("This app has no direct APK link."), tmp) { g, t -> got = g; total = t }; phase = "read"; tmp }
+                InspectFrom.DOWNLOAD -> { fetchApk(ctx, url ?: throw java.io.IOException(ctx.getString(R.string.inspect_no_direct_apk_link)), tmp) { g, t -> got = g; total = t }; phase = "read"; tmp }
             }
             val readFrom = withContext(Dispatchers.IO) { Bundles.parts(ctx, file).firstOrNull() ?: file }
-            val r = withContext(Dispatchers.IO) { ApkInsights.read(ctx, readFrom) } ?: throw java.io.IOException("The file isn't a package Orion can read.")
+            val r = withContext(Dispatchers.IO) { ApkInsights.read(ctx, readFrom) } ?: throw java.io.IOException(ctx.getString(R.string.inspect_file_not_readable_package))
             if (from == InspectFrom.DOWNLOAD) { vm.stageInspected(app, file, url); staged = d.readyToInstall[app.id] ?: apkFileName(app, app.latestVersion, url); keep = true }
             else staged = d.readyToInstall[app.id]
             InspectCache.keep(app); InspectCache.reports[key] = r; phase = "done"; vm.haptic(H.SUCCESS)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: Exception) { error = e.message ?: "Something went wrong."; phase = "failed"; vm.haptic(H.ERROR) }
+        catch (e: Exception) { error = e.message ?: ctx.getString(R.string.sheets_something_went_wrong); phase = "failed"; vm.haptic(H.ERROR) }
         finally { if (!keep) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { tmp.delete() } }
     }
-    SheetTitle("Inspect package", Sym.Science, when (from) {
-        InspectFrom.READY -> "From the APK you downloaded"
-        InspectFrom.INSTALLED -> "From the copy on this phone · v${local.orEmpty().removePrefix("v")}"
-        InspectFrom.DOWNLOAD -> "${app.name} v${app.latestVersion.removePrefix("v")}"
+    SheetTitle(stringResource(R.string.guide_inspect_package), Sym.Science, when (from) {
+        InspectFrom.READY -> stringResource(R.string.inspect_from_downloaded_apk)
+        InspectFrom.INSTALLED -> stringResource(R.string.inspect_from_installed_copy, local.orEmpty().removePrefix("v"))
+        InspectFrom.DOWNLOAD -> stringResource(R.string.inspect_name_version, app.name, app.latestVersion.removePrefix("v"))
     })
     Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
         val fx = MaterialTheme.motionScheme.defaultEffectsSpec<Float>(); val fast = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -127,10 +130,10 @@ fun InspectSheet(vm: MainViewModel, app: AppItem, onDismiss: () -> Unit) = Orion
                     MorphBlob(listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Sunny), 0, 96.dp, cs.secondaryContainer) {
                         AppIcon(app, 52.dp)
                     }
-                    Text("See inside before you install", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLargeEmphasized, textAlign = TextAlign.Center)
-                    Text("Orion downloads this build${app.size.takeIf { it.isNotBlank() && it != "Varies" }?.let { " ($it)" }.orEmpty()}, reads it on your phone, and keeps the file. Install after that uses the same download.",
+                    Text(stringResource(R.string.inspect_see_inside_before_install), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLargeEmphasized, textAlign = TextAlign.Center)
+                    Text(stringResource(R.string.inspect_downloads_this_build, app.size.takeIf { it.isNotBlank() && it != "Varies" }?.let { stringResource(R.string.inspect_size_paren, it) }.orEmpty()),
                         Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
-                    CtaButton(if (url == null) "No direct APK to read" else "Download and inspect", {
+                    CtaButton(if (url == null) stringResource(R.string.inspect_no_direct_apk_to_read) else stringResource(R.string.inspect_download_and_inspect), {
                         vm.haptic(H.MEDIUM)
                         if (s.wifiOnly && !vm.onWifi()) mobileAsk = true else attempt++
                     }, Modifier.padding(top = 20.dp), Sym.Science, enabled = url != null)
@@ -142,15 +145,15 @@ fun InspectSheet(vm: MainViewModel, app: AppItem, onDismiss: () -> Unit) = Orion
                         if (frac != null) CircularWavyProgressIndicator({ shown }, Modifier.matchParentSize()) else LoadingIndicator(Modifier.matchParentSize())
                         if (frac != null) AppIcon(app, 56.dp)
                     }
-                    Text(if (p == "fetch") "Downloading to read it" else "Reading its code", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleMediumEmphasized)
-                    Text(if (p == "fetch") (if (total > 0) "${CatalogProcessor.formatSize(got)} of ${CatalogProcessor.formatSize(total)}" else CatalogProcessor.formatSize(got))
-                        else "Libraries, trackers and permissions...", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                    Text(if (p == "fetch") stringResource(R.string.inspect_downloading_to_read) else stringResource(R.string.inspect_reading_its_code), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleMediumEmphasized)
+                    Text(if (p == "fetch") (if (total > 0) stringResource(R.string.inspect_size_of_size, CatalogProcessor.formatSize(got), CatalogProcessor.formatSize(total)) else CatalogProcessor.formatSize(got))
+                        else stringResource(R.string.inspect_libraries_trackers_permissions), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                 }
                 "failed" -> Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     MorphBlob(listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Sunny), 0, 88.dp, cs.errorContainer) { Icon(Sym.ErrorOutline, null, Modifier.size(36.dp), tint = cs.onErrorContainer) }
-                    Text("Couldn't read this package", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLargeEmphasized)
+                    Text(stringResource(R.string.inspect_couldnt_read_package), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLargeEmphasized)
                     Text(error, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
-                    CtaButton("Try again", { attempt++ }, Modifier.padding(top = 20.dp), Sym.Refresh, tonal = true)
+                    CtaButton(stringResource(R.string.inspect_try_again), { attempt++ }, Modifier.padding(top = 20.dp), Sym.Refresh, tonal = true)
                 }
                 else -> InspectCache.reports[key]?.let { r ->
                     Column(Modifier.fillMaxWidth()) {
@@ -161,23 +164,23 @@ fun InspectSheet(vm: MainViewModel, app: AppItem, onDismiss: () -> Unit) = Orion
                                 }
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(when (r.trackers.size) { 0 -> "No trackers found"; 1 -> "1 tracker inside"; else -> "${r.trackers.size} trackers inside" }, style = MaterialTheme.typography.titleLargeEmphasized)
-                                    Text("${r.perms.size} permissions · ${r.perms.count { it.dangerous }} sensitive", style = MaterialTheme.typography.bodyMedium, color = cs.onSecondaryContainer.copy(.8f))
+                                    Text(when (r.trackers.size) { 0 -> stringResource(R.string.inspect_no_trackers_found); 1 -> stringResource(R.string.inspect_one_tracker_inside); else -> stringResource(R.string.inspect_trackers_inside, r.trackers.size) }, style = MaterialTheme.typography.titleLargeEmphasized)
+                                    Text(stringResource(R.string.inspect_permissions_sensitive, r.perms.size, r.perms.count { it.dangerous }), style = MaterialTheme.typography.bodyMedium, color = cs.onSecondaryContainer.copy(.8f))
                                 }
                             }
                         }
                         InsightChips(r, Modifier.padding(top = 12.dp))
                         InspectPage(r)
                         staged?.let { file ->
-                            CtaButton("Install", { vm.haptic(H.MEDIUM); vm.installFile(app, file); onDismiss() }, Modifier.padding(top = 16.dp), Sym.InstallMobile)
+                            CtaButton(stringResource(R.string.inspect_install), { vm.haptic(H.MEDIUM); vm.installFile(app, file); onDismiss() }, Modifier.padding(top = 16.dp), Sym.InstallMobile)
                         }
                     }
                 }
             }
         }
     }
-    if (mobileAsk) AlertDialog({ mobileAsk = false }, icon = { Icon(Sym.Wifi, null) }, title = { Text("You're on mobile data") },
-        text = { Text("Wi-Fi only is on, so ${app.name} was not downloaded. Download this one now to inspect it? Other downloads still wait for Wi-Fi.") },
-        confirmButton = { Button({ mobileAsk = false; attempt++ }, shapes = ButtonDefaults.shapes()) { Text("Download anyway") } },
-        dismissButton = { TextButton({ mobileAsk = false }) { Text("Not now") } })
+    if (mobileAsk) AlertDialog({ mobileAsk = false }, icon = { Icon(Sym.Wifi, null) }, title = { Text(stringResource(R.string.root_mobile_data_title)) },
+        text = { Text(stringResource(R.string.inspect_mobile_data_body, app.name)) },
+        confirmButton = { Button({ mobileAsk = false; attempt++ }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.root_download_anyway)) } },
+        dismissButton = { TextButton({ mobileAsk = false }) { Text(stringResource(R.string.root_not_now)) } })
 }

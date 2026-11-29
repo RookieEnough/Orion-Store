@@ -1,5 +1,8 @@
 package com.orion.store.data
 
+import android.content.Context
+import com.orion.store.R
+
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -132,41 +135,57 @@ fun githubAssetApiUrl(root: kotlinx.serialization.json.JsonElement, fileName: St
 enum class Clash { INSTALLED, HIDDEN, SYSTEM }
 
 private const val HIDDEN_SPOTS = "Secure Folder, a Work profile, Dual apps or Second space"
+private fun hiddenSpots(ctx: Context) = ctx.getString(R.string.logic_hidden_spots)
 
-fun clashText(c: Clash, name: String): Pair<String, String> = when (c) {
-    Clash.INSTALLED -> "This won't install over your $name" to
-        "The $name on your phone came from somewhere else, like Play Store or a different mod. Android only lets an app be replaced by a copy from the same maker, and this one is from a different maker.\n\n" +
-        "Fix: uninstall your current $name, then install this one. Back up anything important first: uninstalling deletes the app's data."
-    Clash.HIDDEN -> "A hidden copy of $name is blocking this" to
-        "$name is gone from your home screen, but a copy is still on this phone: in $HIDDEN_SPOTS, or left behind by an uninstall that kept its data. That copy is from a different maker, so Android refuses this one.\n\n" +
-        "Fix: uninstall $name from there too (open Secure Folder or the other profile, then Settings, Apps, $name, Uninstall). Then try again."
-    Clash.SYSTEM -> "$name came with your phone" to
-        "$name is built into your phone, and Android only accepts updates for it from the phone maker. A modded copy can't replace it, even after removing it with Debloat.\n\n" +
-        "Fix: pick a version of the mod that installs as a separate app (often called non-root), or use root."
+fun clashText(ctx: Context, c: Clash, name: String): Pair<String, String> = when (c) {
+    Clash.INSTALLED -> ctx.getString(R.string.logic_clash_installed_title, name) to
+        ctx.getString(R.string.logic_clash_installed_body, name)
+    Clash.HIDDEN -> ctx.getString(R.string.logic_clash_hidden_title, name) to
+        ctx.getString(R.string.logic_clash_hidden_body, name, hiddenSpots(ctx))
+    Clash.SYSTEM -> ctx.getString(R.string.logic_clash_system_title, name) to
+        ctx.getString(R.string.logic_clash_system_body, name)
 }
 
 /** Turns pm, adb and PackageInstaller failures into a title and a plain explanation. */
 fun installFailureText(msg: String?, name: String): Pair<String, String> {
-    val m = msg.orEmpty(); val l = m.lowercase()
+    val m = (msg ?: "").trim(); val l = m.lowercase()
     fun has(vararg k: String) = k.any { it.lowercase() in l }
     return when {
         has("UPDATE_INCOMPATIBLE", "signatures do not match", "SHARED_USER_INCOMPATIBLE", "INCONSISTENT_CERTIFICATES") -> "$name could not be installed" to
-            "Another copy of $name on this phone is from a different maker (like Play Store or another mod), and Android won't put this one over it.\n\n" +
-            "Fix: uninstall the current $name. Already did? A hidden copy may still be in $HIDDEN_SPOTS. Remove it there too, then try again."
+            "Another copy of $name on this phone is from a different maker (like Play Store or another mod), and Android won't put this one over it.\n\nFix: uninstall the current $name. Already did? A hidden copy may still be in $HIDDEN_SPOTS. Remove it there too, then try again."
         has("VERSION_DOWNGRADE") -> "Your $name is newer" to "The $name on your phone is a newer version than this one, and Android won't go back to an older version. Uninstall it first if you really want this one."
         has("INSUFFICIENT_STORAGE", "not enough space") -> "Phone storage is full" to "There isn't enough free space to install $name. Delete a few things and try again."
         has("OLDER_SDK", "requires newer sdk") -> "Your Android is too old for this" to "This $name needs a newer Android version than your phone has."
         has("NO_MATCHING_ABIS", "CPU_ABI") -> "Wrong build for your phone" to "This $name was built for a different phone processor. Pick another architecture on the app page."
-        has("DUPLICATE_PERMISSION", "CONFLICTING_PROVIDER", "DUPLICATE_PACKAGE") -> "Another app is in the way" to
-            "Another installed app already uses a part $name needs, usually a different version of the same mod. Uninstall that one first."
-        has("USER_RESTRICTED") -> "Your phone blocked the install" to
-            "A phone setting stopped it. On Xiaomi, turn on \"Install via USB\" in Developer options. Work or parental rules can block installs too."
+        has("DUPLICATE_PERMISSION", "CONFLICTING_PROVIDER", "DUPLICATE_PACKAGE") -> "Another app is in the way" to "Another installed app already uses a part $name needs, usually a different version of the same mod. Uninstall that one first."
+        has("USER_RESTRICTED") -> "Your phone blocked the install" to "A phone setting stopped it. On Xiaomi, turn on \"Install via USB\" in Developer options. Work or parental rules can block installs too."
         has("VERIFICATION_FAILURE", "ABORTED", "VERIFICATION_TIMEOUT") -> "Android's security check stopped it" to "Play Protect or your phone's own scanner blocked $name. You can try again and choose Install anyway if it asks."
         has("PARSE", "CORRUPT", "invalid", "INVALID_APK") -> "The file is damaged" to "The downloaded file isn't a working app. Delete it and download again."
-        has("stream closed", "stream error", "broken pipe") -> "The install connection dropped" to
-            "The APK for $name is still saved. The silent install closed before Android finished reading the file.\n\nFix: install it with the system installer. The saved file is used, so it is not downloaded again."
+        has("stream closed", "stream error", "broken pipe") -> "The install connection dropped" to "The APK for $name is still saved. The silent install closed before Android finished reading the file.\n\nFix: install it with the system installer. The saved file is used, so it is not downloaded again."
         has("Shizuku") -> "Shizuku isn't ready" to "The silent install needs Shizuku running and allowed. Open Shizuku, start it, then try again."
         else -> "$name could not be installed" to (Regex("INSTALL_[A-Z_]+").find(m)?.value?.let { "Android said: $it" } ?: m.ifBlank { "Android did not say why." }).take(200)
+    }
+}
+
+fun installFailureText(ctx: Context, msg: String?, name: String): Pair<String, String> {
+    val m = msg.orEmpty(); val l = m.lowercase()
+    fun has(vararg k: String) = k.any { it.lowercase() in l }
+    return when {
+        has("UPDATE_INCOMPATIBLE", "signatures do not match", "SHARED_USER_INCOMPATIBLE", "INCONSISTENT_CERTIFICATES") -> ctx.getString(R.string.logic_fail_could_not_install, name) to
+            ctx.getString(R.string.logic_fail_signer_body, name, hiddenSpots(ctx))
+        has("VERSION_DOWNGRADE") -> ctx.getString(R.string.logic_fail_downgrade_title, name) to ctx.getString(R.string.logic_fail_downgrade_body, name)
+        has("INSUFFICIENT_STORAGE", "not enough space") -> ctx.getString(R.string.logic_fail_storage_title) to ctx.getString(R.string.logic_fail_storage_body, name)
+        has("OLDER_SDK", "requires newer sdk") -> ctx.getString(R.string.logic_fail_old_android_title) to ctx.getString(R.string.logic_fail_old_android_body, name)
+        has("NO_MATCHING_ABIS", "CPU_ABI") -> ctx.getString(R.string.logic_fail_abi_title) to ctx.getString(R.string.logic_fail_abi_body, name)
+        has("DUPLICATE_PERMISSION", "CONFLICTING_PROVIDER", "DUPLICATE_PACKAGE") -> ctx.getString(R.string.logic_fail_conflict_title) to
+            ctx.getString(R.string.logic_fail_conflict_body, name)
+        has("USER_RESTRICTED") -> ctx.getString(R.string.logic_fail_restricted_title) to
+            ctx.getString(R.string.logic_fail_restricted_body)
+        has("VERIFICATION_FAILURE", "ABORTED", "VERIFICATION_TIMEOUT") -> ctx.getString(R.string.logic_fail_verify_title) to ctx.getString(R.string.logic_fail_verify_body, name)
+        has("PARSE", "CORRUPT", "invalid", "INVALID_APK") -> ctx.getString(R.string.logic_fail_damaged_title) to ctx.getString(R.string.logic_fail_damaged_body)
+        has("stream closed", "stream error", "broken pipe") -> ctx.getString(R.string.logic_fail_stream_closed_title) to ctx.getString(R.string.logic_fail_stream_closed_body, name)
+        has("Shizuku") -> ctx.getString(R.string.logic_fail_shizuku_title) to ctx.getString(R.string.logic_fail_shizuku_body)
+        else -> ctx.getString(R.string.logic_fail_could_not_install, name) to (Regex("INSTALL_[A-Z_]+").find(m)?.value?.let { ctx.getString(R.string.logic_fail_android_said, it) } ?: m.ifBlank { ctx.getString(R.string.logic_fail_no_reason) }).take(200)
     }
 }
 // endregion
@@ -248,6 +267,46 @@ fun homepageCategoryCards(apps: List<AppItem>, limit: Int = 10): List<CategoryCa
     return (preset + raw).take(limit)
 }
 
+private val CATEGORY_STRINGS = mapOf(
+    "all" to R.string.cat_all,
+    "anime" to R.string.cat_anime,
+    "automation" to R.string.cat_automation,
+    "communication" to R.string.cat_communication,
+    "customization" to R.string.cat_customization,
+    "developer" to R.string.cat_developer,
+    "development" to R.string.cat_development,
+    "education" to R.string.cat_education,
+    "educational" to R.string.cat_educational,
+    "entertainment" to R.string.cat_entertainment,
+    "files" to R.string.cat_files,
+    "finance" to R.string.cat_finance,
+    "games" to R.string.cat_games,
+    "health" to R.string.cat_health,
+    "lifestyle" to R.string.cat_lifestyle,
+    "media" to R.string.cat_media,
+    "movies" to R.string.cat_movies,
+    "music" to R.string.cat_music,
+    "navigation" to R.string.cat_navigation,
+    "network" to R.string.cat_network,
+    "news" to R.string.cat_news,
+    "photography" to R.string.cat_photography,
+    "privacy" to R.string.cat_privacy,
+    "productivity" to R.string.cat_productivity,
+    "reading" to R.string.cat_reading,
+    "security" to R.string.cat_security,
+    "social" to R.string.cat_social,
+    "system" to R.string.cat_system,
+    "tools" to R.string.cat_tools,
+    "utilities" to R.string.cat_utilities,
+    "utility" to R.string.cat_utility,
+)
+
+/** Localized display label for standard store categories while keeping filter keys canonical. */
+fun localizedCategory(ctx: Context?, raw: String): String {
+    if (ctx == null || raw.isBlank()) return raw
+    return CATEGORY_STRINGS[raw.trim().lowercase()]?.let { ctx.getString(it) } ?: raw
+}
+
 fun availableFilterCategories(apps: List<AppItem>): List<String> {
     val all = listOf("All") + homepageCategoryCards(apps, 12).map { it.label } + apps.map { it.category }.distinct().sortedWith(collator)
     return all.distinctBy(::norm)
@@ -270,7 +329,7 @@ fun normalizeArch(arch: String?): Arch {
 }
 
 fun friendlyArch(arch: String) = when (normalizeArch(arch)) {
-    Arch.ARM64 -> "ARM64 (64-bit)"; Arch.ARMv7 -> "ARMv7 (32-bit)"; Arch.x64 -> "x86_64 (64-bit)"; Arch.x86 -> "x86 (32-bit)"
+    Arch.ARM64 -> "ARMv8a (64-bit)"; Arch.ARMv7 -> "ARMv7a (32-bit)"; Arch.x64 -> "x86_64 (64-bit)"; Arch.x86 -> "x86 (32-bit)"
     Arch.Universal -> "Universal"; Arch.Unknown -> arch.uppercase().ifEmpty { "Unknown" }
 }
 
@@ -308,38 +367,24 @@ private fun variantStem(v: AppVariant): String =
     v.name.ifBlank { v.url.substringBefore('?').substringBefore('#').substringAfterLast('/') }
         .replace(Regex("""\.(apk[sm]?|xapk)$""", RegexOption.IGNORE_CASE), "")
 
-/** Smart display label for a variant: strips common sibling app/version prefixes (e.g. "antutu", "ludashi", "pubg")
- *  as well as version noise and extension to show just the distinguishing part (e.g. "ARMv7", "TV", "Universal"). */
+/** Strict variant display label: returns only "ARMv7a", "ARMv8a", "TV", or "Universal" with no filenames or symbols. */
+@Suppress("UNUSED_PARAMETER")
 fun variantLabel(v: AppVariant, all: List<AppVariant> = emptyList()): String {
-    var n = variantStem(v).ifBlank { return v.arch }
-    if (all.size > 1) {
-        val stems = all.map(::variantStem).filter { it.isNotEmpty() }
-        if (stems.size > 1) {
-            val minLen = stems.minOf { it.length }
-            var lcp = 0
-            while (lcp < minLen && stems.all { it[lcp].equals(stems[0][lcp], ignoreCase = true) }) lcp++
-            fun atBoundary(s: String, idx: Int): Boolean {
-                if (idx == 0 || idx == s.length) return true
-                val prev = s[idx - 1]; val next = s[idx]
-                if (prev == '-' || prev == '_' || prev == ' ') return true
-                if (next == '-' || next == '_' || next == ' ') return true
-                if (prev == '.' && !(idx >= 2 && s[idx - 2].isDigit() && next.isDigit())) return true
-                if (next == '.' && !(prev.isDigit() && idx + 1 < s.length && s[idx + 1].isDigit())) return true
-                return false
-            }
-            var cut = lcp
-            while (cut > 0 && !stems.all { atBoundary(it, cut) }) cut--
-            if (cut > 0 && stems.any { it.length > cut }) {
-                n = n.substring(minOf(cut, n.length)).trim('-', '_', '.', ' ')
-                return n.ifEmpty { v.arch }
-            }
-        }
+    val raw = v.name.ifBlank { v.url.substringBefore('?').substringBefore('#').substringAfterLast('/') }
+    val arch = if (v.name.isNotBlank()) {
+        CatalogProcessor.determineArch(v.name)
+    } else if (raw.isNotBlank() && ("." in raw || CatalogProcessor.determineArch(raw) != "Universal")) {
+        CatalogProcessor.determineArch(raw)
+    } else {
+        v.arch
     }
-    val m = ARCH_KW_REGEX.find(n)
-    val matchIdx = m?.groups?.get(1)?.range?.first
-    if (matchIdx != null && matchIdx > 0) n = n.substring(matchIdx)
-    n = n.trim('-', '_', '.', ' ')
-    return n.ifEmpty { v.arch }
+    val chosen = if (v.name.isBlank() && arch == "Universal" && v.arch in setOf("ARM64", "ARMv8a", "ARMv7", "ARMv7a", "TV")) v.arch else arch
+    return when {
+        "tv" in chosen.lowercase() -> "TV"
+        normalizeArch(chosen) == Arch.ARM64 -> "ARMv8a"
+        normalizeArch(chosen) == Arch.ARMv7 -> "ARMv7a"
+        else -> "Universal"
+    }
 }
 
 /** Chooses the best installable variant for this device: locked preferred architecture first (when enabled and present),
@@ -414,30 +459,30 @@ fun changeFields(platform: String) = if (platform == Platform.ANDROID) COMMON_FI
     ChangeField("packageName", "Android package name", "com.example.app", "Android", "text"),
 ) else COMMON_FIELDS
 
-fun currentFieldValue(app: AppItem, key: String): String = when (key) {
+fun currentFieldValue(ctx: Context, app: AppItem, key: String): String = when (key) {
     "screenshots" -> app.screenshots.joinToString("\n")
     else -> when (key) {
         "name" -> app.name; "author" -> app.author; "description" -> app.description; "icon" -> app.icon; "downloadUrl" -> app.downloadUrl
         "repoUrl" -> app.repoUrl; "githubRepo" -> app.githubRepo; "gitlabRepo" -> app.gitlabRepo; "codebergRepo" -> app.codebergRepo
         "officialSite" -> app.officialSite; "category" -> app.category; "releaseKeyword" -> app.releaseKeyword; "packageName" -> app.packageName; else -> null
-    }?.takeIf { it.isNotEmpty() && it != "#" } ?: "None"
+    }?.takeIf { it.isNotEmpty() && it != "#" } ?: ctx.getString(R.string.field_none)
 }
 
-fun urlError(v: String): String {
+fun urlError(ctx: Context, v: String): String {
     val t = v.trim()
-    if (t.isEmpty()) return "Enter a valid URL."
-    val u = runCatching { URI(t) }.getOrNull()?.takeIf { it.scheme != null } ?: return "Use a valid http or https URL."
-    return if (u.scheme.lowercase() !in setOf("http", "https")) "Use an http or https URL." else if (u.host.isNullOrEmpty()) "Use a valid http or https URL." else ""
+    if (t.isEmpty()) return ctx.getString(R.string.field_error_enter_valid_url)
+    val u = runCatching { URI(t) }.getOrNull()?.takeIf { it.scheme != null } ?: return ctx.getString(R.string.field_error_use_valid_http_url)
+    return if (u.scheme.lowercase() !in setOf("http", "https")) ctx.getString(R.string.field_error_use_http_url) else if (u.host.isNullOrEmpty()) ctx.getString(R.string.field_error_use_valid_http_url) else ""
 }
 
 fun splitUrls(v: String) = v.trim().split(Regex("\n|,")).map { it.trim() }.filter { it.isNotEmpty() }
 
-fun validateChange(f: ChangeField, v: String): String {
+fun validateChange(ctx: Context, f: ChangeField, v: String): String {
     val t = v.trim()
-    if (t.isEmpty()) return "Enter a corrected value."
-    if (f.kind == "url") return urlError(t)
-    if (f.kind == "urls") { val u = splitUrls(t); return if (u.isEmpty()) "Add at least one screenshot URL." else u.firstOrNull { urlError(it).isNotEmpty() }?.let(::urlError) ?: "" }
-    if (f.key == "packageName" && !Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$").matches(t)) return "Use a valid Android package name."
+    if (t.isEmpty()) return ctx.getString(R.string.field_error_enter_corrected_value)
+    if (f.kind == "url") return urlError(ctx, t)
+    if (f.kind == "urls") { val u = splitUrls(t); return if (u.isEmpty()) ctx.getString(R.string.field_error_add_screenshot_url) else u.firstOrNull { urlError(ctx, it).isNotEmpty() }?.let { urlError(ctx, it) } ?: "" }
+    if (f.key == "packageName" && !Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$").matches(t)) return ctx.getString(R.string.field_error_valid_package_name)
     return ""
 }
 
@@ -501,6 +546,7 @@ data class ForcedVm(
 private val FORCED_COPY = mapOf(
     "inactive" to listOf("Standby", "", "", "neutral"),
     "checking" to listOf("Checking", "Checking for the latest Orion build", "Reaching Orion Store to confirm the newest version.", "progress"),
+    "mobile_data_confirm" to listOf("Mobile data", "Download Orion update over mobile data?", "You're using mobile data. Download the latest Orion build now anyway?", "neutral"),
     "downloading" to listOf("Downloading", "Downloading the latest Orion build", "The update is being downloaded in the background.", "progress"),
     "download_failed" to listOf("Retry required", "The download needs another try", "Check your connection and retry the download.", "warning"),
     "ready_to_scan_or_install" to listOf("Ready", "The update is ready to install", "Review the next step, then install when you are ready.", "success"),
@@ -513,9 +559,50 @@ private val FORCED_COPY = mapOf(
     "installed" to listOf("Complete", "Orion Store is up to date", "Reopen Orion Store to continue with the new version.", "success"),
 )
 
-fun forcedVm(status: String, errorText: String?, statusText: String?, canScan: Boolean, canInstall: Boolean, exported: Boolean, exportPath: String?, scanProgress: Float, stats: VtStats?): ForcedVm {
+fun forcedVm(ctx: Context, status: String, errorText: String?, statusText: String?, canScan: Boolean, canInstall: Boolean, exported: Boolean, exportPath: String?, scanProgress: Float, stats: VtStats?, canDismiss: Boolean = false): ForcedVm {
+    val copy = when (status) {
+        "checking" -> listOf(ctx.getString(R.string.forced_eyebrow_checking), ctx.getString(R.string.forced_title_checking), ctx.getString(R.string.forced_body_checking), "progress")
+        "mobile_data_confirm" -> listOf(ctx.getString(R.string.forced_eyebrow_mobile), ctx.getString(R.string.forced_title_mobile), ctx.getString(R.string.forced_body_mobile), "neutral")
+        "downloading" -> listOf(ctx.getString(R.string.forced_eyebrow_downloading), ctx.getString(R.string.forced_title_downloading), ctx.getString(R.string.forced_body_downloading), "progress")
+        "download_failed" -> listOf(ctx.getString(R.string.forced_eyebrow_failed), ctx.getString(R.string.forced_title_failed), ctx.getString(R.string.forced_body_failed), "warning")
+        "ready_to_scan_or_install" -> listOf(ctx.getString(R.string.forced_eyebrow_ready), ctx.getString(R.string.forced_title_ready), ctx.getString(R.string.forced_body_ready), "success")
+        "byok_required" -> listOf(ctx.getString(R.string.forced_eyebrow_byok), ctx.getString(R.string.forced_title_byok), ctx.getString(R.string.forced_body_byok), "warning")
+        "scanning" -> listOf(ctx.getString(R.string.forced_eyebrow_scanning), ctx.getString(R.string.forced_title_scanning), ctx.getString(R.string.forced_body_scanning), "progress")
+        "scan_complete" -> listOf(ctx.getString(R.string.forced_eyebrow_scan_complete), ctx.getString(R.string.forced_title_scan_complete), ctx.getString(R.string.forced_body_scan_complete), "success")
+        "installing" -> listOf(ctx.getString(R.string.forced_eyebrow_installing), ctx.getString(R.string.forced_title_installing), ctx.getString(R.string.forced_body_installing), "progress")
+        "install_failed" -> listOf(ctx.getString(R.string.forced_eyebrow_install_failed), ctx.getString(R.string.forced_title_install_failed), ctx.getString(R.string.forced_body_install_failed), "warning")
+        "export_ready" -> listOf(ctx.getString(R.string.forced_eyebrow_export_ready), ctx.getString(R.string.forced_title_export_ready), ctx.getString(R.string.forced_body_export_ready), "success")
+        "installed" -> listOf(ctx.getString(R.string.forced_eyebrow_installed), ctx.getString(R.string.forced_title_installed), ctx.getString(R.string.forced_body_installed), "success")
+        else -> listOf(ctx.getString(R.string.forced_eyebrow_inactive), "", "", "neutral")
+    }
+    val actions = buildList {
+        if (status == "mobile_data_confirm") {
+            add(ForcedAction("confirm-mobile", ctx.getString(R.string.forced_action_confirm_mobile), "primary"))
+            add(ForcedAction("retry-wifi", ctx.getString(R.string.forced_action_retry_wifi), "secondary"))
+            if (canDismiss) add(ForcedAction("wait-wifi", ctx.getString(R.string.forced_action_wait_wifi), "outline"))
+        }
+        if (status == "download_failed") add(ForcedAction("retry", ctx.getString(R.string.forced_action_retry), "primary"))
+        if (status == "byok_required") add(ForcedAction("install", ctx.getString(R.string.forced_action_skip_scan), "secondary"))
+        if (status == "ready_to_scan_or_install" && canScan) add(ForcedAction("scan", ctx.getString(R.string.forced_action_scan), "secondary"))
+        if (status == "scan_complete" && stats != null) add(ForcedAction("open-report", ctx.getString(R.string.forced_action_report), "secondary"))
+        if (status in setOf("ready_to_scan_or_install", "scan_complete", "export_ready") && canInstall) add(ForcedAction("install", ctx.getString(R.string.logic_install_now), "primary"))
+        if (status == "install_failed") add(if (exported) ForcedAction("export", ctx.getString(R.string.forced_action_saved_dl), "outline", false) else ForcedAction("export", ctx.getString(R.string.forced_action_save_dl), "outline"))
+    }
+    return ForcedVm(
+        copy[0], copy[1], errorText?.ifEmpty { null } ?: statusText?.ifEmpty { null } ?: copy[2], copy[3], actions,
+        status in setOf("checking", "downloading", "scanning"), status != "inactive", status in setOf("install_failed", "download_failed", "export_ready"),
+        status == "export_ready" && !exportPath.isNullOrEmpty(), scanProgress.coerceIn(0f, 100f), stats?.verdict,
+    )
+}
+
+fun forcedVm(status: String, errorText: String?, statusText: String?, canScan: Boolean, canInstall: Boolean, exported: Boolean, exportPath: String?, scanProgress: Float, stats: VtStats?, canDismiss: Boolean = false): ForcedVm {
     val c = FORCED_COPY[status] ?: FORCED_COPY.getValue("inactive")
     val a = buildList {
+        if (status == "mobile_data_confirm") {
+            add(ForcedAction("confirm-mobile", "Download over mobile data", "primary"))
+            add(ForcedAction("retry-wifi", "Check Wi-Fi again", "secondary"))
+            if (canDismiss) add(ForcedAction("wait-wifi", "Wait for Wi-Fi", "outline"))
+        }
         if (status == "download_failed") add(ForcedAction("retry", "Retry download", "primary"))
         if (status == "byok_required") add(ForcedAction("install", "Skip scan & install", "secondary"))
         if (status == "ready_to_scan_or_install" && canScan) add(ForcedAction("scan", "Scan before install", "secondary"))
@@ -528,6 +615,31 @@ fun forcedVm(status: String, errorText: String?, statusText: String?, canScan: B
         status in setOf("checking", "downloading", "scanning"), status != "inactive", status in setOf("install_failed", "download_failed", "export_ready"),
         status == "export_ready" && !exportPath.isNullOrEmpty(), scanProgress.coerceIn(0f, 100f), stats?.verdict,
     )
+}
+
+/** Deduplicates background auto-update results per app, keeping only the newest outcome for each appId. */
+fun mergeAutoLog(existing: List<AutoResult>, incoming: List<AutoResult>, max: Int = 30): List<AutoResult> {
+    val byApp = LinkedHashMap<String, AutoResult>()
+    for (r in existing + incoming) {
+        val prev = byApp[r.appId]
+        if (prev == null || r.at >= prev.at) byApp[r.appId] = r
+    }
+    return byApp.values.sortedBy { it.at }.takeLast(max)
+}
+
+/** Keeps the latest report per app and drops failures that are already installed, skipped, or no longer pending update. */
+fun pruneAutoLog(log: List<AutoResult>, s: Settings, apps: List<AppItem> = emptyList()): List<AutoResult> {
+    val deduped = mergeAutoLog(log, emptyList())
+    if (deduped.isEmpty()) return emptyList()
+    val byId = apps.associateBy { it.id }
+    return deduped.filter { r ->
+        if (r.ok) return@filter true
+        if (r.appId in s.autoSkip) return@filter false
+        val inst = s.installedVersions[r.appId]?.ifEmpty { null } ?: return@filter false
+        if (isComparableVersion(r.version) && isComparableVersion(inst) && compareVersions(inst, r.version) >= 0) return@filter false
+        val app = byId[r.appId]
+        app == null || hasAvailableUpdate(app, inst, s.streamFor(app), s.installedBuilds[app.id])
+    }
 }
 // endregion
 
@@ -588,9 +700,9 @@ fun modernSortTitle(sort: SortOption) = when (sort) {
     else -> "Recently Added" to "More Fresh Picks"
 }
 
-fun sortedModernCollections(apps: List<AppItem>, sort: SortOption, showAll: Boolean = false): List<StoreCollection> {
+fun sortedModernCollections(apps: List<AppItem>, sort: SortOption, showAll: Boolean = false, ctx: Context? = null): List<StoreCollection> {
     if (apps.isEmpty()) return emptyList()
-    val t = modernSortTitle(sort).first; val sfx = if (showAll) "-all" else ""
+    val t = ctx?.getString(sort.labelRes) ?: modernSortTitle(sort).first; val sfx = if (showAll) "-all" else ""
     return listOf(
         StoreCollection("sorted-hero-$sort$sfx", t, CollectionType.HERO, apps = apps.take(5)),
         StoreCollection("sorted-grid-$sort$sfx", t, CollectionType.SORTED_GRID, apps = if (showAll) apps else apps.take(12), totalAppCount = apps.size),
@@ -604,7 +716,7 @@ fun displaySort(layout: String, t: TabViewState) = when {
     else -> if (t.sort == SortOption.HOME) SortOption.NEWEST else t.sort
 }
 
-fun updatesCollection(apps: List<AppItem>) = if (apps.isEmpty()) null else StoreCollection("updates-available", "Updates Available", CollectionType.SWIMLANE, apps = apps.take(12), totalAppCount = apps.size)
+fun updatesCollection(apps: List<AppItem>, ctx: Context? = null) = if (apps.isEmpty()) null else StoreCollection("updates-available", ctx?.getString(R.string.store_updates_available_title) ?: "Updates Available", CollectionType.SWIMLANE, apps = apps.take(12), totalAppCount = apps.size)
 
 fun injectAfterHero(cols: List<StoreCollection>, inj: StoreCollection?): List<StoreCollection> {
     inj ?: return cols
@@ -641,13 +753,18 @@ fun normalizePackageName(p: String?) = p?.trim()?.lowercase().orEmpty()
 
 /** One extra name segment that marks a release channel: ".prerelease", ".beta2", ".nightly_build", ".fdroid". */
 private val CHANNEL_SEGMENT = Regex("(pre|prerelease|beta|alpha|nightly|debug|dev|canary|preview|test|testing|staging|snapshot|rc|insider|next|edge|unstable|experimental|release|internal|fdroid|foss|play|gplay|github|libre)([0-9]+|_[a-z0-9_]+)?", RegexOption.IGNORE_CASE)
+private val CHANNEL_CHAIN = Regex("^${CHANNEL_SEGMENT.pattern}(\\.${CHANNEL_SEGMENT.pattern})*$", RegexOption.IGNORE_CASE)
 
 /** Packages that count as this app being installed. Channel builds install beside the stable app under an extra segment, so any
  *  installed package shaped like that is matched too, not just the suffixes Orion knows by name. */
 fun packageCandidates(app: AppItem, resolved: String?, installed: Collection<String> = emptyList()): List<String> {
     val p = app.packageName?.ifEmpty { null } ?: return emptyList()
     val prefix = "$p."
-    val channels = installed.filter { it.length > prefix.length && it.startsWith(prefix, true) && CHANNEL_SEGMENT.matches(it.substring(prefix.length)) }.sorted()
+    val under = "${p}_"
+    val channels = installed.filter {
+        (it.length > prefix.length && it.startsWith(prefix, true) && CHANNEL_CHAIN.matches(it.substring(prefix.length))) ||
+            (it.length > under.length && it.startsWith(under, true) && CHANNEL_SEGMENT.matches(it.substring(under.length)))
+    }.sorted()
     return (listOfNotNull(resolved?.ifEmpty { null }, p) + Defaults.PACKAGE_SUFFIXES.map { p + it } + channels).distinct()
 }
 
@@ -679,6 +796,18 @@ fun sourceRepoUrl(app: AppItem): String? {
     val link = app.downloadUrl.trim().let { if (it.startsWith("http", true)) it else "https://$it" }
     val src = parseRepoSource(link) ?: return null
     return when (src.provider) { "github" -> "https://github.com/${src.repoPath}"; "codeberg" -> "https://codeberg.org/${src.repoPath}"; else -> "https://${src.domain}/${src.repoPath}" }
+}
+
+/** Source URL suitable for tracking a Store catalog entry inside Orbit. */
+fun catalogSourceUrl(app: AppItem): String? {
+    sourceRepoUrl(app)?.takeIf { it.isNotBlank() && it != "#" }?.let { return it }
+    app.githubRepo?.trim()?.trim('/')?.takeIf { it.isNotEmpty() }?.let { return "https://github.com/${it.removePrefix("https://github.com/").trim('/')}" }
+    app.codebergRepo?.trim()?.trim('/')?.takeIf { it.isNotEmpty() }?.let { return "https://codeberg.org/$it" }
+    app.gitlabRepo?.trim()?.trim('/')?.takeIf { it.isNotEmpty() }?.let {
+        val dom = app.gitlabDomain?.trim()?.ifEmpty { null } ?: "gitlab.com"
+        return "https://$dom/$it"
+    }
+    return app.downloadUrl.trim().takeIf { it.startsWith("http", true) && !it.endsWith("/") && Orbit.sourceOf(it) != OrbitSource.WEB }
 }
 
 /** github / gitlab (any host containing "gitlab", nested groups) / codeberg; stops at tree, blob, raw, releases. */

@@ -37,10 +37,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
+import com.orion.store.R
 import com.orion.store.data.*
 import com.orion.store.platform.ResultHost
 import kotlinx.coroutines.Dispatchers
@@ -137,7 +140,7 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
         acting = id
     }
     // Same as the store: the header and the actions scroll away, and the last cards slide under the dock instead of stopping above it.
-    PullToRefreshBox(vm.orbitRefreshing, { vm.orbitRefresh() }, Modifier.fillMaxSize(), state = ptr,
+    PullToRefreshBox(vm.orbitRefreshing, { vm.sound(com.orion.store.platform.SoundEvent.PULL_REFRESH); vm.orbitRefresh() }, Modifier.fillMaxSize(), state = ptr,
         indicator = { PtrIndicator(ptr, vm.orbitRefreshing, s.pullToRefreshCharacter, Modifier.align(Alignment.TopCenter)) }) {
         LazyVerticalGrid(GridCells.Adaptive(340.dp), Modifier.fillMaxSize().adaptiveContentWidth(1200.dp), contentPadding = padding,
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -154,7 +157,7 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
                 )
             }
             if (orbit.isEmpty()) item("empty", span = full) { OrbitEmpty() }
-            else if (shown.isEmpty()) item("none", span = full) { EmptyState(Sym.SearchOff, "Nothing in this view", "Try another tag, or clear the search.") }
+            else if (shown.isEmpty()) item("none", span = full) { EmptyState(Sym.SearchOff, stringResource(R.string.orbit_nothing_in_this_view), stringResource(R.string.orbit_try_another_tag_or_clear_search)) }
             groups.forEach { (title, apps) ->
                 if (title.isNotEmpty() && groups.size > 1) item("h-$title", span = full) { SectionTitle(title, Modifier.padding(start = 16.dp, top = 6.dp)) }
                 items(apps, key = { it.id }) { o ->
@@ -169,19 +172,19 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
         AlertDialog(
             onDismissRequest = { vm.orbitRefusal = null },
             icon = { Icon(Sym.WarningAmber, null) },
-            title = { Text("Not for Orbit") },
+            title = { Text(stringResource(R.string.guide_not_for_orbit)) },
             text = { Text(msg) },
-            confirmButton = { Button({ vm.orbitRefusal = null }, shapes = ButtonDefaults.shapes()) { Text("OK") } },
+            confirmButton = { Button({ vm.orbitRefusal = null }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.common_ok)) } },
         )
     }
     if (vm.orbitShareAsk) AlertDialog(
         onDismissRequest = {},
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
         icon = { Icon(Sym.VolunteerActivism, null) },
-        title = { Text("Share a few with the library") },
-        text = { Text("You have ${orbit.size} apps in Orbit. Sharing one with the Orion library lets everyone find it, and it counts as a contribution with XP. Long-press any app to share it.") },
-        confirmButton = { Button(vm::shareFromPrompt, shapes = ButtonDefaults.shapes()) { Text("Share one") } },
-        dismissButton = { TextButton(vm::laterOrbitShare) { Text("Later") } },
+        title = { Text(stringResource(R.string.orbit_share_a_few_with_library)) },
+        text = { Text(stringResource(R.string.orbit_share_prompt_body, orbit.size)) },
+        confirmButton = { Button(vm::shareFromPrompt, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.orbit_share_one)) } },
+        dismissButton = { TextButton(vm::laterOrbitShare) { Text(stringResource(R.string.common_later)) } },
     )
     if (adding) OrbitAddSheet(vm, add) { adding = false; add = null }
     importing?.let { OrbitImportSheet(vm, it) { importing = null } }
@@ -193,30 +196,30 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
 
 /** GitHub, GitLab and Codeberg tokens. GitHub writes the token Developer tools already uses. */
 @Composable
-private fun OrbitTokenSheet(vm: MainViewModel, onDismiss: () -> Unit) {
+internal fun OrbitTokenSheet(vm: MainViewModel, onDismiss: () -> Unit) {
     val s = LocalS.current
     var gh by remember { mutableStateOf(s.githubToken) }
     var gl by remember { mutableStateOf(s.gitlabToken) }
     var cb by remember { mutableStateOf(s.codebergToken) }
     var show by remember { mutableStateOf(false) }
     OrionSheet(onDismiss) {
-        SheetTitle("Source tokens", Sym.Key, "Paste the token. The link makes one for you.")
+        SheetTitle(stringResource(R.string.guide_source_tokens), Sym.Key, stringResource(R.string.orbit_paste_token_link_makes_one))
         Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("A token is a password the site gives you. Paste it here. It stays on this phone. The GitHub one is the same field as Developer tools.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.orbit_token_explanation), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             @Composable fun Field(label: String, value: String, hint: String, help: String, link: String, linkLabel: String, onChange: (String) -> Unit) {
                 OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, placeholder = { Text(hint) }, supportingText = { Text(help) }, singleLine = true, shape = RoundedCornerShape(16.dp),
                     visualTransformation = if (show) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    trailingIcon = { IconButton({ show = !show }) { Icon(if (show) Sym.VisibilityOff else Sym.Visibility, if (show) "Hide" else "Show") } })
+                    trailingIcon = { IconButton({ show = !show }) { Icon(if (show) Sym.VisibilityOff else Sym.Visibility, if (show) stringResource(R.string.common_hide) else stringResource(R.string.common_show)) } })
                 TextButton({ vm.tracker.open(link) }) { Icon(Sym.OpenInNew, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(linkLabel) }
             }
-            Field("GitHub", gh, "ghp_ or github_pat_", "Public repos need no extra boxes ticked.", "https://github.com/settings/tokens/new?description=Orion%20Orbit&scopes=public_repo", "Create a GitHub token", { gh = it })
-            Field("GitLab", gl, "glpat-", "Tick read_api, then paste the token.", "https://gitlab.com/-/user_settings/personal_access_tokens?name=Orion%20Orbit&scopes=read_api", "Create a GitLab token", { gl = it })
-            Field("Codeberg", cb, "paste the token", "Generate a token, then tick read:repository.", "https://codeberg.org/user/settings/applications", "Create a Codeberg token", { cb = it })
+            Field("GitHub", gh, "ghp_ or github_pat_", stringResource(R.string.orbit_github_token_help), "https://github.com/settings/tokens/new?description=Orion%20Orbit&scopes=public_repo", stringResource(R.string.orbit_create_github_token), { gh = it })
+            Field("GitLab", gl, "glpat-", stringResource(R.string.orbit_gitlab_token_help), "https://gitlab.com/-/user_settings/personal_access_tokens?name=Orion%20Orbit&scopes=read_api", stringResource(R.string.orbit_create_gitlab_token), { gl = it })
+            Field("Codeberg", cb, stringResource(R.string.orbit_paste_the_token), stringResource(R.string.orbit_codeberg_token_help), "https://codeberg.org/user/settings/applications", stringResource(R.string.orbit_create_codeberg_token), { cb = it })
             Button({
                 vm.set { it.copy(githubToken = gh.trim(), gitlabToken = gl.trim(), codebergToken = cb.trim()) }
                 vm.haptic(H.SUCCESS); onDismiss()
-            }, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) { Text("Save") }
+            }, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.common_save)) }
         }
     }
 }
@@ -231,15 +234,15 @@ private fun OrbitHello(vm: MainViewModel) {
                 Box(Modifier.size(72.dp).clip(RoundedCornerShape(22.dp)).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
                     Icon(Sym.Orbit, null, Modifier.size(32.dp), tint = cs.onPrimaryContainer)
                 }
-                Text("This is Orbit", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.headlineSmallEmphasized, textAlign = TextAlign.Center)
-                Text("Orbit is your own list. You add apps here from a link.", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-                Text("The other tabs are Orion's apps. Those are for everyone.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-                Text("Only want those? Hide Orbit. You can turn it back on in Settings.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+                Text(stringResource(R.string.orbit_this_is_orbit), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.headlineSmallEmphasized, textAlign = TextAlign.Center)
+                Text(stringResource(R.string.orbit_is_your_own_list), Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                Text(stringResource(R.string.orbit_other_tabs_are_orions), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                Text(stringResource(R.string.orbit_only_want_those_hide), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
                 Button({
                     vm.set { it.copy(seenOrbitHello = true, hiddenTabs = if ("orbit" in it.hiddenTabs) it.hiddenTabs else it.hiddenTabs + "orbit") }
                     vm.navTo(vm.homeTab)
-                }, modifier = Modifier.fillMaxWidth().padding(top = 18.dp), shapes = ButtonDefaults.shapes()) { Text("Hide Orbit") }
-                TextButton({ vm.set { it.copy(seenOrbitHello = true) } }, Modifier.fillMaxWidth()) { Text("Keep Orbit") }
+                }, modifier = Modifier.fillMaxWidth().padding(top = 18.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.guide_hide_orbit)) }
+                TextButton({ vm.set { it.copy(seenOrbitHello = true) } }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.orbit_keep_orbit)) }
             }
         }
     }
@@ -249,39 +252,40 @@ private fun OrbitHello(vm: MainViewModel) {
 @Composable
 private fun OrbitSourcesSheet(onDismiss: () -> Unit) = OrionSheet(onDismiss) {
     val rows = OrbitSource.entries.filter { it != OrbitSource.FORGEJO }
-    SheetTitle("Sources", Sym.Info, "Paste one of these links")
+    SheetTitle(stringResource(R.string.xtra_sources), Sym.Info, stringResource(R.string.orbit_paste_one_of_these_links))
     Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         rows.forEachIndexed { i, s ->
             SegmentedListItem(ListItemDefaults.segmentedShapes(i, rows.size), colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                leadingContent = { Icon(sourceIcon(s), null) }, supportingContent = { Text(sourceNote(s)) }) { Text(s.label) }
+                leadingContent = { Icon(sourceIcon(s), null) }, supportingContent = { Text(stringResource(sourceNote(s))) }) { Text(s.label) }
         }
     }
 }
 
-private fun sourceNote(s: OrbitSource) = when (s) {
-    OrbitSource.GITHUB -> "A GitHub repository"
-    OrbitSource.GITLAB -> "A GitLab project, on gitlab.com or your own host"
-    OrbitSource.CODEBERG -> "A Codeberg or Forgejo repository"
-    OrbitSource.FDROID -> "An F-Droid package page, including other F-Droid repos"
-    OrbitSource.IZZY -> "An IzzyOnDroid package"
-    OrbitSource.UPTODOWN -> "An Uptodown app page"
-    OrbitSource.APKMIRROR -> "An APKMirror app page"
-    OrbitSource.APKPURE -> "An APKPure app page"
-    OrbitSource.APTOIDE -> "An Aptoide app page"
-    OrbitSource.SOURCEFORGE -> "A SourceForge project"
-    OrbitSource.ITCH -> "An itch.io page with an Android download"
-    OrbitSource.FARSROID -> "A Farsroid app page"
-    OrbitSource.LITEAPKS -> "A LiteAPKs app page"
-    OrbitSource.APK4FREE -> "An APK4Free app page"
-    OrbitSource.COOLAPK -> "A CoolApk app page"
-    OrbitSource.SOURCEHUT -> "A SourceHut repository or build"
-    OrbitSource.JENKINS -> "A Jenkins job"
-    OrbitSource.TELEGRAM -> "telegram.org, or a public t.me channel that posts APKs"
-    OrbitSource.DISCORD -> "discord.com, or a Discord attachment that is an APK"
-    OrbitSource.APPGALLERY -> "A Huawei AppGallery app page"
-    OrbitSource.APK -> "A direct APK, XAPK, APKM or APKS link"
-    OrbitSource.WEB -> "Any page that links to one of those files"
-    OrbitSource.FORGEJO -> "A Forgejo repository"
+@StringRes
+private fun sourceNote(s: OrbitSource): Int = when (s) {
+    OrbitSource.GITHUB -> R.string.orbit_note_github
+    OrbitSource.GITLAB -> R.string.orbit_note_gitlab
+    OrbitSource.CODEBERG -> R.string.orbit_note_codeberg
+    OrbitSource.FDROID -> R.string.orbit_note_fdroid
+    OrbitSource.IZZY -> R.string.orbit_note_izzy
+    OrbitSource.UPTODOWN -> R.string.orbit_note_uptodown
+    OrbitSource.APKMIRROR -> R.string.orbit_note_apkmirror
+    OrbitSource.APKPURE -> R.string.orbit_note_apkpure
+    OrbitSource.APTOIDE -> R.string.orbit_note_aptoide
+    OrbitSource.SOURCEFORGE -> R.string.orbit_note_sourceforge
+    OrbitSource.ITCH -> R.string.orbit_note_itch
+    OrbitSource.FARSROID -> R.string.orbit_note_farsroid
+    OrbitSource.LITEAPKS -> R.string.orbit_note_liteapks
+    OrbitSource.APK4FREE -> R.string.orbit_note_apk4free
+    OrbitSource.COOLAPK -> R.string.orbit_note_coolapk
+    OrbitSource.SOURCEHUT -> R.string.orbit_note_sourcehut
+    OrbitSource.JENKINS -> R.string.orbit_note_jenkins
+    OrbitSource.TELEGRAM -> R.string.orbit_note_telegram
+    OrbitSource.DISCORD -> R.string.orbit_note_discord
+    OrbitSource.APPGALLERY -> R.string.orbit_note_appgallery
+    OrbitSource.APK -> R.string.orbit_note_apk
+    OrbitSource.WEB -> R.string.orbit_note_web
+    OrbitSource.FORGEJO -> R.string.orbit_note_forgejo
 }
 @Composable
 private fun OrbitBar(
@@ -310,37 +314,37 @@ private fun OrbitBar(
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = RoundedCornerShape(24.dp), color = cs.surfaceContainer) {
             Row(Modifier.fillMaxWidth().height(68.dp), verticalAlignment = Alignment.CenterVertically) {
-                BarAct(Sym.AddLink, "Add", onAdd)
+                BarAct(Sym.AddLink, stringResource(R.string.common_add), onAdd)
                 VerticalDivider(Modifier.height(28.dp), color = cs.outlineVariant)
-                BarAct(Sym.TravelExplore, "Discover", onDiscover)
+                BarAct(Sym.TravelExplore, stringResource(R.string.guide_discover), onDiscover)
                 VerticalDivider(Modifier.height(28.dp), color = cs.outlineVariant)
-                BarAct(Sym.FileDownload, "Import", onImport)
+                BarAct(Sym.FileDownload, stringResource(R.string.common_import), onImport)
                 VerticalDivider(Modifier.padding(horizontal = 10.dp).height(28.dp), color = cs.outlineVariant)
                 Box(Modifier.padding(end = 12.dp).size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).clickable { vm.haptic(H.SELECTION); onTokens() }, contentAlignment = Alignment.Center) {
-                    Icon(Sym.Key, "Tokens", Modifier.size(20.dp), tint = cs.onSurface)
+                    Icon(Sym.Key, stringResource(R.string.orbit_tokens), Modifier.size(20.dp), tint = cs.onSurface)
                 }
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box {
-                FilledTonalIconButton({ sortMenu = true }, Modifier.size(40.dp)) { Icon(Sym.SwapVert, "Sort Orbit: ${sort.label}") }
+                FilledTonalIconButton({ sortMenu = true }, Modifier.size(40.dp)) { Icon(Sym.SwapVert, stringResource(R.string.orbit_sort_by_arg, stringResource(sort.labelRes))) }
                 DropdownMenu(sortMenu, { sortMenu = false }, shape = RoundedCornerShape(20.dp)) {
-                    Text("Sort Orbit by", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                    Text(stringResource(R.string.orbit_sort_by), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                     OrbitSort.entries.forEach { o ->
                         val on = sort == o
-                        DropdownMenuItem({ Text(o.label, fontWeight = if (on) FontWeight.Bold else null) }, { onSort(o); sortMenu = false }, leadingIcon = { RadioButton(on, null) })
+                        DropdownMenuItem({ Text(stringResource(o.labelRes), fontWeight = if (on) FontWeight.Bold else null) }, { onSort(o); sortMenu = false }, leadingIcon = { RadioButton(on, null) })
                     }
                 }
             }
-            FitPill("All", allOn) { vm.haptic(H.SELECTION); onAll() }
-            if (updates > 0) FitPill(if (updates == 1) "1 up" else "$updates up", updatesOnly) { vm.haptic(H.SELECTION); onToggleUpdates() }
-            FitPill(if (pickedSources.isEmpty()) "Sources" else "Sources ${pickedSources.size}", pickedSources.isNotEmpty(), sources.isNotEmpty()) { vm.haptic(H.SELECTION); box = "src" }
-            FitPill(if (pickedTags.isEmpty()) "Tags" else "Tags ${pickedTags.size}", pickedTags.isNotEmpty(), tags.isNotEmpty()) { vm.haptic(H.SELECTION); box = "tag" }
-            FilledTonalIconButton({ vm.haptic(H.SELECTION); onSources() }, Modifier.size(40.dp)) { Icon(Sym.Info, "Sources Orion can read") }
+            FitPill(stringResource(R.string.myapps_select_all), allOn) { vm.haptic(H.SELECTION); onAll() }
+            if (updates > 0) FitPill(if (updates == 1) stringResource(R.string.orbit_one_up) else stringResource(R.string.orbit_updates_up, updates), updatesOnly) { vm.haptic(H.SELECTION); onToggleUpdates() }
+            FitPill(if (pickedSources.isEmpty()) stringResource(R.string.xtra_sources) else stringResource(R.string.orbit_sources_count, pickedSources.size), pickedSources.isNotEmpty(), sources.isNotEmpty()) { vm.haptic(H.SELECTION); box = "src" }
+            FitPill(if (pickedTags.isEmpty()) stringResource(R.string.guide_tags) else stringResource(R.string.orbit_tags_count, pickedTags.size), pickedTags.isNotEmpty(), tags.isNotEmpty()) { vm.haptic(H.SELECTION); box = "tag" }
+            FilledTonalIconButton({ vm.haptic(H.SELECTION); onSources() }, Modifier.size(40.dp)) { Icon(Sym.Info, stringResource(R.string.orbit_sources_orion_can_read)) }
         }
     }
-    if (box == "src") PickBox("Sources", sources.map { it.label to sourceIcon(it) }, pickedSources, { box = "" }, { onSourcesPicked(it); box = "" })
-    if (box == "tag") PickBox("Tags", tags.map { it to Sym.Sell }, pickedTags, { box = "" }, { onTagsPicked(it); box = "" })
+    if (box == "src") PickBox(stringResource(R.string.xtra_sources), sources.map { it.label to sourceIcon(it) }, pickedSources, { box = "" }, { onSourcesPicked(it); box = "" })
+    if (box == "tag") PickBox(stringResource(R.string.guide_tags), tags.map { it to Sym.Sell }, pickedTags, { box = "" }, { onTagsPicked(it); box = "" })
 }
 
 /** One equal slice of the filter row so Sort, pills, and Sources help fill the bar cleanly without horizontal scrolling. */
@@ -377,8 +381,8 @@ private fun PickBox(title: String, options: List<Pair<String, ImageVector>>, pic
                 }
             }
         },
-        confirmButton = { Button({ onDone(draft) }, shapes = ButtonDefaults.shapes()) { Text("Done") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        confirmButton = { Button({ onDone(draft) }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.xtra_done)) } },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
 
@@ -397,8 +401,8 @@ private fun OrbitEmpty() = Column(Modifier.fillMaxWidth().padding(horizontal = 4
     Box(Modifier.size(72.dp).clip(RoundedCornerShape(22.dp)).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
         Icon(Sym.Orbit, null, Modifier.size(32.dp), tint = cs.onSecondaryContainer)
     }
-    Text("Nothing in orbit yet", Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleLargeEmphasized)
-    Text("Paste a GitHub, GitLab, Codeberg, SourceHut, F-Droid, IzzyOnDroid, Uptodown, APKMirror, APKPure, Aptoide, itch.io, Farsroid, LiteAPKs, APK4Free, CoolApk, SourceForge or Jenkins link, an APK link, or any page that offers APKs, XAPKs or APKMs.",
+    Text(stringResource(R.string.orbit_nothing_in_orbit_yet), Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleLargeEmphasized)
+    Text(stringResource(R.string.orbit_empty_body),
         Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
 }
 
@@ -413,26 +417,26 @@ private fun OrbitCard(vm: MainViewModel, o: OrbitApp, item: AppItem, twin: AppIt
     val relDate = o.versions.maxOfOrNull { it.date.take(10) }?.takeIf { it.isNotEmpty() }
     val line = when {
         o.error != null && o.versions.isEmpty() -> o.error to cs.error
-        st == CardState.DOWNLOADING -> (if (p > 0f) "Downloading ${p.toInt()}%" else "Starting download") to cs.primary
-        st == CardState.READY -> "Ready to install" to cs.primary
-        o.trackOnly && st == CardState.UPDATE -> "v${item.latestVersion.removePrefix("v")} · tracking" to cs.onSurfaceVariant
-        st == CardState.UPDATE -> "v${local.orEmpty().removePrefix("v")} → v${item.latestVersion.removePrefix("v")}" to cs.tertiary
-        st == CardState.INSTALLED -> "v${local.orEmpty().removePrefix("v")} · up to date" to cs.onSurfaceVariant
-        waiting -> "New release is waiting out its minimum age" to cs.onSurfaceVariant
-        o.versions.isEmpty() -> "Looking for releases" to cs.onSurfaceVariant
-        o.trackOnly -> "v${item.latestVersion.removePrefix("v")} · tracking" to cs.onSurfaceVariant
+        st == CardState.DOWNLOADING -> (if (p > 0f) stringResource(R.string.common_downloading, p.toInt()) else stringResource(R.string.common_starting_download)) to cs.primary
+        st == CardState.READY -> stringResource(R.string.logic_ready_to_install) to cs.primary
+        o.trackOnly && st == CardState.UPDATE -> stringResource(R.string.orbit_tracking_suffix, item.latestVersion.removePrefix("v")) to cs.onSurfaceVariant
+        st == CardState.UPDATE -> stringResource(R.string.orbit_version_update, local.orEmpty().removePrefix("v"), item.latestVersion.removePrefix("v")) to cs.tertiary
+        st == CardState.INSTALLED -> stringResource(R.string.orbit_version_up_to_date, local.orEmpty().removePrefix("v")) to cs.onSurfaceVariant
+        waiting -> stringResource(R.string.orbit_waiting_min_age) to cs.onSurfaceVariant
+        o.versions.isEmpty() -> stringResource(R.string.orbit_looking_for_releases) to cs.onSurfaceVariant
+        o.trackOnly -> stringResource(R.string.orbit_tracking_suffix, item.latestVersion.removePrefix("v")) to cs.onSurfaceVariant
         else -> listOfNotNull("v${item.latestVersion.removePrefix("v")}", relDate, src.label).joinToString(" · ") to cs.onSurfaceVariant
     }
-    Surface(modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).combinedClickableOrbit(onOpen, onMore), shape = RoundedCornerShape(28.dp), color = cs.surfaceContainer) {
+    Surface(modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).combinedClickableOrbit(onOpen, onMore, stringResource(R.string.detail_more_options)), shape = RoundedCornerShape(28.dp), color = cs.surfaceContainer) {
         Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             AppIcon(item, 52.dp, state = true, from = "orbit")
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(item.name, Modifier.weight(1f, false), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (o.published) { Spacer(Modifier.width(6.dp)); Icon(Sym.Inventory2, "Shared with the Orion library", Modifier.size(16.dp), tint = cs.tertiary) }
-                    if (twin != null) { Spacer(Modifier.width(6.dp)); Icon(Sym.Bookmark, "Also in the Orion library", Modifier.size(16.dp).clickable { vm.selectApp(twin, "orbit") }, tint = cs.primary) }
-                    if (o.trackOnly) { Spacer(Modifier.width(6.dp)); Icon(Sym.Visibility, "Track only", Modifier.size(16.dp), tint = cs.onSurfaceVariant) }
-                    if (o.paused) { Spacer(Modifier.width(6.dp)); Icon(Sym.NotificationsOff, "Updates paused", Modifier.size(16.dp), tint = cs.onSurfaceVariant) }
+                    if (o.published) { Spacer(Modifier.width(6.dp)); Icon(Sym.Inventory2, stringResource(R.string.orbit_shared_with_orion_library_badge), Modifier.size(16.dp), tint = cs.tertiary) }
+                    if (twin != null) { Spacer(Modifier.width(6.dp)); Icon(Sym.Bookmark, stringResource(R.string.orbit_also_in_library), Modifier.size(16.dp).clickable { vm.selectApp(twin, "orbit") }, tint = cs.primary) }
+                    if (o.trackOnly) { Spacer(Modifier.width(6.dp)); Icon(Sym.Visibility, stringResource(R.string.orbit_track_only), Modifier.size(16.dp), tint = cs.onSurfaceVariant) }
+                    if (o.paused) { Spacer(Modifier.width(6.dp)); Icon(Sym.NotificationsOff, stringResource(R.string.orbit_updates_paused), Modifier.size(16.dp), tint = cs.onSurfaceVariant) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(sourceIcon(src), null, Modifier.size(14.dp), tint = cs.onSurfaceVariant); Spacer(Modifier.width(6.dp))
@@ -446,22 +450,22 @@ private fun OrbitCard(vm: MainViewModel, o: OrbitApp, item: AppItem, twin: AppIt
                     val prog by animateFloatAsState(p / 100f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "dl")
                     if (busy || p <= 0f) LoadingIndicator(Modifier.size(36.dp)) else CircularWavyProgressIndicator({ prog }, Modifier.size(36.dp))
                 }
-                st == CardState.READY && !o.trackOnly -> Button({ vm.download(item) }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text("Install") }
-                st == CardState.UPDATE && !o.trackOnly -> FilledTonalButton({ vm.haptic(H.MEDIUM); vm.download(item) }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text("Update") }
-                st == CardState.INSTALLED -> TextButton({ (s.resolvedPackageNames[item.id] ?: item.packageName)?.let { runCatching { vm.tracker.launch(it) } } }) { Text("Open") }
-                o.trackOnly -> TextButton({ vm.tracker.open(o.url) }) { Text("Source") }
-                waiting -> Text("Waiting", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-                o.versions.isEmpty() -> IconButton({ vm.orbitRefresh(setOf(o.id)) }) { Icon(Sym.Refresh, "Check again") }
-                else -> Button({ vm.haptic(H.MEDIUM); vm.download(item) }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text("Install") }
+                st == CardState.READY && !o.trackOnly -> Button({ vm.download(item) }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text(stringResource(R.string.common_install)) }
+                st == CardState.UPDATE && !o.trackOnly -> FilledTonalButton({ vm.haptic(H.MEDIUM); vm.download(item) }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text(stringResource(R.string.common_update)) }
+                st == CardState.INSTALLED -> TextButton({ (s.resolvedPackageNames[item.id] ?: item.packageName)?.let { runCatching { vm.tracker.launch(it) } } }) { Text(stringResource(R.string.myapps_open)) }
+                o.trackOnly -> TextButton({ vm.tracker.open(o.url) }) { Text(stringResource(R.string.orbit_source_btn)) }
+                waiting -> Text(stringResource(R.string.orbit_waiting_btn), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                o.versions.isEmpty() -> IconButton({ vm.orbitRefresh(setOf(o.id)) }) { Icon(Sym.Refresh, stringResource(R.string.orbit_check_again)) }
+                else -> Button({ vm.haptic(H.MEDIUM); vm.download(item) }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text(stringResource(R.string.common_install)) }
             }
         }
     }
 }
 
 @Composable
-private fun Modifier.combinedClickableOrbit(onClick: () -> Unit, onLong: () -> Unit): Modifier {
+private fun Modifier.combinedClickableOrbit(onClick: () -> Unit, onLong: () -> Unit, moreOptionsLabel: String): Modifier {
     val vm = LocalVm.current
-    return this.combinedClickable(onLongClick = { vm.haptic(H.HEAVY); onLong() }, onLongClickLabel = "More options") { vm.haptic(H.SELECTION); onClick() }
+    return this.combinedClickable(onLongClick = { vm.haptic(H.HEAVY); onLong() }, onLongClickLabel = moreOptionsLabel) { vm.haptic(H.SELECTION); onClick() }
 }
 
 // region add and edit
@@ -537,20 +541,20 @@ fun OrbitAddSheet(vm: MainViewModel, base: OrbitApp?, onDismiss: () -> Unit) = O
     val apkFilterErr = remember(draft?.apkFilter) { draft?.apkFilter?.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.isFailure } == true }
     val versionRegexErr = remember(draft?.versionRegex) { draft?.versionRegex?.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.isFailure } == true }
     val releaseFilterErr = remember(draft?.releaseFilter) { draft?.releaseFilter?.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.isFailure } == true }
-    SheetTitle(if (editing) "Edit in Orbit" else "Add to Orbit", Sym.AddLink)
+    SheetTitle(if (editing) stringResource(R.string.orbit_edit_in_orbit) else stringResource(R.string.orbit_add_to_orbit), Sym.AddLink)
     Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(url, { url = it.trim(); if (draft?.url != url.trim()) draft = null }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(20.dp),
-            label = { Text("Link") }, leadingIcon = { Icon(if (url.startsWith("http")) sourceIcon(Orbit.sourceOf(url)) else Sym.Link, null) },
+            label = { Text(stringResource(R.string.common_link)) }, leadingIcon = { Icon(if (url.startsWith("http")) sourceIcon(Orbit.sourceOf(url)) else Sym.Link, null) },
             trailingIcon = {
-                if (url.isEmpty()) IconButton({ clip.getText()?.text?.trim()?.let { url = it } }) { Icon(Sym.ContentCopy, "Paste") }
-                else IconButton({ url = ""; draft = null; cachedReleases = null }) { Icon(Sym.Close, "Clear") }
+                if (url.isEmpty()) IconButton({ clip.getText()?.text?.trim()?.let { url = it } }) { Icon(Sym.ContentCopy, stringResource(R.string.common_paste)) }
+                else IconButton({ url = ""; draft = null; cachedReleases = null }) { Icon(Sym.Close, stringResource(R.string.common_clear)) }
             },
-            supportingText = { Text(if (url.startsWith("http")) Orbit.sourceOf(url).label else "GitHub, GitLab, Codeberg, F-Droid, Izzy, Uptodown, APKMirror, an APK or a page with them") },
+            supportingText = { Text(if (url.startsWith("http")) Orbit.sourceOf(url).label else stringResource(R.string.orbit_link_hint)) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
         AnimatedContent(Triple(probing && draft == null, draft != null, url.startsWith("http")), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "probe") { (loading, found, link) ->
             when {
                 loading -> Row(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    LoadingIndicator(Modifier.size(40.dp)); Spacer(Modifier.width(12.dp)); Text("Reading the source", style = MaterialTheme.typography.titleSmall)
+                    LoadingIndicator(Modifier.size(40.dp)); Spacer(Modifier.width(12.dp)); Text(stringResource(R.string.orbit_reading_the_source), style = MaterialTheme.typography.titleSmall)
                 }
                 found -> draft?.let { OrbitPreview(it, probing) { reloadNonce++ } } ?: Spacer(Modifier)
                 link -> Spacer(Modifier.height(4.dp))
@@ -561,58 +565,58 @@ fun OrbitAddSheet(vm: MainViewModel, base: OrbitApp?, onDismiss: () -> Unit) = O
             Surface({ fine = !fine; vm.haptic(H.SELECTION) }, shape = RoundedCornerShape(20.dp), color = if (fine) cs.secondaryContainer else cs.surfaceContainerHigh) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Sym.Tune, null, Modifier.size(20.dp)); Spacer(Modifier.width(12.dp))
-                    Text("Fine-tune", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.guide_fine_tune), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                     val t by animateFloatAsState(if (fine) 180f else 0f, label = "chev")
                     Icon(Sym.ExpandMore, null, Modifier.graphicsLayer { rotationZ = t })
                 }
             }
             AnimatedVisibility(fine, enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OrbitField(dr.name, { draft = draft?.copy(name = it) }, "Name")
+                    OrbitField(dr.name, { draft = draft?.copy(name = it) }, stringResource(R.string.common_name))
                     TagEditor(dr.tags) { draft = draft?.copy(tags = it) }
-                    OrbitField(dr.author, { draft = draft?.copy(author = it) }, "Developer")
+                    OrbitField(dr.author, { draft = draft?.copy(author = it) }, stringResource(R.string.settings_developer))
                     IconEditor(dr.icon, dr.name, { draft = draft?.copy(icon = it) }) {
                         scope.launch {
                             val picked = ResultHost.run(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")).second?.data ?: return@launch
                             vm.importOrbitIcon(picked)?.let { saved -> draft = draft?.copy(icon = saved); vm.haptic(H.SUCCESS) }
                         }
                     }
-                    OrbitField(dr.apkFilter, { draft = draft?.copy(apkFilter = it) }, "APK filter",
-                        hint = if (apkFilterErr) "Invalid regular expression" else "Pattern the APK file name must match, like arm64|universal", error = apkFilterErr)
-                    OrbitField(dr.versionRegex, { draft = draft?.copy(versionRegex = it) }, "Version pattern",
-                        hint = if (versionRegexErr) "Invalid regular expression" else "Reads the version out of the release tag", error = versionRegexErr)
-                    OrbitField(dr.releaseFilter, { draft = draft?.copy(releaseFilter = it) }, "Release title filter",
-                        hint = if (releaseFilterErr) "Invalid regular expression" else "Pattern the release title or tag must match, like ^Release v", error = releaseFilterErr)
+                    OrbitField(dr.apkFilter, { draft = draft?.copy(apkFilter = it) }, stringResource(R.string.orbit_apk_filter),
+                        hint = if (apkFilterErr) stringResource(R.string.orbit_invalid_regex) else stringResource(R.string.orbit_apk_filter_hint), error = apkFilterErr)
+                    OrbitField(dr.versionRegex, { draft = draft?.copy(versionRegex = it) }, stringResource(R.string.orbit_version_pattern),
+                        hint = if (versionRegexErr) stringResource(R.string.orbit_invalid_regex) else stringResource(R.string.orbit_version_pattern_hint), error = versionRegexErr)
+                    OrbitField(dr.releaseFilter, { draft = draft?.copy(releaseFilter = it) }, stringResource(R.string.orbit_release_title_filter),
+                        hint = if (releaseFilterErr) stringResource(R.string.orbit_invalid_regex) else stringResource(R.string.orbit_release_title_filter_hint), error = releaseFilterErr)
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHigh).clickable { draft = draft?.copy(includePre = !dr.includePre) }
                         .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Pre-releases", style = MaterialTheme.typography.titleSmall)
-                            if (s.orbitIncludePre) Text("Enabled globally in Orbit", style = MaterialTheme.typography.bodySmall, color = cs.primary)
+                            Text(stringResource(R.string.orbit_pre_releases), style = MaterialTheme.typography.titleSmall)
+                            if (s.orbitIncludePre) Text(stringResource(R.string.orbit_enabled_globally), style = MaterialTheme.typography.bodySmall, color = cs.primary)
                         }
                         Switch(dr.includePre, { draft = draft?.copy(includePre = it) })
                     }
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHigh).clickable { draft = draft?.copy(verifyLatestTag = !dr.verifyLatestTag) }
                         .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Verify latest tag", style = MaterialTheme.typography.titleSmall)
-                            Text("Strictly follow GitHub's Latest badge, ignoring unflagged preview builds", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            Text(stringResource(R.string.orbit_verify_latest_tag), style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.orbit_verify_latest_tag_desc), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
                         Switch(dr.verifyLatestTag, { draft = draft?.copy(verifyLatestTag = it) })
                     }
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHigh).clickable { draft = draft?.copy(trackOnly = !dr.trackOnly) }
                         .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Track only", style = MaterialTheme.typography.titleSmall)
-                            Text("Follow new versions without offering to install them", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            Text(stringResource(R.string.guide_track_only), style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.orbit_track_only_desc), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
                         Switch(dr.trackOnly, { draft = draft?.copy(trackOnly = it) })
                     }
-                    val waitLabel = when (dr.minAgeDays) { -1 -> "Use the global wait"; 0 -> "Offer a release the day it appears"; 1 -> "Wait 1 day"; else -> "Wait ${dr.minAgeDays} days" }
+                    val waitLabel = when (dr.minAgeDays) { -1 -> stringResource(R.string.orbit_wait_global); 0 -> stringResource(R.string.orbit_wait_day_zero); 1 -> stringResource(R.string.orbit_wait_one_day); else -> stringResource(R.string.orbit_wait_days, dr.minAgeDays) }
                     val waitNext = when (dr.minAgeDays) { -1 -> 0; 0 -> 1; 1 -> 2; 2 -> 3; 3 -> 7; else -> -1 }
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHigh).clickable { draft = draft?.copy(minAgeDays = waitNext) }
                         .padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Wait before offering", style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.orbit_wait_before_offering), style = MaterialTheme.typography.titleSmall)
                             Text(waitLabel, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
                         Icon(Sym.Schedule, null, tint = cs.primary)
@@ -623,20 +627,21 @@ fun OrbitAddSheet(vm: MainViewModel, base: OrbitApp?, onDismiss: () -> Unit) = O
         }
     }
     val dr = draft
+    val joinedMsg = dr?.let { stringResource(R.string.orbit_joined_your_orbit, it.name) }
     Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!editing && dr != null && dr.versions.isNotEmpty()) FilledTonalButton({
             Orbit.refused(dr.url, dr.name, dr.packageName.orEmpty(), dr.author)?.let { vm.orbitRefuse(it) } ?: run { vm.orbitSave(dr); vm.haptic(H.SUCCESS); if (!dr.trackOnly) vm.download(dr.toItem(vm.s.daysFor(dr), vm.s.streamOf(dr.id), allowPre = !vm.s.stableOnly && (dr.includePre || vm.s.orbitIncludePre))); close() }
         },
-            modifier = Modifier.weight(1f).heightIn(min = 56.dp), shapes = ButtonDefaults.shapes()) { Text("Add and install", maxLines = 1) }
+            modifier = Modifier.weight(1f).heightIn(min = 56.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.orbit_add_and_install), maxLines = 1) }
         Button({
             dr?.let { o ->
                 val saved = o.copy(id = base?.id?.takeIf { editing } ?: o.id)
                 if (!editing) Orbit.refused(saved.url, saved.name, saved.packageName.orEmpty(), saved.author)?.let { vm.orbitRefuse(it); return@Button }
-                vm.orbitSave(saved); vm.haptic(H.SUCCESS); if (!editing) vm.toast("${saved.name} joined your Orbit")
+                vm.orbitSave(saved); vm.haptic(H.SUCCESS); if (!editing) joinedMsg?.let { msg -> vm.toast(msg) }
             }; close()
         },
             modifier = Modifier.weight(1f).heightIn(min = 56.dp), enabled = dr != null && !probing, shapes = ButtonDefaults.shapes()) {
-            Icon(if (editing) Sym.Check else Sym.Orbit, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(if (editing) "Save" else "Add to Orbit", maxLines = 1)
+            Icon(if (editing) Sym.Check else Sym.Orbit, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(if (editing) stringResource(R.string.common_save) else stringResource(R.string.orbit_add_to_orbit), maxLines = 1)
         }
     }
 }
@@ -654,18 +659,18 @@ private fun OrbitPreview(o: OrbitApp, refreshing: Boolean, onRefresh: () -> Unit
                     if (o.author.isNotBlank()) Text(o.author, style = MaterialTheme.typography.bodySmall, color = cs.primary, maxLines = 1)
                 }
                 if (refreshing) LoadingIndicator(Modifier.size(28.dp))
-                else IconButton(onRefresh) { Icon(Sym.Refresh, "Refresh source") }
+                else IconButton(onRefresh) { Icon(Sym.Refresh, stringResource(R.string.orbit_refresh_source)) }
             }
             if (o.about.isNotBlank()) Text(o.about, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
             FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (latest != null) {
-                    InsightChip(Sym.NewReleases, "v${latest.version.removePrefix("v")}")
+                    InsightChip(Sym.NewReleases, stringResource(R.string.orbit_version_only, latest.version.removePrefix("v")))
                     val kind = fileExt(latest.variants.firstOrNull()?.url).uppercase()
-                    InsightChip(Sym.Layers, if (latest.variants.size == 1) "1 $kind" else "${latest.variants.size} files")
-                    InsightChip(Sym.History, if (o.versions.size == 1) "1 release" else "${o.versions.size} releases")
-                } else InsightChip(Sym.WarningAmber, o.error ?: "No APK found", warn = true)
+                    InsightChip(Sym.Layers, if (latest.variants.size == 1) stringResource(R.string.orbit_one_file_kind, kind) else stringResource(R.string.root_files, latest.variants.size))
+                    InsightChip(Sym.History, if (o.versions.size == 1) stringResource(R.string.orbit_one_release) else stringResource(R.string.orbit_releases_count, o.versions.size))
+                } else InsightChip(Sym.WarningAmber, o.error ?: stringResource(R.string.orbit_no_apk_found), warn = true)
                 o.packageName?.let { InsightChip(Sym.Android, it) }
-                if (o.screenshots.isNotEmpty()) InsightChip(Sym.Image, "${o.screenshots.size} screenshots")
+                if (o.screenshots.isNotEmpty()) InsightChip(Sym.Image, stringResource(R.string.community_screenshots_count, o.screenshots.size))
             }
         }
     }
@@ -680,12 +685,12 @@ private fun TagEditor(tags: List<String>, onChange: (List<String>) -> Unit) {
         text = ""
     }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Tags", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.guide_tags), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleSmall)
         if (tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            tags.forEach { t -> InputChip(true, { onChange(tags - t) }, { Text(t) }, trailingIcon = { Icon(Sym.Close, "Remove $t", Modifier.size(16.dp)) }) }
+            tags.forEach { t -> InputChip(true, { onChange(tags - t) }, { Text(t) }, trailingIcon = { Icon(Sym.Close, stringResource(R.string.community_remove, t), Modifier.size(16.dp)) }) }
         }
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp), placeholder = { Text("Add a tag") },
-            trailingIcon = { IconButton(::add, enabled = text.isNotBlank()) { Icon(Sym.Add, "Add tag") } }, keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp), placeholder = { Text(stringResource(R.string.orbit_add_a_tag)) },
+            trailingIcon = { IconButton(::add, enabled = text.isNotBlank()) { Icon(Sym.Add, stringResource(R.string.orbit_add_tag)) } }, keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }))
     }
 }
@@ -704,11 +709,11 @@ private fun IconEditor(icon: String, name: String, onChange: (String) -> Unit, o
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             RemoteIcon(icon, name.ifBlank { "App" }, 48.dp)
             Column(Modifier.weight(1f)) {
-                Text("Custom icon", style = MaterialTheme.typography.titleSmall)
-                Text(if (local) "Saved from your device" else "Paste an image link or choose a local file", style = MaterialTheme.typography.bodySmall, color = if (local) cs.primary else cs.onSurfaceVariant)
+                Text(stringResource(R.string.orbit_custom_icon), style = MaterialTheme.typography.titleSmall)
+                Text(if (local) stringResource(R.string.orbit_saved_from_device) else stringResource(R.string.orbit_paste_or_choose_local), style = MaterialTheme.typography.bodySmall, color = if (local) cs.primary else cs.onSurfaceVariant)
             }
             FilledTonalButton(onPickFile, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) {
-                Icon(Sym.AddPhotoAlternate, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Local file")
+                Icon(Sym.AddPhotoAlternate, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.orbit_local_file))
             }
         }
         OutlinedTextField(
@@ -717,9 +722,9 @@ private fun IconEditor(icon: String, name: String, onChange: (String) -> Unit, o
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
-            placeholder = { Text(if (local) "Local image in use — clear or type a URL to replace" else "https://.../icon.png") },
+            placeholder = { Text(if (local) stringResource(R.string.orbit_local_image_placeholder) else "https://.../icon.png") },
             trailingIcon = {
-                if (icon.isNotEmpty()) IconButton({ onChange("") }) { Icon(Sym.Close, "Reset icon") }
+                if (icon.isNotEmpty()) IconButton({ onChange("") }) { Icon(Sym.Close, stringResource(R.string.orbit_reset_icon)) }
             },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         )
@@ -732,17 +737,17 @@ private fun ShotsEditor(shots: List<String>, onChange: (List<String>) -> Unit) {
     val cs = MaterialTheme.colorScheme; var link by remember { mutableStateOf("") }
     fun add() { val u = link.trim(); if (u.startsWith("http") && explainRejectedImageLink(u) == null) { onChange(shots + sanitizeGitHubImageUrl(u)); link = "" } }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Screenshots", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.guide_screenshots), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleSmall)
         if (shots.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             shots.forEachIndexed { i, u ->
                 Box(Modifier.size(72.dp, 128.dp).clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHighest)) {
-                    AsyncImage(u, "Screenshot ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    FilledTonalIconButton({ onChange(shots.filterIndexed { j, _ -> j != i }) }, Modifier.align(Alignment.TopEnd).padding(4.dp).size(28.dp)) { Icon(Sym.Close, "Remove screenshot ${i + 1}", Modifier.size(14.dp)) }
+                    AsyncImage(u, stringResource(R.string.community_screenshot_2, i + 1), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    FilledTonalIconButton({ onChange(shots.filterIndexed { j, _ -> j != i }) }, Modifier.align(Alignment.TopEnd).padding(4.dp).size(28.dp)) { Icon(Sym.Close, stringResource(R.string.community_remove_screenshot, i + 1), Modifier.size(14.dp)) }
                 }
             }
         }
-        OutlinedTextField(link, { link = it }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp), placeholder = { Text("Image link") },
-            trailingIcon = { IconButton(::add, enabled = link.isNotBlank()) { Icon(Sym.AddPhotoAlternate, "Add screenshot") } },
+        OutlinedTextField(link, { link = it }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp), placeholder = { Text(stringResource(R.string.orbit_image_link)) },
+            trailingIcon = { IconButton(::add, enabled = link.isNotBlank()) { Icon(Sym.AddPhotoAlternate, stringResource(R.string.community_add_screenshot)) } },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
     }
 }
@@ -758,8 +763,8 @@ private fun OrbitAppSheet(vm: MainViewModel, o: OrbitApp, item: AppItem?, startS
         RemoteIcon(o.icon, o.name, 56.dp)
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(o.name, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val checked = if (o.checkedAt == 0L) "Not checked yet" else "Checked " + android.text.format.DateUtils.getRelativeTimeSpanString(o.checkedAt)
-            Text("${Orbit.sourceOf(o.url).label} · $checked", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+            val checked = if (o.checkedAt == 0L) stringResource(R.string.orbit_not_checked_yet) else stringResource(R.string.orbit_checked, android.text.format.DateUtils.getRelativeTimeSpanString(o.checkedAt))
+            Text(stringResource(R.string.orbit_source_and_checked, Orbit.sourceOf(o.url).label, checked), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
         }
     }
     AnimatedContent(sharing, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "share") { share ->
@@ -773,14 +778,26 @@ private fun OrbitAppSheet(vm: MainViewModel, o: OrbitApp, item: AppItem?, startS
                 val trailing: (@Composable () -> Unit)? = null,
                 val onClick: () -> Unit,
             )
+            val actAppPage = stringResource(R.string.orbit_app_page)
+            val actCheckUpdates = stringResource(R.string.orbit_check_for_updates)
+            val actEdit = stringResource(R.string.common_edit)
+            val actEditSub = stringResource(R.string.orbit_edit_subtitle_full)
+            val actTrackOnly = stringResource(R.string.guide_track_only)
+            val actTrackSub = if (o.trackOnly) stringResource(R.string.orbit_track_only_active) else stringResource(R.string.orbit_track_only_inactive)
+            val actPause = stringResource(R.string.guide_pause_updates)
+            val actPausedSub = if (o.paused) stringResource(R.string.orbit_updates_are_paused) else null
+            val actShare = if (o.published) stringResource(R.string.orbit_shared_with_orion_library) else stringResource(R.string.guide_share_with_the_orion_library)
+            val actShareSub = stringResource(R.string.orbit_everyone_gets_it)
+            val actRemove = stringResource(R.string.orbit_remove_from_orbit)
+            val actRemoveSub = stringResource(R.string.orbit_app_stays_installed)
             val actions = buildList {
-                item?.let { appItem -> add(SheetAction(Sym.OpenInNew, "App page", null) { vm.selectApp(appItem, "orbit"); close() }) }
-                add(SheetAction(Sym.Refresh, "Check for updates", o.error) { vm.orbitRefresh(setOf(o.id)); vm.haptic(H.LIGHT); close() })
-                add(SheetAction(Sym.Edit, "Edit", "Name, filters, icon and screenshots") { onEdit() })
-                add(SheetAction(Sym.Visibility, "Track only", if (o.trackOnly) "New versions are reported, nothing is installed" else "Follow releases without installing", trailing = { Switch(o.trackOnly, { vm.orbitSave(o.copy(trackOnly = it)) }) }) { vm.orbitSave(o.copy(trackOnly = !o.trackOnly)) })
-                add(SheetAction(Sym.NotificationsOff, "Pause updates", if (o.paused) "Updates are paused" else null, trailing = { Switch(o.paused, { vm.orbitSave(o.copy(paused = it)) }) }) { vm.orbitSave(o.copy(paused = !o.paused)) })
-                add(SheetAction(Sym.Publish, if (o.published) "Shared with the Orion library" else "Share with the Orion library", "Everyone gets it, not just you", tint = cs.tertiary) { sharing = true; vm.haptic(H.LIGHT) })
-                add(SheetAction(Sym.Delete, "Remove from Orbit", "The app stays installed", tint = cs.error) { removing = true })
+                item?.let { appItem -> add(SheetAction(Sym.OpenInNew, actAppPage, null) { vm.selectApp(appItem, "orbit"); close() }) }
+                add(SheetAction(Sym.Refresh, actCheckUpdates, o.error) { vm.orbitRefresh(setOf(o.id)); vm.haptic(H.LIGHT); close() })
+                add(SheetAction(Sym.Edit, actEdit, actEditSub) { onEdit() })
+                add(SheetAction(Sym.Visibility, actTrackOnly, actTrackSub, trailing = { Switch(o.trackOnly, { vm.orbitSave(o.copy(trackOnly = it)) }) }) { vm.orbitSave(o.copy(trackOnly = !o.trackOnly)) })
+                add(SheetAction(Sym.NotificationsOff, actPause, actPausedSub, trailing = { Switch(o.paused, { vm.orbitSave(o.copy(paused = it)) }) }) { vm.orbitSave(o.copy(paused = !o.paused)) })
+                add(SheetAction(Sym.Publish, actShare, actShareSub, tint = cs.tertiary) { sharing = true; vm.haptic(H.LIGHT) })
+                add(SheetAction(Sym.Delete, actRemove, actRemoveSub, tint = cs.error) { removing = true })
             }
             Column(Modifier.navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                 actions.forEachIndexed { i, act ->
@@ -792,16 +809,17 @@ private fun OrbitAppSheet(vm: MainViewModel, o: OrbitApp, item: AppItem?, startS
             }
         }
     }
-    if (removing) AlertDialog({ removing = false }, icon = { Icon(Sym.Orbit, null) }, title = { Text("Remove ${o.name} from Orbit?") },
-        text = { Text("Orion stops checking it for updates. The app itself stays on your phone.") },
-        confirmButton = { Button({ removing = false; vm.orbitRemove(o.id); close() }, shapes = ButtonDefaults.shapes()) { Text("Remove") } },
-        dismissButton = { TextButton({ removing = false }) { Text("Keep") } })
+    if (removing) AlertDialog({ removing = false }, icon = { Icon(Sym.Orbit, null) }, title = { Text(stringResource(R.string.orbit_remove_name_from_orbit, o.name)) },
+        text = { Text(stringResource(R.string.orbit_remove_dialog_body)) },
+        confirmButton = { Button({ removing = false; vm.orbitRemove(o.id); close() }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.xtra_remove)) } },
+        dismissButton = { TextButton({ removing = false }) { Text(stringResource(R.string.common_keep)) } })
 }
 
 /** Share with the Orion library: what is still missing, why it matters, and the ready submission. */
 @Composable
 private fun OrbitShare(vm: MainViewModel, o: OrbitApp, onBack: () -> Unit) {
     val cs = MaterialTheme.colorScheme; val close = LocalSheetClose.current
+    val validImgMsg = stringResource(R.string.orbit_enter_valid_image_url)
     var liveShots by remember(o.id) { mutableStateOf(o.screenshots) }
     var shotUrl by remember(o.id) { mutableStateOf("") }
     var allowNoShots by remember(o.id) { mutableStateOf(false) }
@@ -814,7 +832,7 @@ private fun OrbitShare(vm: MainViewModel, o: OrbitApp, onBack: () -> Unit) {
             vm.orbitSave(draftEntry.copy(screenshots = liveShots))
             shotUrl = ""
             vm.haptic(H.LIGHT)
-        } else vm.toast("Enter a valid public image URL")
+        } else vm.toast(validImgMsg)
     }
     Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(shape = RoundedCornerShape(28.dp), color = cs.tertiaryContainer, contentColor = cs.onTertiaryContainer) {
@@ -824,8 +842,8 @@ private fun OrbitShare(vm: MainViewModel, o: OrbitApp, onBack: () -> Unit) {
                 }
                 Spacer(Modifier.width(14.dp))
                 Column {
-                    Text("Put it in orbit for everyone", style = MaterialTheme.typography.titleMediumEmphasized)
-                    Text("Kept here, ${o.name} helps only you. Shared, it joins the Orion library so anyone can find this FOSS app. It counts as a contribution and earns XP like any submission.",
+                    Text(stringResource(R.string.orbit_put_in_orbit_for_everyone), style = MaterialTheme.typography.titleMediumEmphasized)
+                    Text(stringResource(R.string.orbit_share_body, o.name),
                         Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onTertiaryContainer.copy(.85f))
                 }
             }
@@ -833,16 +851,16 @@ private fun OrbitShare(vm: MainViewModel, o: OrbitApp, onBack: () -> Unit) {
         if (gaps.isNotEmpty()) Surface(shape = RoundedCornerShape(20.dp), color = cs.surfaceContainerHigh) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Sym.Info, null, Modifier.size(20.dp), tint = cs.primary); Spacer(Modifier.width(12.dp))
-                Text("Still needed: ${gaps.joinToString(", ")}.", style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.orbit_still_needed, gaps.joinToString(", ")), style = MaterialTheme.typography.bodyMedium)
             }
         }
         if (liveShots.size < 3) Surface(shape = RoundedCornerShape(20.dp), color = cs.surfaceContainerHigh) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Screenshots (${liveShots.size}/3 recommended)", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.orbit_screenshots_count, liveShots.size), style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(
                     shotUrl, { shotUrl = it }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp),
-                    placeholder = { Text("Paste public image link (Play Store, author site, or GitHub)") },
-                    trailingIcon = { IconButton(::addShot, enabled = shotUrl.isNotBlank()) { Icon(Sym.AddPhotoAlternate, "Add screenshot") } },
+                    placeholder = { Text(stringResource(R.string.orbit_paste_public_shot_hint)) },
+                    trailingIcon = { IconButton(::addShot, enabled = shotUrl.isNotBlank()) { Icon(Sym.AddPhotoAlternate, stringResource(R.string.community_add_screenshot)) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
                 Row(
@@ -851,15 +869,15 @@ private fun OrbitShare(vm: MainViewModel, o: OrbitApp, onBack: () -> Unit) {
                 ) {
                     Checkbox(allowNoShots, { allowNoShots = it; vm.haptic(H.SELECTION) })
                     Spacer(Modifier.width(6.dp))
-                    Text("Repo & F-Droid have no screenshots — submit without them", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text(stringResource(R.string.orbit_no_shots_submit), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
             }
         }
         val ready = gaps.isEmpty() && (liveShots.size >= 3 || allowNoShots)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onBack, modifier = Modifier.weight(1f).heightIn(min = 56.dp), shapes = ButtonDefaults.shapes()) { Text("Back") }
+            OutlinedButton(onBack, modifier = Modifier.weight(1f).heightIn(min = 56.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.xtra_back)) }
             Button({ vm.orbitPublish(draftEntry); close() }, modifier = Modifier.weight(1f).heightIn(min = 56.dp), enabled = ready && wait == null, shapes = ButtonDefaults.shapes()) {
-                Text(wait ?: "Share", maxLines = 1)
+                Text(wait ?: stringResource(R.string.common_share), maxLines = 1)
             }
         }
     }
@@ -875,22 +893,24 @@ private fun OrbitImportSheet(vm: MainViewModel, preset: List<OrbitApp>, onDismis
     val orbit = LocalD.current.orbit
     var text by remember { mutableStateOf("") }; var parsed by remember { mutableStateOf(preset) }; var off by remember { mutableStateOf(emptySet<String>()) }
     var importedAge by remember { mutableStateOf<Int?>(null) }
+    val noAppsInFileMsg = stringResource(R.string.orbit_no_apps_found_in_file)
+    val exportedMsg = stringResource(R.string.orbit_exported_in_obtainium_format)
     LaunchedEffect(text) { if (text.isNotBlank()) { delay(300); parsed = Orbit.parseImport(text, System.currentTimeMillis()); importedAge = Orbit.importMinAge(text) } }
-    SheetTitle("Import", Sym.FileDownload, "From Obtainium, or any list of links")
+    SheetTitle(stringResource(R.string.common_import), Sym.FileDownload, stringResource(R.string.orbit_from_obtainium_or_list))
     Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton({
                 scope.launch {
                     val u = ResultHost.run(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")).second?.data ?: return@launch
                     val raw = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.openInputStream(u)!!.use { it.readBytes().decodeToString() } }.getOrNull() } ?: return@launch
-                    text = ""; parsed = Orbit.parseImport(raw, System.currentTimeMillis()); importedAge = Orbit.importMinAge(raw); if (parsed.isEmpty()) vm.error("No apps found in that file.")
+                    text = ""; parsed = Orbit.parseImport(raw, System.currentTimeMillis()); importedAge = Orbit.importMinAge(raw); if (parsed.isEmpty()) vm.error(noAppsInFileMsg)
                 }
-            }, modifier = Modifier.weight(1f).heightIn(min = 52.dp), shapes = ButtonDefaults.shapes()) { Icon(Sym.FolderOpen, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Obtainium export", maxLines = 1) }
-            FilledTonalButton({ scope.launch { vm.tracker.saveFile(Orbit.export(orbit, vm.s.orbitMinAgeDays), "orion_orbit_${System.currentTimeMillis()}.json"); vm.toast("Orbit exported in Obtainium's format") } },
-                modifier = Modifier.weight(1f).heightIn(min = 52.dp), enabled = orbit.isNotEmpty(), shapes = ButtonDefaults.shapes()) { Icon(Sym.FileUpload, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Export", maxLines = 1) }
+            }, modifier = Modifier.weight(1f).heightIn(min = 52.dp), shapes = ButtonDefaults.shapes()) { Icon(Sym.FolderOpen, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.community_obtainium_export), maxLines = 1) }
+            FilledTonalButton({ scope.launch { vm.tracker.saveFile(Orbit.export(orbit, vm.s.orbitMinAgeDays), "orion_orbit_${System.currentTimeMillis()}.json"); vm.toast(exportedMsg) } },
+                modifier = Modifier.weight(1f).heightIn(min = 52.dp), enabled = orbit.isNotEmpty(), shapes = ButtonDefaults.shapes()) { Icon(Sym.FileUpload, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.common_export), maxLines = 1) }
         }
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 110.dp), shape = RoundedCornerShape(20.dp), label = { Text("Paste") },
-            placeholder = { Text("Obtainium JSON, obtainium:// links or one link per line") }, maxLines = 8)
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 110.dp), shape = RoundedCornerShape(20.dp), label = { Text(stringResource(R.string.common_paste)) },
+            placeholder = { Text(stringResource(R.string.orbit_import_placeholder)) }, maxLines = 8)
         val have = orbit.map { it.id }.toSet()
         if (parsed.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
             parsed.forEachIndexed { i, o ->
@@ -898,13 +918,13 @@ private fun OrbitImportSheet(vm: MainViewModel, preset: List<OrbitApp>, onDismis
                 SegmentedListItem({ if (!already) off = if (o.id in off) off - o.id else off + o.id }, ListItemDefaults.segmentedShapes(i, parsed.size),
                     colors = ListItemDefaults.segmentedColors(containerColor = if (on) cs.secondaryContainer else cs.surfaceContainerHigh),
                     leadingContent = { Icon(sourceIcon(Orbit.sourceOf(o.url)), null) },
-                    supportingContent = { Text(if (already) "Already in Orbit" else o.url.removePrefix("https://"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = { Text(if (already) stringResource(R.string.orbit_already_in_orbit) else o.url.removePrefix("https://"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     trailingContent = { Checkbox(on, null, enabled = !already) }) { Text(o.name.ifBlank { Orbit.sourceOf(o.url).label }, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
     val pick = parsed.filter { it.id !in off && it.id !in orbit.map { o -> o.id }.toSet() }
-    CtaButton(if (pick.isEmpty()) "Add" else "Add ${pick.size} to Orbit", {
+    CtaButton(if (pick.isEmpty()) stringResource(R.string.common_add) else stringResource(R.string.orbit_add_count_to_orbit, pick.size), {
         importedAge?.let { days -> vm.set { it.copy(orbitMinAgeDays = days) } }
         vm.orbitImport(pick); close()
     }, Modifier.navigationBarsPadding().padding(16.dp), Sym.Orbit, enabled = pick.isNotEmpty())
@@ -929,10 +949,11 @@ private fun OrbitDiscoverSheet(vm: MainViewModel, onPick: (OrbitApp) -> Unit, on
             .onFailure { if (query == debounced && p == page) failed = true }
         if (query == debounced && p == page) loading = false
     }
+    val inOrbitMsg = stringResource(R.string.orbit_already_in_orbit)
     val valid = remember(list) { list.filter { it.configs.isNotEmpty() } }
-    SheetTitle("Discover", Sym.TravelExplore, "Ready-made configs from the Obtainium apps directory")
+    SheetTitle(stringResource(R.string.guide_discover), Sym.TravelExplore, stringResource(R.string.orbit_discover_subtitle))
     OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true, shape = RoundedCornerShape(28.dp),
-        leadingIcon = { Icon(Sym.Search, null) }, placeholder = { Text("Search apps") })
+        leadingIcon = { Icon(Sym.Search, null) }, placeholder = { Text(stringResource(R.string.orbit_search_apps)) })
     LazyColumn(
         Modifier.weight(1f, false).navigationBarsPadding(),
         contentPadding = PaddingValues(16.dp),
@@ -941,23 +962,23 @@ private fun OrbitDiscoverSheet(vm: MainViewModel, onPick: (OrbitApp) -> Unit, on
         itemsIndexed(valid, key = { i, a -> "${a.configs.first().id}|$i" }) { i, a ->
             val cfg = a.configs.first(); val added = cfg.id in have
             SegmentedListItem(
-                { if (added) vm.toast("Already in Orbit") else { vm.haptic(H.LIGHT); onPick(cfg) } },
+                { if (added) vm.toast(inOrbitMsg) else { vm.haptic(H.LIGHT); onPick(cfg) } },
                 ListItemDefaults.segmentedShapes(i, valid.size),
                 colors = ListItemDefaults.segmentedColors(containerColor = cs.surfaceContainerHigh),
                 leadingContent = { RemoteIcon(a.icon, a.name, 48.dp) },
                 supportingContent = { Text(a.about.ifBlank { a.author }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 trailingContent = {
-                    if (added) Icon(Sym.CheckCircle, "In Orbit", tint = cs.primary)
-                    else FilledTonalIconButton({ vm.haptic(H.SUCCESS); vm.orbitImport(listOf(cfg)) }, shapes = IconButtonDefaults.shapes()) { Icon(Sym.Add, "Add ${a.name}") }
+                    if (added) Icon(Sym.CheckCircle, stringResource(R.string.orbit_in_orbit), tint = cs.primary)
+                    else FilledTonalIconButton({ vm.haptic(H.SUCCESS); vm.orbitImport(listOf(cfg)) }, shapes = IconButtonDefaults.shapes()) { Icon(Sym.Add, stringResource(R.string.orbit_add_name, a.name)) }
                 },
             ) { Text(a.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         item("footer") {
             when {
                 loading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(44.dp)) }
-                failed -> EmptyState(Sym.CloudOff, "The directory didn't answer", "Check your connection and try again.")
-                valid.isEmpty() -> EmptyState(Sym.SearchOff, "No configs for “$q”", "Paste the app's link in Add instead.")
-                more -> Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) { FilledTonalButton({ if (!loading) page++ }, enabled = !loading, shapes = ButtonDefaults.shapes()) { Text("Show more") } }
+                failed -> EmptyState(Sym.CloudOff, stringResource(R.string.orbit_directory_didnt_answer), stringResource(R.string.orbit_check_connection_try_again))
+                valid.isEmpty() -> EmptyState(Sym.SearchOff, stringResource(R.string.orbit_no_configs_for, q), stringResource(R.string.orbit_paste_app_link_in_add))
+                more -> Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) { FilledTonalButton({ if (!loading) page++ }, enabled = !loading, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.orbit_show_more)) } }
             }
         }
     }

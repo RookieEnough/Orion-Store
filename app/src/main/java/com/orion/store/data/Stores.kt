@@ -34,6 +34,7 @@ import kotlin.math.max
     val theme: String = "light",
     val palette: String = "orion",
     val appFont: String = "spaceGrotesk",
+    val fontScale: Float = 1f,
     val customFonts: List<CustomFont> = emptyList(),
     val customPalettes: List<CustomPalette> = emptyList(),
     val storeLayout: String = "modern",
@@ -166,6 +167,31 @@ import kotlin.math.max
     /** Orion AI: the button on store tabs, chat sounds, and the provider in use. Keys stay on this device and only go to their own provider. */
     val aiButton: Boolean = true,
     val aiSounds: Boolean = true,
+    val soundEnabled: Boolean = true,
+    val soundVolume: Float = 0.7f,
+    val soundClick: Boolean = true,
+    val soundDialTick: Boolean = true,
+    val soundDockSwitch: Boolean = true,
+    val soundPullRefresh: Boolean = true,
+    val soundSearch: Boolean = true,
+    val soundScreenshot: Boolean = true,
+    val soundWishlist: Boolean = true,
+    val soundDownloadStart: Boolean = true,
+    val soundDownloadEnd: Boolean = true,
+    val soundUpdateAvailable: Boolean = true,
+    val soundAppInstall: Boolean = true,
+    val soundInstallBlocked: Boolean = true,
+    val soundOrbitAdd: Boolean = true,
+    val soundAppSubmit: Boolean = true,
+    val soundLeaderboard: Boolean = true,
+    val soundApkDelete: Boolean = true,
+    val soundUninstall: Boolean = true,
+    val soundVolumeAdjust: Boolean = true,
+    val soundRecommendedScroll: Boolean = true,
+    val soundCardRowScroll: Boolean = true,
+    val doubleDockBootCount: Int = 0,
+    val doubleDockFreshInstall: Boolean = false,
+    val doubleDockGuideSeen: Boolean = false,
     val aiProvider: String = "gemini",
     val aiKeys: Map<String, String> = emptyMap(),
     val aiModels: Map<String, String> = emptyMap(),
@@ -180,11 +206,41 @@ import kotlin.math.max
     val lockVariant: Boolean = false,
     /** The architecture string the user last chose or was auto-detected, e.g. "ARM64". Empty = not set yet. */
     val preferredVariant: String = "",
+    /** Second swipeable dock (pill: swipe up, classic bar: swipe left), default dock on launch (1 or 2), and per-dock tab assignments ("about"/Dev always locked to Dock 1). */
+    val dock2Enabled: Boolean = true,
+    val defaultDock: Int = 1,
+    val dock1Tabs: List<String> = emptyList(),
+    val dock2Tabs: List<String> = emptyList(),
 ) {
+    companion object {
+        val DEFAULT_DOCK1_TABS = listOf("android", "pc", "tv", "orbit", "myapps", "about")
+        val DEFAULT_DOCK2_TABS = listOf("shizu", "magisk")
+        val CONFIGURABLE_DOCK_TABS = listOf("android", "pc", "tv", "orbit", "shizu", "magisk", "myapps")
+    }
     fun toggleHiddenTab(tab: String): Settings {
-        val next = if (tab in hiddenTabs) hiddenTabs - tab else hiddenTabs + tab
+        val k = tab.lowercase()
+        if (k == "about") return this
+        val next = if (k in hiddenTabs) hiddenTabs - k else hiddenTabs + k
         return if (listOf("android", "pc", "tv").none { it !in next }) this else copy(hiddenTabs = next)
     }
+    fun resolvedDocks(): Pair<List<String>, List<String>> {
+        val allowed = CONFIGURABLE_DOCK_TABS.toSet()
+        val d1Saved = dock1Tabs.map { it.lowercase() }.filter { it in allowed }.distinct()
+        val d2Saved = dock2Tabs.map { it.lowercase() }.filter { it in allowed && it !in d1Saved }.distinct()
+        val unassigned = CONFIGURABLE_DOCK_TABS.filter { it !in d1Saved && it !in d2Saved }
+        val d1 = (d1Saved + unassigned.filter { it in DEFAULT_DOCK1_TABS }).distinct() + "about"
+        val d2 = (d2Saved + unassigned.filter { it in DEFAULT_DOCK2_TABS }).distinct()
+        return d1 to d2
+    }
+    fun moveTabToDock(tabKey: String, dock: Int): Settings {
+        val k = tabKey.lowercase()
+        if (k == "about" || k !in CONFIGURABLE_DOCK_TABS) return this
+        val (d1, d2) = resolvedDocks()
+        val c1 = d1.filter { it != "about" && it != k }
+        val c2 = d2.filter { it != "about" && it != k }
+        return if (dock <= 1) copy(dock1Tabs = c1 + k, dock2Tabs = c2) else copy(dock1Tabs = c1, dock2Tabs = c2 + k)
+    }
+    fun resetDocks() = copy(dock2Enabled = true, defaultDock = 1, dock1Tabs = emptyList(), dock2Tabs = emptyList())
     fun withInstaller(pref: String, pkg: String = "", label: String = "") =
         copy(installerPreference = pref, installerPackage = if (pref == "package") pkg else "", installerLabel = if (pref == "package") label else "")
     val perf get() = if (perfMode == "auto") (if (Device.lowEnd) "lite" else "balanced") else perfMode

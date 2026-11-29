@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.orion.store.R
 import com.orion.store.data.CustomPalette
 import kotlin.math.atan2
 import kotlin.math.cbrt
@@ -151,46 +153,47 @@ private const val MAX_CHROMA = .3
 @Composable
 fun PaletteMakerSheet(vm: MainViewModel, editing: CustomPalette?, onDismiss: () -> Unit) = OrionSheet(onDismiss) {
     val s = LocalS.current; val close = LocalSheetClose.current
-    var name by rememberSaveable { mutableStateOf(editing?.name ?: "My palette") }
+    val defaultPaletteName = stringResource(R.string.palette_my_palette)
+    var name by rememberSaveable { mutableStateOf(editing?.name ?: defaultPaletteName) }
     var seeds by remember { mutableStateOf(listOf(editing?.primary ?: SEEDS.random(), editing?.secondary, editing?.tertiary)) }
     var slot by rememberSaveable { mutableIntStateOf(0) }
     var style by rememberSaveable { mutableStateOf(editing?.style ?: "balanced") }
     var theme by rememberSaveable { mutableStateOf(if (s.isOled) "oled" else s.theme) }
-    val draft = CustomPalette(editing?.id ?: "draft", name.trim().ifEmpty { "My palette" }, seeds[0]!!, seeds[1], seeds[2], style)
+    val draft = CustomPalette(editing?.id ?: "draft", name.trim().ifEmpty { defaultPaletteName }, seeds[0]!!, seeds[1], seeds[2], style)
     val pal = remember(draft) { build(draft) }
     fun setSeed(i: Int, c: Int?) { seeds = seeds.toMutableList().also { it[i] = c } }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SheetTitle(if (editing == null) "Make a palette" else "Edit palette", Sym.Palette, "Pick a color and Orion builds every tone from it")
+        SheetTitle(if (editing == null) stringResource(R.string.palette_make_a_palette) else stringResource(R.string.palette_edit_palette), Sym.Palette, stringResource(R.string.palette_pick_a_color_and_orion_builds))
         MaterialTheme(colorScheme = pal.scheme(theme)) { PalettePreview(draft.name) }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("light" to "Light", "dusk" to "Dusk", "dark" to "Dark", "oled" to "OLED").forEach { (t, l) -> Choice(theme == t, l) { theme = t } }
+            listOf("light" to stringResource(R.string.common_light), "dusk" to stringResource(R.string.common_dusk), "dark" to stringResource(R.string.common_dark), "oled" to stringResource(R.string.common_oled)).forEach { (t, l) -> Choice(theme == t, l) { theme = t } }
         }
         // The three seeds: primary always set, secondary and tertiary follow the primary until given their own color
         val shown = listOf(pal.light.primary, pal.light.secondary, pal.light.tertiary)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("Primary", "Secondary", "Tertiary").forEachIndexed { i, label ->
+            listOf(stringResource(R.string.palette_primary), stringResource(R.string.palette_secondary), stringResource(R.string.palette_tertiary)).forEachIndexed { i, label ->
                 SeedSlot(label, if (i == 0) Color(seeds[0]!!) else seeds[i]?.let(::Color) ?: shown[i], i > 0 && seeds[i] == null, slot == i, Modifier.weight(1f)) { slot = i }
             }
         }
         Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (slot > 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Choice(seeds[slot] == null, "Match primary", Sym.AutoAwesome) { setSeed(slot, null) }
-                Choice(seeds[slot] != null, "Own color", Sym.FormatColorFill) { if (seeds[slot] == null) setSeed(slot, shown[slot].toArgb()) }
+                Choice(seeds[slot] == null, stringResource(R.string.palette_match_primary), Sym.AutoAwesome) { setSeed(slot, null) }
+                Choice(seeds[slot] != null, stringResource(R.string.palette_own_color), Sym.FormatColorFill) { if (seeds[slot] == null) setSeed(slot, shown[slot].toArgb()) }
             }
             val seed = seeds[slot]
             AnimatedVisibility(seed != null) { if (seed != null) SeedEditor(slot, seed) { setSeed(slot, it) } }
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Style", style = MaterialTheme.typography.titleSmallEmphasized)
+            Text(stringResource(R.string.palette_style), style = MaterialTheme.typography.titleSmallEmphasized)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("soft" to "Soft", "balanced" to "Balanced", "vivid" to "Vivid").forEach { (id, l) -> Choice(style == id, l) { style = id } }
+                listOf("soft" to stringResource(R.string.palette_soft), "balanced" to stringResource(R.string.settings_perf_balanced), "vivid" to stringResource(R.string.palette_vivid)).forEach { (id, l) -> Choice(style == id, l) { style = id } }
             }
         }
-        OutlinedTextField(name, { name = it.take(24) }, Modifier.padding(horizontal = 16.dp).fillMaxWidth(), label = { Text("Name") }, singleLine = true,
+        OutlinedTextField(name, { name = it.take(24) }, Modifier.padding(horizontal = 16.dp).fillMaxWidth(), label = { Text(stringResource(R.string.palette_name)) }, singleLine = true,
             shape = RoundedCornerShape(20.dp), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words))
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            CtaButton(if (editing == null) "Save and apply" else "Save changes", {
+            CtaButton(if (editing == null) stringResource(R.string.palette_save_and_apply) else stringResource(R.string.palette_save_changes), {
                 val id = editing?.id ?: "custom-${System.currentTimeMillis().toString(36)}"; val cp = draft.copy(id = id)
                 vm.set { st ->
                     val list = if (st.customPalettes.any { it.id == id }) st.customPalettes.map { if (it.id == id) cp else it } else st.customPalettes + cp
@@ -202,7 +205,7 @@ fun PaletteMakerSheet(vm: MainViewModel, editing: CustomPalette?, onDismiss: () 
                 vm.set { st -> st.copy(customPalettes = st.customPalettes.filterNot { it.id == editing.id }, palette = if (st.palette == editing.id) "orion" else st.palette) }
                 vm.haptic(H.WARNING); close()
             }, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes(), colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                Icon(Sym.Delete, null); Spacer(Modifier.width(8.dp)); Text("Delete palette")
+                Icon(Sym.Delete, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.palette_delete_palette))
             }
         }
     }
@@ -257,7 +260,7 @@ private fun SeedSlot(label: String, color: Color, auto: Boolean, on: Boolean, mo
     Column(modifier.springClick(RoundedCornerShape(24.dp), onClick = onClick).background(if (on) cs.secondaryContainer else cs.surfaceContainer).padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(48.dp).border(ring, cs.primary, CircleShape).padding(ring + 2.dp).background(color, if (on) MaterialShapes.Cookie9Sided.toShape() else CircleShape),
-            contentAlignment = Alignment.Center) { if (auto) Icon(Sym.AutoAwesome, "Matches primary", Modifier.size(18.dp), tint = Color.White.copy(.9f)) }
+            contentAlignment = Alignment.Center) { if (auto) Icon(Sym.AutoAwesome, stringResource(R.string.palette_matches_primary), Modifier.size(18.dp), tint = Color.White.copy(.9f)) }
         Text(label, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge, color = if (on) cs.onSecondaryContainer else cs.onSurfaceVariant)
     }
 }
@@ -273,9 +276,9 @@ private fun SeedEditor(slot: Int, seed: Int, onSeed: (Int) -> Unit) {
     val hueTrack = remember { Brush.horizontalGradient((0..12).map { Color(Tone.at(it * 30.0, .16, 65.0)) }) }
     val chromaTrack = remember(hue) { Brush.horizontalGradient(listOf(Color(Tone.at(hue.toDouble(), 0.0, SEED_TONE)), Color(Tone.at(hue.toDouble(), MAX_CHROMA, SEED_TONE)))) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Hue", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.palette_hue), style = MaterialTheme.typography.labelLarge)
         TrackSlider(hue / 360f, hueTrack) { hue = it * 360f; slide() }
-        Text("Intensity", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.palette_intensity), style = MaterialTheme.typography.labelLarge)
         TrackSlider(chroma, chromaTrack) { chroma = it; slide() }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SEEDS.forEach { c ->
@@ -286,7 +289,7 @@ private fun SeedEditor(slot: Int, seed: Int, onSeed: (Int) -> Unit) {
         OutlinedTextField(hex, { v ->
             hex = v.filter { it.isLetterOrDigit() }.take(6).uppercase()
             if (hex.length == 6) hex.toIntOrNull(16)?.let { pick(it or (0xFF shl 24)) }
-        }, Modifier.fillMaxWidth(), label = { Text("Hex") }, prefix = { Text("#") }, singleLine = true, shape = RoundedCornerShape(20.dp),
+        }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.palette_hex)) }, prefix = { Text("#") }, singleLine = true, shape = RoundedCornerShape(20.dp),
             leadingIcon = { Box(Modifier.size(24.dp).clip(CircleShape).background(Color(seed))) },
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Characters, keyboardType = KeyboardType.Ascii))
     }

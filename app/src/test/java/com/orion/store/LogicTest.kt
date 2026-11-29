@@ -383,10 +383,15 @@ class LogicTest {
         assertEquals("https://api.github.com/repos/o/r/releases/assets/5", githubAssetApiUrl(json.parseToJsonElement(asset), "app.apk"))
 
         // Revera multi-variant & architecture detection
-        assertEquals("ARMv7", CatalogProcessor.determineArch("Revera-1.0.8-ARMv7.apk"))
-        assertEquals("ARM64", CatalogProcessor.determineArch("Revera-1.0.8-ARMv8.apk"))
+        assertEquals("ARMv7a", CatalogProcessor.determineArch("Revera-1.0.8-ARMv7.apk"))
+        assertEquals("ARMv8a", CatalogProcessor.determineArch("Revera-1.0.8-ARMv8.apk"))
         assertEquals("TV", CatalogProcessor.determineArch("Revera-1.0.8-TV.apk"))
         assertEquals("Universal", CatalogProcessor.determineArch("Revera-1.0.8-universal.apk"))
+        assertEquals("Universal", CatalogProcessor.determineArch("Brave.apk"))
+        assertEquals("Universal", CatalogProcessor.determineArch("Alarm-2.0.apk"))
+        assertEquals("Universal", CatalogProcessor.determineArch("App-x86_64.apk"))
+        assertEquals("ARMv7a", CatalogProcessor.determineArch("App-arm-release.apk"))
+        assertEquals("TV", CatalogProcessor.determineArch("SmartTube-arm64-tv.apk"))
         val reveraAssets = listOf(
             Triple("Revera-1.0.8-ARMv7.apk", "https://x/armv7.apk", 100L),
             Triple("Revera-1.0.8-ARMv8.apk", "https://x/armv8.apk", 110L),
@@ -396,7 +401,7 @@ class LogicTest {
         val reveraRel = CatalogProcessor.Release("v1.0.8", "Revera 1.0.8", false, "2026-11-20", reveraAssets)
         val reveraOpts = Orbit.versionsOf(OrbitApp("orbit:revera", "https://github.com/caruno-git/Revera"), listOf(reveraRel)).single()
         assertEquals(4, reveraOpts.variants.size)
-        assertEquals(listOf("ARMv7", "ARM64", "TV", "Universal"), reveraOpts.variants.map { it.arch })
+        assertEquals(listOf("ARMv7a", "ARMv8a", "TV", "Universal"), reveraOpts.variants.map { it.arch })
         assertEquals(listOf("Revera-1.0.8-ARMv7.apk", "Revera-1.0.8-ARMv8.apk", "Revera-1.0.8-TV.apk", "Revera-1.0.8-universal.apk"), reveraOpts.variants.map { it.name })
 
         // Issue 212: Nightly in release title & release title filter
@@ -419,27 +424,27 @@ class LogicTest {
     }
 
     @Test fun variantLabels() {
-        assertEquals("ARMv7", variantLabel(AppVariant("ARMv7", "u", name = "Revera-1.0.8-ARMv7.apk")))
-        assertEquals("armv7", variantLabel(AppVariant("ARMv7", "u", name = "orion-store-armv7.apk")))
-        assertEquals("universal", variantLabel(AppVariant("Universal", "u", name = "app-universal.apk")))
-        assertEquals("TV", variantLabel(AppVariant("TV", "u", name = "Revera-1.0.8-TV.apk")))
-        assertEquals("arm64-v8a", variantLabel(AppVariant("ARM64", "u", name = "app-arm64-v8a.apk")))
-        // No arch keyword in filename: returns cleaned filename (not arch fallback)
-        assertEquals("Brave", variantLabel(AppVariant("Universal", "https://x/Brave.apk", name = "Brave.apk")))
-        // Empty/blank name: falls back to arch
+        assertEquals("ARMv7a", variantLabel(AppVariant("ARMv7", "u", name = "Revera-1.0.8-ARMv7.apk")))
+        assertEquals("ARMv7a", variantLabel(AppVariant("ARMv7", "u", name = "orion-store-armv7_signed-v2.apk")))
+        assertEquals("Universal", variantLabel(AppVariant("Universal", "u", name = "app-universal.apk")))
+        assertEquals("TV", variantLabel(AppVariant("TV", "u", name = "Revera-1.0.8-android-tv.apk")))
+        assertEquals("ARMv8a", variantLabel(AppVariant("ARM64", "u", name = "app-arm64-v8a_release.apk")))
+        assertEquals("Universal", variantLabel(AppVariant("Universal", "https://x/Brave.apk", name = "Brave-1.99.57.apk")))
         assertEquals("Universal", variantLabel(AppVariant("Universal", "https://x/", name = "")))
+        assertEquals("ARMv8a", variantLabel(AppVariant("ARM64", "https://x/", name = "")))
+        assertEquals("ARMv7a", variantLabel(AppVariant("ARMv7", "https://x/", name = "")))
 
-        // Sibling common-prefix stripping (Issue #233 same-prefix game/benchmark flavors)
+        // Multiple assets never leak raw APK names, underscores, hyphens, or symbols
         val deck = listOf(
             AppVariant("Universal", "u1", name = "DroidDeck-0.7.1-antutu.apk"),
             AppVariant("Universal", "u2", name = "DroidDeck-0.7.1-ludashi.apk"),
-            AppVariant("Universal", "u3", name = "DroidDeck-0.7.1-pubg.apk"),
-            AppVariant("Universal", "u4", name = "DroidDeck-0.7.1.apk"),
+            AppVariant("ARM64", "u3", name = "DroidDeck_0.7.1-arm64-v8a.apk"),
+            AppVariant("TV", "u4", name = "DroidDeck-0.7.1-tv.apk"),
         )
-        assertEquals("antutu", variantLabel(deck[0], deck))
-        assertEquals("ludashi", variantLabel(deck[1], deck))
-        assertEquals("pubg", variantLabel(deck[2], deck))
-        assertEquals("Universal", variantLabel(deck[3], deck))
+        assertEquals("Universal", variantLabel(deck[0], deck))
+        assertEquals("Universal", variantLabel(deck[1], deck))
+        assertEquals("ARMv8a", variantLabel(deck[2], deck))
+        assertEquals("TV", variantLabel(deck[3], deck))
     }
 
     @Test fun installableAndPickedVariants() {
@@ -603,8 +608,10 @@ class LogicTest {
         assertEquals(listOf("GitHub", "GitLab", "Codeberg", "JSDelivr"), Defaults.MIRROR_LABELS)
         assertEquals("https://gitlab.com/Grininja/orion-data/-/raw/main/config.json", Defaults.CONFIG_URLS[1])
         assertEquals("https://codeberg.org/RookieZ/Orion-Data/raw/branch/main/config.json", Defaults.CONFIG_URLS[2])
-        assertEquals("https://gitlab.com/Grininja/orion-data/-/raw/main/apps.json", Defaults.APPS_URLS[1])
-        assertEquals("https://codeberg.org/RookieZ/Orion-Data/raw/branch/main/apps.json", Defaults.APPS_URLS[2])
+        assertEquals("https://raw.githubusercontent.com/RookieEnough/Orion-Data/data/apps.json", Defaults.APPS_URLS[0])
+        assertEquals("https://gitlab.com/Grininja/orion-data/-/raw/data/apps.json", Defaults.APPS_URLS[1])
+        assertEquals("https://codeberg.org/RookieZ/Orion-Data/raw/branch/data/apps.json", Defaults.APPS_URLS[2])
+        assertEquals("https://cdn.jsdelivr.net/gh/RookieEnough/Orion-Data@data/apps.json", Defaults.APPS_URLS[3])
         assertEquals("https://raw.githubusercontent.com/RookieEnough/Orion-Data/data/mirror.json", Defaults.MIRROR_URLS[0])
         assertEquals("https://gitlab.com/Grininja/orion-data/-/raw/data/mirror.json", Defaults.MIRROR_URLS[1])
         assertEquals("https://codeberg.org/RookieZ/Orion-Data/raw/branch/data/mirror.json", Defaults.MIRROR_URLS[2])
@@ -726,5 +733,110 @@ class LogicTest {
         } finally {
             server.stop(0)
         }
+    }
+
+    @Test fun autoLogDeduplicatesAndPrunes() {
+        val log = listOf(
+            AutoResult("microg-re", "MicroG-RE", "7.3.3", ok = false, error = "Android asked to confirm this one.", at = 100L),
+            AutoResult("microg-re", "MicroG-RE", "7.3.3", ok = false, error = "Android asked to confirm this one.", at = 200L),
+            AutoResult("microg-re", "MicroG-RE", "7.4.0", ok = false, error = "Android asked to confirm this one.", at = 300L),
+            AutoResult("other-app", "Other App", "1.0.0", ok = false, error = "Timeout", at = 150L),
+        )
+        val merged = mergeAutoLog(log, emptyList())
+        assertEquals(2, merged.size)
+        assertEquals("other-app", merged[0].appId)
+        assertEquals("microg-re", merged[1].appId)
+        assertEquals("7.4.0", merged[1].version)
+
+        // App already updated manually or skipped should be pruned while unresolved newer failure stays
+        val s = Settings(
+            installedVersions = mapOf("microg-re" to "7.2.0", "other-app" to "1.0.0"),
+            autoSkip = emptySet(),
+        )
+        val pruned = pruneAutoLog(log, s)
+        assertEquals(listOf("microg-re"), pruned.map { it.appId })
+        assertEquals("7.4.0", pruned.single().version)
+    }
+
+    @Test fun forcedVmMobileDataPrompt() {
+        val vmOptional = forcedVm("mobile_data_confirm", null, null, canScan = false, canInstall = false, exported = false, exportPath = null, scanProgress = 0f, stats = null, canDismiss = true)
+        assertEquals(listOf("confirm-mobile", "retry-wifi", "wait-wifi"), vmOptional.actions.map { it.id })
+        assertFalse(vmOptional.showProgress)
+        assertTrue(vmOptional.showVersionRow)
+
+        val vmForced = forcedVm("mobile_data_confirm", null, null, canScan = false, canInstall = false, exported = false, exportPath = null, scanProgress = 0f, stats = null, canDismiss = false)
+        assertEquals(listOf("confirm-mobile", "retry-wifi"), vmForced.actions.map { it.id })
+    }
+
+    @Test fun storeAppToOrbitConversion() {
+        val catalogApp = AppItem(
+            id = "demo-gh", name = "Demo", description = "Cool app", icon = "https://example.com/i.png",
+            version = "1.2.0", latestVersion = "1.2.0", downloadUrl = "https://github.com/org/demo/releases/download/v1.2.0/app.apk",
+            githubRepo = "org/demo", releaseKeyword = "foss", packageName = "com.example.demo",
+            category = "Utility", tags = listOf("FOSS"), platform = "Android", author = "Org",
+            availableVersions = listOf(VersionOption("Stable", "1.2.0", "2026-01-01", listOf(AppVariant("ARM64", "https://example.com/a.apk", 1024L, "app-foss.apk")), "v1.2.0")),
+        )
+        val o = Orbit.fromCatalogApp(catalogApp, 1000L)!!
+        assertEquals("https://github.com/org/demo", o.url)
+        assertEquals("foss", o.apkFilter)
+        assertEquals("com.example.demo", o.packageName)
+        assertEquals(1, o.versions.size)
+        assertSame(o, Orbit.findForCatalog(listOf(o), catalogApp))
+    }
+
+    @Test fun dataPlaneShardMatchesBackendVectors() {
+        fun shard(k: String) = OrionDataPlane.shardOf(k).let { "${it.first}/${it.second}" }
+        assertEquals("88/4c", shard("fossifyorg/contacts"))
+        assertEquals("7b/b7", shard("T8RIN/ImageToolbox"))
+        assertEquals("bb/00", shard("t8rin/imagetoolbox"))
+        assertEquals("53/41", shard("grininja/community-builds"))
+        assertEquals("a7/9c", shard("elastic-rock/keepscreenon"))
+    }
+
+    @Test fun releasesFromBucketDecodesPrefixAndOverrides() {
+        val bucketJson = kotlinx.serialization.json.Json.parseToJsonElement(
+            """
+            {
+              "owner/demo": {
+                "p": "https://github.com/owner/demo/releases/download/",
+                "r": [
+                  {
+                    "t": "v2.0.0",
+                    "n": "Release 2.0",
+                    "p": 0,
+                    "d": 1735689600,
+                    "b": "",
+                    "a": [
+                      {"n": "demo-arm64.apk", "s": 2048, "u": "", "c": 120},
+                      {"n": "checksums.txt", "s": 64, "u": "", "c": 5}
+                    ]
+                  },
+                  {
+                    "t": "v2.1.0-beta1",
+                    "n": "",
+                    "p": 1,
+                    "d": 1735776000,
+                    "b": "custom-tag/",
+                    "a": [
+                      {"n": "app+signed.apk", "s": 4096, "u": "https://cdn.example.com/app%2Bsigned.apk", "c": 42}
+                    ]
+                  }
+                ]
+              }
+            }
+            """.trimIndent()
+        )
+        val rels = CatalogProcessor.releasesFromBucket("owner/demo", bucketJson)
+        assertEquals(2, rels.size)
+        assertEquals("v2.0.0", rels[0].tag)
+        assertFalse(rels[0].prerelease)
+        assertEquals(1, rels[0].assets.size)
+        assertEquals("https://github.com/owner/demo/releases/download/v2.0.0/demo-arm64.apk", rels[0].assets[0].first.let { rels[0].assets[0].second })
+        assertEquals(120L, rels[0].downloads)
+
+        assertEquals("v2.1.0-beta1", rels[1].tag)
+        assertEquals("v2.1.0-beta1", rels[1].name)
+        assertTrue(rels[1].prerelease)
+        assertEquals("https://cdn.example.com/app%2Bsigned.apk", rels[1].assets[0].second)
     }
 }

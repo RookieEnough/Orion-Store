@@ -57,6 +57,8 @@ import java.net.URLEncoder
     val published: Boolean = false,
     /** Times the release files were downloaded, summed from the host when it reports a count. */
     val downloads: Long = 0,
+    /** Asset type to track from upstream releases: "apk" (default) or "zip" (e.g. Magisk modules). */
+    val assetMode: String = "apk",
 )
 
 /** Tokens Orbit sends to GitHub, GitLab and Codeberg. GitHub is the token already saved in the app. */
@@ -81,6 +83,7 @@ object Orbit {
     private val IZZY = Regex("""apt\.izzysoft\.de/fdroid/index/apk/([A-Za-z0-9._]+)""")
     private val ANY_PKG = Regex("""/packages/([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/?""")
     private val PKG = Regex("""\.(?:apks|xapk|apkm|apk)$""")
+    private val ZIP = Regex("""\.zip$""", RegexOption.IGNORE_CASE)
     private val JOB = Regex("""https?://[^/\s]+(?:/[^/\s]+)*/job/[^/\s]+""", RegexOption.IGNORE_CASE)
 
     fun sourceOf(url: String): OrbitSource {
@@ -141,10 +144,13 @@ object Orbit {
     // region releases, per source
     suspend fun fetchRawReleases(o: OrbitApp, tokens: HostTokens): List<CatalogProcessor.Release> = releases(o, tokens)
 
+    private fun releases(o: OrbitApp): Boolean = o.assetMode == "zip" || ".zip" in o.apkFilter.lowercase()
+
     private suspend fun releases(o: OrbitApp, tokens: HostTokens): List<CatalogProcessor.Release> = when (sourceOf(o.url)) {
         OrbitSource.GITHUB -> repoPath(o.url)!!.let { p ->
             val auth = bearer(tokens.github)
-            val list = gitReleases(json.parseToJsonElement(Net.text("https://api.github.com/repos/${p.repoPath}/releases?per_page=30", auth)))
+            val allowZip = releases(o)
+            val list = gitReleases(json.parseToJsonElement(Net.text("https://api.github.com/repos/${p.repoPath}/releases?per_page=30", auth)), allowZip)
             // Only ask /releases/latest when multiple stable candidates or verifyLatestTag need disambiguation, saving ~50% API quota
             val stableCount = list.count { !it.prerelease }
             if (stableCount <= 1 && list.isNotEmpty() && !o.verifyLatestTag) list
@@ -154,12 +160,12 @@ object Orbit {
                 if (latest.isEmpty()) list else {
                     val marked = list.map { it.pastLatest(latest) }
                     if (marked.any { it.tag == latest }) marked
-                    else marked + gitReleases(JsonArray(listOf(latestObj!!)))
+                    else marked + gitReleases(JsonArray(listOf(latestObj!!)), allowZip)
                 }
             }
         }
-        OrbitSource.CODEBERG, OrbitSource.FORGEJO -> repoPath(o.url)!!.let { gitReleases(json.parseToJsonElement(Net.text("https://codeberg.org/api/v1/repos/${it.repoPath}/releases?limit=30", codebergAuth(tokens.codeberg)))) }
-        OrbitSource.GITLAB -> repoPath(o.url)!!.let { r -> gitlab(json.parseToJsonElement(GitlabPace.text("https://${r.domain}/api/v4/projects/${enc(r.repoPath)}/releases?per_page=10", gitlabAuth(tokens.gitlab)))) }
+        OrbitSource.CODEBERG, OrbitSource.FORGEJO -> repoPath(o.url)!!.let { gitReleases(json.parseToJsonElement(Net.text("https://codeberg.org/api/v1/repos/${it.repoPath}/releases?limit=30", codebergAuth(tokens.codeberg))), releases(o)) }
+        OrbitSource.GITLAB -> repoPath(o.url)!!.let { r -> gitlab(json.parseToJsonElement(GitlabPace.text("https://${r.domain}/api/v4/projects/${enc(r.repoPath)}/releases?per_page=10", gitlabAuth(tokens.gitlab))), releases(o)) }
         OrbitSource.FDROID -> {
             val official = FDROID.find(o.url)
             if (official != null) fdroid("https://f-droid.org", official.groupValues[1])
@@ -185,12 +191,12 @@ object Orbit {
     private fun JsonObject.str(k: String) = (get(k) as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     /** GitLab keeps release files as links, often pointing at the package registry or job artifacts. */
-    private fun gitlab(root: JsonElement) = (root as? JsonArray).orEmpty().mapNotNull { r ->
+    private fun gitlab(root: JsonElement, allowZip: Boolean = false) = (root as? JsonArray).orEmpty().mapNotNull { r ->
         val o = r as? JsonObject ?: return@mapNotNull null
         val links = ((o["assets"] as? JsonObject)?.get("links") as? JsonArray).orEmpty().mapNotNull { l ->
             val lo = l as? JsonObject ?: return@mapNotNull null
             val u = lo.str("direct_asset_url").ifEmpty { lo.str("url") }
-            Triple(lo.str("name"), u, null as Long?).takeIf { pkgFile(it.first) || pkgFile(u) }
+            Triple(lo.str("name"), u, null as Long?).takeIf { assetFile(it.first, allowZip) || assetFile(u, allowZip) }
         }.ifEmpty { bodyFiles(o.str("description")) }
         if (links.isEmpty()) null else CatalogProcessor.Release(o.str("tag_name"), o.str("name"), (o["upcoming_release"] as? JsonPrimitive)?.booleanOrNull == true, o.str("released_at"), links)
     }
@@ -249,11 +255,11 @@ object Orbit {
     }
 
     /** GitHub and Codeberg releases. An APK linked from the release note counts when nothing was uploaded as an asset. */
-    private fun gitReleases(root: JsonElement): List<CatalogProcessor.Release> {
-        val arr = root as? JsonArray ?: return CatalogProcessor.releasesFrom(root)
+    private fun gitReleases(root: JsonElement, allowZip: Boolean = false): List<CatalogProcessor.Release> {
+        val arr = root as? JsonArray ?: return CatalogProcessor.releasesFrom(root, allowZip)
         return arr.mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
-            val have = CatalogProcessor.releasesFrom(JsonArray(listOf(o)))
+            val have = CatalogProcessor.releasesFrom(JsonArray(listOf(o)), allowZip)
             if (have.isNotEmpty()) have.first()
             else bodyFiles(o.str("body")).takeIf { it.isNotEmpty() }?.let { files ->
                 CatalogProcessor.Release(o.str("tag_name"), o.str("name"), (o["prerelease"] as? JsonPrimitive)?.booleanOrNull == true, o.str("published_at").ifEmpty { o.str("created_at") }, files)
@@ -473,10 +479,13 @@ object Orbit {
         return if (host == "discord.com" || host == "www.discord.com") apkmirror("https://www.apkmirror.com/apk/discord-inc/discord-chat-for-gamers/") else emptyList()
     }
 
-    private fun pkgFile(name: String): Boolean {
+    private fun pkgFile(name: String): Boolean = assetFile(name, allowZip = false)
+
+    private fun assetFile(name: String, allowZip: Boolean = false): Boolean {
         var path = name.substringBefore('?').substringBefore('#').lowercase().trimEnd('/')
         if (path.endsWith("/download")) path = path.removeSuffix("/download")
-        return PKG.containsMatchIn(path.substringAfterLast('/'))
+        val file = path.substringAfterLast('/')
+        return PKG.containsMatchIn(file) || (allowZip && ZIP.containsMatchIn(file))
     }
 
     // region Uptodown and APKMirror
@@ -654,7 +663,8 @@ object Orbit {
             }
             allowPre || !r.prerelease || channelBuild(r)
         }.mapNotNull { r ->
-            val apks = r.assets.filter { (n, u) -> pkgFile(n) || pkgFile(u) }
+            val allowZip = releases(o)
+            val apks = r.assets.filter { (n, u) -> assetFile(n, allowZip) || assetFile(u, allowZip) }
                 .filter { (n, _) -> filter == null || filter.containsMatchIn(n) }
             if (apks.isEmpty()) return@mapNotNull null
             val fromTag = vre?.find(r.tag)?.let { m -> m.groupValues.getOrNull(1)?.ifEmpty { null } ?: m.value }
@@ -672,7 +682,7 @@ object Orbit {
             versions = if (keepEmptyFallback) v.ifEmpty { o.versions } else v,
             downloads = if (count > 0) count else o.downloads,
             checkedAt = now,
-            error = if (v.isEmpty()) "No APK matched in the latest releases" else null
+            error = if (v.isEmpty()) (if (releases(o)) "No ZIP matched in the latest releases" else "No APK matched in the latest releases") else null
         )
     }
 
@@ -1084,6 +1094,34 @@ object Orbit {
             if (match != null) result[o.id] = match
         }
         return result
+    }
+
+    /** Finds an existing Orbit entry matching a Store catalog [app] by twin rules or resolved source id. */
+    fun findForCatalog(orbit: List<OrbitApp>, app: AppItem): OrbitApp? {
+        val id = catalogSourceUrl(app)?.let(::idFor)
+        return orbit.firstOrNull { (id != null && it.id == id) || sameCatalog(it, app) }
+    }
+
+    /** Converts a Store catalog [app] into an [OrbitApp] pre-seeded with catalog metadata and known releases. */
+    fun fromCatalogApp(app: AppItem, now: Long): OrbitApp? {
+        val url = catalogSourceUrl(app) ?: return null
+        return OrbitApp(
+            id = idFor(url),
+            url = url,
+            name = app.name,
+            author = app.author,
+            icon = app.icon,
+            about = app.description,
+            packageName = app.packageName,
+            apkFilter = app.releaseKeyword.orEmpty(),
+            screenshots = app.screenshots,
+            category = app.category.ifBlank { "Utility" },
+            tags = app.tags.filter { it.isNotBlank() && it != ORBIT_TAG && it != TRACK_ONLY_TAG },
+            addedAt = now,
+            checkedAt = if (app.availableVersions.isNotEmpty()) now else 0L,
+            versions = app.availableVersions,
+            downloads = app.downloadCount ?: 0L,
+        )
     }
 }
 

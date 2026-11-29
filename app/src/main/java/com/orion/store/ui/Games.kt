@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.orion.store.R
 import com.orion.store.data.DonationConfig
 import kotlinx.coroutines.delay
 
@@ -99,9 +101,9 @@ fun DinoGameSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismi
     }
     Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("MINI GAME", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Black)
-            Text("Orion Run", style = MaterialTheme.typography.headlineSmallEmphasized)
-            Text("Play while the store is under maintenance.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.games_mini_game), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Black)
+            Text(stringResource(R.string.games_orion_run), style = MaterialTheme.typography.headlineSmallEmphasized)
+            Text(stringResource(R.string.games_play_while_the_store_is_under), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     DinoWeb(web, { status = it; if (it == "playing") { over = null; record = false } }, { score = it }, { sc ->
@@ -117,21 +119,22 @@ fun DinoGameSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismi
         vm.haptic(if (record) H.SUCCESS else H.ERROR)
     }, Modifier.padding(16.dp).fillMaxWidth().height(160.dp).clip(RoundedCornerShape(24.dp)))
     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("This Run" to "${over ?: score}", "All-Time HI" to "${maxOf(s.dinoHighScore, over ?: 0)}", "XP Earned" to "+${(over ?: 0) / 100}").forEach { (l, v) ->
+        val xpLabel = stringResource(R.string.games_xp_earned)
+        listOf(stringResource(R.string.games_this_run) to "${over ?: score}", stringResource(R.string.games_all_time_hi) to "${maxOf(s.dinoHighScore, over ?: 0)}", xpLabel to "+${(over ?: 0) / 100}").forEach { (l, v) ->
             Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(12.dp)) {
                 Text(l, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(v, style = MaterialTheme.typography.titleLargeEmphasized, color = if (l == "XP Earned") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                Text(v, style = MaterialTheme.typography.titleLargeEmphasized, color = if (l == xpLabel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
             }
         }
     }
     AnimatedVisibility(record) {
-        Row(Modifier.padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Sym.Star, null, tint = MaterialTheme.colorScheme.tertiary); Spacer(Modifier.width(6.dp)); Text("New record!", fontWeight = FontWeight.Bold) }
+        Row(Modifier.padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Sym.Star, null, tint = MaterialTheme.colorScheme.tertiary); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.games_new_record), fontWeight = FontWeight.Bold) }
     }
     Row(Modifier.padding(16.dp).navigationBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
         Icon(Sym.PhoneAndroid, null, tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) { Text("Control", style = MaterialTheme.typography.labelLarge); Text("Action button or tap", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Column(Modifier.weight(1f)) { Text(stringResource(R.string.games_control), style = MaterialTheme.typography.labelLarge); Text(stringResource(R.string.games_action_button_or_tap), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Button({ action(); vm.haptic(H.LIGHT) }, modifier = Modifier.heightIn(min = 56.dp), shapes = ButtonDefaults.shapes()) {
-            Text(when (status) { "crashed" -> "Restart"; "idle" -> "Play"; else -> "Jump" }, style = MaterialTheme.typography.titleMedium)
+            Text(when (status) { "crashed" -> stringResource(R.string.games_restart); "idle" -> stringResource(R.string.games_play); else -> stringResource(R.string.games_jump) }, style = MaterialTheme.typography.titleMedium)
         }
     }
 }

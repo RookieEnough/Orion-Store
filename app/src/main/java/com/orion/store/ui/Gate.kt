@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -29,11 +30,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.orion.store.R
 import com.orion.store.data.*
 import com.orion.store.platform.VtView
 import kotlinx.coroutines.delay
 
-private val TEST_STATUSES = listOf("checking", "downloading", "download_failed", "ready_to_scan_or_install", "byok_required", "scanning", "scan_complete", "installing", "install_failed", "export_ready", "installed")
+private val TEST_STATUSES = listOf("checking", "mobile_data_confirm", "downloading", "download_failed", "ready_to_scan_or_install", "byok_required", "scanning", "scan_complete", "installing", "install_failed", "export_ready", "installed")
 
 @Composable
 fun ForcedGate(vm: MainViewModel) {
@@ -47,12 +49,22 @@ fun ForcedGate(vm: MainViewModel) {
     val exportPath = if (test != null) "/storage/emulated/0/Download/OrionStore_9.9.9.apk" else vm.fExportPath
     val scanPct = if (test != null) (if (status == "scanning") 42f else 0f) else vm.forcedVt.progress
     val progress = if (test != null) (FORCED_TEST_PROGRESS[status] ?: 0).toFloat() else vm.fProgress.toFloat()
-    val text = if (test != null) FORCED_TEST_TEXT[status].orEmpty() else vm.fText
-    val v = forcedVm(status, if (test != null) "" else vm.fError, text, can, can, exported, exportPath, scanPct, stats)
+    val text = if (test != null) FORCED_TEST_TEXT[status]?.let { stringResource(it) }.orEmpty() else vm.fText
+    val canDismiss = if (test != null) true else !shouldForceStoreUpdate(STORE_VERSION, vm.config?.minStoreVersion)
+    val v = forcedVm(androidx.compose.ui.platform.LocalContext.current, status, if (test != null) "" else vm.fError, text, can, can, exported, exportPath, scanPct, stats, canDismiss)
     val target = if (test != null) "9.9.9" else s.forcedStoreUpdate?.targetVersion ?: vm.config?.latestStoreVersion ?: vm.config?.minStoreVersion ?: "0.0.0"
     fun act(id: String) {
-        if (test != null) { vm.forcedTest = mapOf("retry" to "downloading", "scan" to "scanning", "install" to "installing", "export" to "export_ready")[id] ?: test; return }
-        when (id) { "retry" -> vm.forcedRetryDownload(); "scan" -> vm.forcedScan(); "install" -> vm.forcedInstall(); "export" -> vm.forcedExport(); "open-report" -> vm.forcedReport() }
+        if (test != null) { vm.forcedTest = mapOf("retry" to "downloading", "confirm-mobile" to "downloading", "retry-wifi" to "downloading", "wait-wifi" to "checking", "scan" to "scanning", "install" to "installing", "export" to "export_ready")[id] ?: test; return }
+        when (id) {
+            "retry" -> vm.forcedRetryDownload()
+            "confirm-mobile" -> vm.forcedConfirmMobileDownload()
+            "retry-wifi" -> vm.forcedCheckWifi()
+            "wait-wifi" -> vm.forcedWaitForWifi()
+            "scan" -> vm.forcedScan()
+            "install" -> vm.forcedInstall()
+            "export" -> vm.forcedExport()
+            "open-report" -> vm.forcedReport()
+        }
     }
     val tint = when (v.tone) { "warning" -> MaterialTheme.colorScheme.error; "success" -> Safe; else -> MaterialTheme.colorScheme.primary }
     Box(Modifier.fillMaxSize()) {
@@ -62,7 +74,7 @@ fun ForcedGate(vm: MainViewModel) {
             Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
                 if (v.showProgress) ContainedLoadingIndicator(Modifier.size(112.dp))
                 else Box(Modifier.fillMaxSize().background(tint.copy(.16f), MaterialShapes.Cookie9Sided.toShape()), contentAlignment = Alignment.Center) {
-                    Icon(when (v.tone) { "warning" -> Sym.ErrorOutline; "success" -> Sym.CheckCircle; else -> Sym.SystemUpdate }, null, Modifier.size(48.dp), tint = tint)
+                    Icon(when { status == "mobile_data_confirm" -> Sym.Wifi; v.tone == "warning" -> Sym.ErrorOutline; v.tone == "success" -> Sym.CheckCircle; else -> Sym.SystemUpdate }, null, Modifier.size(48.dp), tint = tint)
                 }
             }
             Spacer(Modifier.height(24.dp))
@@ -78,7 +90,7 @@ fun ForcedGate(vm: MainViewModel) {
                 val scanning = status == "scanning"
                 val p by animateFloatAsState((if (scanning) v.scanProgress else progress).coerceIn(0f, 100f) / 100f, MaterialTheme.motionScheme.slowSpatialSpec(), label = "p")
                 Row(Modifier.fillMaxWidth().padding(top = 28.dp)) {
-                    Text(if (scanning) "Scanning" else "In progress", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                    Text(if (scanning) stringResource(R.string.gate_scanning) else stringResource(R.string.gate_in_progress), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                     Text("${(p * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 }
                 LinearWavyProgressIndicator({ p }, Modifier.fillMaxWidth().padding(top = 8.dp))
@@ -96,16 +108,16 @@ fun ForcedGate(vm: MainViewModel) {
                     else -> OutlinedButton({ act(a.id) }, modifier = m, enabled = a.enabled, shapes = ButtonDefaults.shapes(), content = content)
                 }
             }
-            if (status == "byok_required" && test == null) TextButton(vm::forcedByok) { Text("Open VirusTotal settings") }
+            if (status == "byok_required" && test == null) TextButton(vm::forcedByok) { Text(stringResource(R.string.gate_open_virustotal_settings)) }
             if (v.showSupportBlock) Card(Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
                 Column(Modifier.padding(16.dp)) {
                     if (v.showExportPath) {
-                        Text("Saved to", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.gate_saved_to), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(exportPath, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                    } else Text("If the installer keeps failing, save the APK to Downloads and install it manually from Files.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else Text(stringResource(R.string.gate_if_the_installer_keeps_failing_save), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (test == null && s.devConfigEnabled) TextButton(vm::forcedBypass, Modifier.padding(top = 12.dp)) { Text("Developer bypass") }
+            if (test == null && s.devConfigEnabled) TextButton(vm::forcedBypass, Modifier.padding(top = 12.dp)) { Text(stringResource(R.string.gate_developer_bypass)) }
             Spacer(Modifier.height(if (test != null) 200.dp else 24.dp))
         }
         if (test != null) DevPanel(vm, status, progress, text, Modifier.align(Alignment.BottomCenter))
@@ -119,9 +131,9 @@ private fun Verdict(st: VtStats) {
         Column(Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (safe) Sym.VerifiedUser else Sym.GppMaybe, null, tint = c); Spacer(Modifier.width(10.dp))
-                Text(if (safe) "Scan complete" else "Scan complete with caution", style = MaterialTheme.typography.titleMediumEmphasized, color = c)
+                Text(if (safe) stringResource(R.string.logic_scan_complete) else stringResource(R.string.gate_scan_complete_with_caution), style = MaterialTheme.typography.titleMediumEmphasized, color = c)
             }
-            Text(if (safe) "No engines flagged the APK" else "Review the report before installing", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+            Text(if (safe) stringResource(R.string.gate_no_engines_flagged_the_apk) else stringResource(R.string.gate_review_the_report_before_installing), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Clean" to st.harmless + st.undetected, "Flagged" to st.flagged, "Engines" to st.total).forEach { (l, n) ->
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface.copy(.6f)).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -140,15 +152,15 @@ private fun KeyEntry(vm: MainViewModel) {
     var key by remember { mutableStateOf("") }; var show by remember { mutableStateOf(false) }
     val clip = LocalClipboardManager.current
     Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
-        OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("VirusTotal API key") }, placeholder = { Text("Enter your VirusTotal API key") }, singleLine = true,
+        OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.gate_virustotal_api_key)) }, placeholder = { Text(stringResource(R.string.gate_enter_your_virustotal_api_key)) }, singleLine = true,
             shape = RoundedCornerShape(20.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = { IconButton({ show = !show }) { Icon(if (show) Sym.VisibilityOff else Sym.Visibility, if (show) "Hide API key" else "Show API key") } })
+            trailingIcon = { IconButton({ show = !show }) { Icon(if (show) Sym.VisibilityOff else Sym.Visibility, if (show) stringResource(R.string.gate_hide_api_key) else stringResource(R.string.gate_show_api_key)) } })
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ vm.forcedSaveKey(key) }, enabled = key.isNotBlank(), shapes = ButtonDefaults.shapes()) { Text("Save & scan") }
+            Button({ vm.forcedSaveKey(key) }, enabled = key.isNotBlank(), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.gate_save_scan)) }
             if (saved.isNotEmpty()) {
-                IconButton({ clip.setText(AnnotatedString(saved)) }) { Icon(Sym.ContentCopy, "Copy API key") }
-                TextButton({ vm.set { it.copy(virusTotalApiKey = "") } }) { Text("Revoke saved key") }
+                IconButton({ clip.setText(AnnotatedString(saved)) }) { Icon(Sym.ContentCopy, stringResource(R.string.gate_copy_api_key)) }
+                TextButton({ vm.set { it.copy(virusTotalApiKey = "") } }) { Text(stringResource(R.string.gate_revoke_saved_key)) }
             }
         }
     }
@@ -161,16 +173,16 @@ private fun DevPanel(vm: MainViewModel, status: String, progress: Float, text: S
         Row(Modifier.clickable { open = !open }.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Badge(containerColor = MaterialTheme.colorScheme.tertiary) { Text("DEV", Modifier.padding(2.dp)) }
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                Text("Forced update preview", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.gate_forced_update_preview), style = MaterialTheme.typography.labelLarge)
                 Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
         }
         AnimatedVisibility(open) {
             Column(Modifier.padding(bottom = 12.dp)) {
                 Row(Modifier.padding(horizontal = 16.dp)) {
-                    Text("Mock preview", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f)); Text("${progress.toInt()}%", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.gate_mock_preview), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f)); Text("${progress.toInt()}%", style = MaterialTheme.typography.labelMedium)
                 }
-                Text(text.ifEmpty { "Preview the current forced update state." }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                Text(text.ifEmpty { stringResource(R.string.gate_preview_the_current_forced_update_state) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(TEST_STATUSES) { st -> FilterChip(st == status, { vm.forcedTest = st; vm.haptic(H.SELECTION) }, { Text(st.replace('_', ' ')) }) }
                 }
@@ -202,23 +214,23 @@ fun Maintenance(vm: MainViewModel) {
                 val size = minOf(maxHeight - 40.dp, 176.dp)
                 if (size >= 96.dp) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     MorphBlob(listOf(MaterialShapes.Cookie12Sided, MaterialShapes.Sunny, MaterialShapes.Cookie9Sided, MaterialShapes.SoftBurst), k, size, cs.primaryContainer,
-                        Modifier.springClick(CircleShape) { vm.haptic(H.SELECTION); game = true }) {
+                        Modifier.springClick(CircleShape) { game = true }) {
                         DinoCirclePreview(size * .6f, paused = game, Modifier.clip(CircleShape).background(cs.surfaceContainerLowest))
                     }
                     Surface(onClick = { vm.haptic(H.SELECTION); game = true }, modifier = Modifier.padding(top = 10.dp), shape = Pill, color = cs.tertiary, contentColor = cs.onTertiary) {
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Sym.SportsEsports, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Tap to play", style = ty.labelLargeEmphasized)
+                            Icon(Sym.SportsEsports, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.gate_tap_to_play), style = ty.labelLargeEmphasized)
                         }
                     }
                 }
             }
             Surface(Modifier.padding(top = 12.dp), shape = Pill, color = cs.secondaryContainer, contentColor = cs.onSecondaryContainer) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Sym.Construction, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Under overhaul", style = ty.labelLarge)
+                    Icon(Sym.Construction, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.gate_under_overhaul), style = ty.labelLarge)
                 }
             }
-            Text("Improving Orion", Modifier.padding(top = 8.dp), style = ty.headlineLargeEmphasized, textAlign = TextAlign.Center)
-            Text(vm.config?.maintenanceMessage ?: "We're polishing the store with a major overhaul. Hang tight, it will be worth the wait.",
+            Text(stringResource(R.string.gate_improving_orion), Modifier.padding(top = 8.dp), style = ty.headlineLargeEmphasized, textAlign = TextAlign.Center)
+            Text(vm.config?.maintenanceMessage ?: stringResource(R.string.gate_we_re_polishing_the_store_with),
                 Modifier.padding(top = 8.dp).widthIn(max = 440.dp), style = ty.bodyMedium, textAlign = TextAlign.Center, color = cs.onSurfaceVariant,
                 maxLines = 9, overflow = TextOverflow.Ellipsis)
             Column(Modifier.padding(top = 16.dp).widthIn(max = 440.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -226,21 +238,21 @@ fun Maintenance(vm: MainViewModel) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ContainedLoadingIndicator(Modifier.size(40.dp), containerColor = cs.primaryContainer, indicatorColor = cs.primary)
                         Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                            Text("Store status", style = ty.labelMedium, color = cs.onSurfaceVariant)
-                            Text("Under maintenance", style = ty.titleMediumEmphasized, color = cs.primary)
+                            Text(stringResource(R.string.gate_store_status), style = ty.labelMedium, color = cs.onSurfaceVariant)
+                            Text(stringResource(R.string.gate_under_maintenance), style = ty.titleMediumEmphasized, color = cs.primary)
                         }
                     }
                     LinearWavyProgressIndicator({ fill }, Modifier.fillMaxWidth(), waveSpeed = 6.dp)
                 }
-                CtaButton("Support development", { vm.haptic(H.SELECTION); donate = true }, icon = Sym.Favorite)
-                if (socials.discord.isNotEmpty()) CtaButton("Join the community", { vm.haptic(H.SELECTION); vm.tracker.open(socials.discord) }, icon = Sym.BrandDiscord, tonal = true)
+                CtaButton(stringResource(R.string.gate_support_development), { vm.haptic(H.SELECTION); donate = true }, icon = Sym.Favorite)
+                if (socials.discord.isNotEmpty()) CtaButton(stringResource(R.string.gate_join_the_community), { vm.haptic(H.SELECTION); vm.tracker.open(socials.discord) }, icon = Sym.BrandDiscord, tonal = true)
                 AnimatedVisibility(dev) {
                     OutlinedButton({ vm.bypassMaintenance = true; vm.haptic(H.SUCCESS) }, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) {
-                        Icon(Sym.Terminal, null); Spacer(Modifier.width(8.dp)); Text("Developer bypass")
+                        Icon(Sym.Terminal, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.gate_developer_bypass))
                     }
                 }
             }
-            Text("Orion Store · $STORE_VERSION", Modifier.padding(top = 8.dp).clip(CircleShape).clickable(indication = null, interactionSource = null) {
+            Text(stringResource(R.string.gate_orion_store, STORE_VERSION), Modifier.padding(top = 8.dp).clip(CircleShape).clickable(indication = null, interactionSource = null) {
                 val now = System.currentTimeMillis()
                 if (now - last < 500) { taps++; if (taps == 7) { dev = true; vm.haptic(H.SUCCESS) } else if (taps > 3) vm.haptic(H.SELECTION) } else taps = 1
                 last = now

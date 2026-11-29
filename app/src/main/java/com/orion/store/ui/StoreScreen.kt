@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +36,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,7 +47,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import coil3.compose.AsyncImage
+import com.orion.store.R
 import com.orion.store.data.*
+import com.orion.store.platform.SoundEvent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -77,7 +82,7 @@ fun StoreTab(vm: MainViewModel, platform: String, contentPadding: PaddingValues)
         // Classic rows become a card grid on medium and expanded windows: as many 320dp-or-wider columns as the store has room for
         val gridW = minOf(maxWidth, 1200.dp)
         val cols = if (!wc.wide) 1 else ((gridW - 32.dp + 12.dp) / (320.dp + 12.dp)).toInt().coerceAtLeast(1)
-        PullToRefreshBox(vm.refreshing, vm::reload, Modifier.fillMaxSize(), state = ptr,
+        PullToRefreshBox(vm.refreshing, { vm.sound(com.orion.store.platform.SoundEvent.PULL_REFRESH); vm.reload() }, Modifier.fillMaxSize(), state = ptr,
             indicator = { PtrIndicator(ptr, vm.refreshing, s.pullToRefreshCharacter, Modifier.align(Alignment.TopCenter)) }) {
             LazyVerticalGrid(GridCells.Adaptive(if (s.compactMode) 78.dp else 100.dp), Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 1200.dp), grid, contentPadding,
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -86,15 +91,15 @@ fun StoreTab(vm: MainViewModel, platform: String, contentPadding: PaddingValues)
                 when {
                     vm.loading || !vm.tabReady -> item("loading", span = full) { StoreSkeleton(modern) }
                     list.isEmpty() -> item("empty", span = full) {
-                        EmptyState(if (ts.filterFavorites) Sym.HeartBroken else Sym.SearchOff, if (ts.filterFavorites) "No favorites found" else "No $platform apps found",
-                            if (ts.filterFavorites) "Long-press any app card or tap the heart in details to add it here." else null)
+                        EmptyState(if (ts.filterFavorites) Sym.HeartBroken else Sym.SearchOff, if (ts.filterFavorites) stringResource(R.string.store_no_favorites_found) else stringResource(R.string.store_no_apps_found, platform),
+                            if (ts.filterFavorites) stringResource(R.string.store_long_press_any_app_card_or) else null)
                     }
                     modern && modernHome.isNotEmpty() && vm.showModernHome() && !vm.showAllSorted && vm.expandedView == null ->
-                        modernHome.forEachIndexed { i, c -> collection(vm, c, i) }
+                        modernHome.forEachIndexed { i, c -> storeCollection(vm, c, i) }
                     modern && vm.expandedView == "new_updated" && vm.expandedApps.isNotEmpty() -> {
-                        item("exp-title", span = full) { SectionTitle("New & Updated", Modifier.padding(top = 8.dp)) }
+                        item("exp-title", span = full) { SectionTitle(stringResource(R.string.store_new_updated), Modifier.padding(top = 8.dp)) }
                         itemsIndexed(vm.expandedApps, key = { _, it -> "exp-" + it.id }) { i, it -> AppTile(vm, it, "exp", Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).reveal(i)) }
-                        item("exp-more", span = full) { MoreButton("View more apps", vm::expandedMore) }
+                        item("exp-more", span = full) { MoreButton(stringResource(R.string.store_view_more_apps), vm::expandedMore) }
                     }
                     else -> classicList(vm, groups, view, cols)
                 }
@@ -104,7 +109,7 @@ fun StoreTab(vm: MainViewModel, platform: String, contentPadding: PaddingValues)
         // Sits just above the dock, and drops to the corner when the dock slides away, instead of floating at a fixed dock-clearing height.
         val lift by animateDpAsState(if (vm.navShown && navPlacement() == "bottom") 88.dp else 16.dp, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "fab")
         AnimatedVisibility(showTop, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = lift), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
-            SmallFloatingActionButton({ scope.launch { grid.toTop() }; vm.haptic(H.LIGHT) }) { Icon(Sym.KeyboardArrowUp, "Scroll to top") }
+            SmallFloatingActionButton({ scope.launch { grid.toTop() }; vm.haptic(H.LIGHT) }) { Icon(Sym.KeyboardArrowUp, stringResource(R.string.store_scroll_to_top)) }
         }
     }
 }
@@ -130,41 +135,42 @@ fun StoreSkeleton(modern: Boolean) = Column(Modifier.fillMaxWidth().padding(top 
 }
 
 @Composable
-private fun MoreButton(label: String, onClick: () -> Unit) = Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+internal fun MoreButton(label: String, onClick: () -> Unit) = Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
     FilledTonalButton(onClick, shapes = ButtonDefaults.shapes()) { Text(label); Spacer(Modifier.width(6.dp)); Icon(Sym.ArrowForward, null, Modifier.size(18.dp)) }
 }
 
 @Composable
 private fun Filters(vm: MainViewModel, ts: TabViewState, cats: List<String>, count: Int, platform: String, modern: Boolean) {
     val cs = MaterialTheme.colorScheme
+    val lctx = LocalContext.current
     val filtered = ts.category != "All" || ts.query.isNotEmpty()
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             item("sort") { SortButton(vm, if (modern) MODERN_SORTS else CLASSIC_SORTS) }
             item("fav") {
                 FilledTonalIconToggleButton(ts.filterFavorites, { vm.toggleFavorites() }, shapes = IconButtonDefaults.toggleableShapes()) {
-                    Icon(if (ts.filterFavorites) Sym.Favorite else Sym.FavoriteBorder, "Show Favorites")
+                    Icon(if (ts.filterFavorites) Sym.Favorite else Sym.FavoriteBorder, stringResource(R.string.store_show_favorites))
                 }
             }
             if (cats.isNotEmpty()) item("div") { VerticalDivider(Modifier.height(28.dp).padding(horizontal = 4.dp), color = cs.outlineVariant) }
             items(cats, key = { it }) { c ->
                 val home = modern && c == "All"
-                Choice(ts.category == c, if (home) "Home" else c, if (home) (if (ts.category == c) Sym.HomeFilled else Sym.Home) else null) {
+                Choice(ts.category == c, if (home) stringResource(R.string.relay_home_tab) else localizedCategory(lctx, c), if (home) (if (ts.category == c) Sym.HomeFilled else Sym.Home) else null) {
                     if (home) vm.restoreBrowse() else vm.filterCategory(c)
                 }
             }
         }
         Row(Modifier.padding(start = 20.dp, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                if (modern && filtered) Text(if (ts.category == "All") "Search results" else ts.category, style = MaterialTheme.typography.headlineSmallEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("$count apps · " + (if (ts.query.isNotEmpty()) "“${ts.query}”" else vm.sortControl.label), style = MaterialTheme.typography.labelLarge,
+                if (modern && filtered) Text(if (ts.category == "All") stringResource(R.string.store_search_results) else localizedCategory(lctx, ts.category), style = MaterialTheme.typography.headlineSmallEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.store_apps, count) + (if (ts.query.isNotEmpty()) "“${ts.query}”" else stringResource(vm.sortControl.labelRes)), style = MaterialTheme.typography.labelLarge,
                     color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // TV remotes cannot pull to refresh, so the button shows on modern too
-            if (!modern || Device.isTv) IconButton(vm::reload, enabled = !vm.refreshing) { if (vm.refreshing) LoadingIndicator(Modifier.size(24.dp)) else Icon(Sym.Refresh, "Refresh") }
+            if (!modern || Device.isTv) IconButton(vm::reload, enabled = !vm.refreshing) { if (vm.refreshing) LoadingIndicator(Modifier.size(24.dp)) else Icon(Sym.Refresh, stringResource(R.string.common_refresh)) }
             vm.submissionCooldown?.let { AssistChip({}, { Text(it) }, leadingIcon = { Icon(Sym.Schedule, null, Modifier.size(16.dp)) }, enabled = false) }
                 ?: TextButton({ vm.open(Overlay.SUBMISSION) }, shapes = ButtonDefaults.shapes()) {
-                    Icon(Sym.AddCircleOutline, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Submit app")
+                    Icon(Sym.AddCircleOutline, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.store_submit_app))
                 }
         }
     }
@@ -186,12 +192,12 @@ fun Choice(on: Boolean, label: String, icon: androidx.compose.ui.graphics.vector
 private fun SortButton(vm: MainViewModel, opts: List<SortOption>) {
     var open by remember { mutableStateOf(false) }
     Box {
-        FilledTonalIconButton({ open = true }, shapes = IconButtonDefaults.shapes()) { Icon(Sym.SwapVert, "Sort Apps") }
+        FilledTonalIconButton({ open = true }, shapes = IconButtonDefaults.shapes()) { Icon(Sym.SwapVert, stringResource(R.string.store_sort_apps)) }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp)) {
-            Text("Sort by", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.store_sort_by), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             opts.forEach { o ->
                 val on = vm.sortControl == o
-                DropdownMenuItem({ Text(o.label, fontWeight = if (on) FontWeight.Bold else null) }, { vm.sort(o); open = false; vm.haptic(H.SELECTION) },
+                DropdownMenuItem({ Text(stringResource(o.labelRes), fontWeight = if (on) FontWeight.Bold else null) }, { vm.sort(o); open = false; vm.haptic(H.SELECTION) },
                     leadingIcon = { RadioButton(on, null) })
             }
         }
@@ -225,32 +231,44 @@ fun Shot(url: String, maxW: Dp, maxH: Dp, modifier: Modifier = Modifier, portrai
 }
 
 /** Classic layout: an M3 Expressive segmented list. Name sorts split into lettered groups, each group one rounded container. */
-private fun LazyGridScope.classicList(vm: MainViewModel, groups: List<Pair<String, List<AppItem>>>, view: String, cols: Int) {
+internal fun LazyGridScope.classicList(
+    vm: MainViewModel,
+    groups: List<Pair<String, List<AppItem>>>,
+    view: String,
+    cols: Int,
+    rowContent: (@Composable (AppItem, Int, Int, Modifier, Dp) -> Unit)? = null,
+) {
     groups.forEach { (letter, apps) ->
         if (letter.isNotEmpty()) item("L-$letter", span = full) { LetterHeader(letter, apps.size) }
         // Keyed per view: a new category or sort arrives as a fresh list with its entrance, instead of old rows gliding across into new slots.
-        if (cols == 1) itemsIndexed(apps, key = { _, it -> view + "|" + it.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { i, app -> AppRow(vm, app, i, apps.size, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).reveal(i)) }
+        if (cols == 1) itemsIndexed(apps, key = { _, it -> view + "|" + it.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { i, app ->
+            val mod = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).reveal(i)
+            if (rowContent != null) rowContent(app, i, apps.size, mod, 16.dp) else AppRow(vm, app, i, apps.size, mod)
+        }
         // Wide windows: rows of equal cards that fill their columns exactly, 16dp from the edges and 12dp apart, so no gutter is left over
         else itemsIndexed(apps.chunked(cols), key = { _, row -> view + "|" + row.first().id }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { i, row ->
             Row(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).reveal(i).padding(start = 16.dp, end = 16.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { app -> AppRow(vm, app, 0, 1, Modifier.weight(1f), inset = 0.dp) }
+                row.forEach { app ->
+                    if (rowContent != null) rowContent(app, 0, 1, Modifier.weight(1f), 0.dp)
+                    else AppRow(vm, app, 0, 1, Modifier.weight(1f), inset = 0.dp)
+                }
                 repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
 }
 
-private fun initial(name: String) = java.text.Normalizer.normalize(name.trim().take(1), java.text.Normalizer.Form.NFD).firstOrNull()
+internal fun initial(name: String) = java.text.Normalizer.normalize(name.trim().take(1), java.text.Normalizer.Form.NFD).firstOrNull()
     ?.takeIf { it.isLetter() }?.uppercase() ?: "#"
 
 @Composable
-private fun LetterHeader(letter: String, count: Int) = Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun LetterHeader(letter: String, count: Int) = Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
     val cs = MaterialTheme.colorScheme
     Box(Modifier.size(40.dp).background(cs.primaryContainer, MaterialShapes.Cookie9Sided.toShape()), contentAlignment = Alignment.Center) {
         Text(letter, style = MaterialTheme.typography.titleMediumEmphasized, color = cs.onPrimaryContainer)
     }
     Spacer(Modifier.width(12.dp))
-    Text(if (count == 1) "1 app" else "$count apps", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+    Text(if (count == 1) stringResource(R.string.store_1_app) else stringResource(R.string.store_apps_2, count), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
 }
 
 private class Look(val shape: RoundedPolygon, val bg: Color, val fg: Color, val icon: ImageVector)
@@ -287,13 +305,14 @@ private fun StateBlob(app: AppItem, src: MutableInteractionSource, card: Pair<Ca
 @Composable
 fun AppRow(vm: MainViewModel, app: AppItem, index: Int = 0, count: Int = 1, modifier: Modifier = Modifier, inset: Dp = 16.dp) {
     val s = LocalS.current; val compact = s.compactMode; val fav = app.id in LocalD.current.favorites; val cs = MaterialTheme.colorScheme
+    val lctx = LocalContext.current; val catLabel = localizedCategory(lctx, app.category)
     val card = cardState(app)
     val status = statusTextOf(app, cs, s, card)
     val src = remember { MutableInteractionSource() }
     val shapes = ListItemDefaults.segmentedShapes(index, count)
     val about = if (!compact && s.showAppAbout) remember(app.description) { app.description.replace(SPACES, " ").trim() } else ""
     // Swipe left to favorite (or unfavorite); the row springs back once the heart has filled.
-    SwipeRow(shapes.shape, modifier.padding(horizontal = inset).focusRing(src, shapes.shape), left = SwipeAction(if (fav) Sym.HeartBroken else Sym.Favorite, if (fav) "Remove from favorites" else "Add to favorites",
+    SwipeRow(shapes.shape, modifier.padding(horizontal = inset).focusRing(src, shapes.shape), left = SwipeAction(if (fav) Sym.HeartBroken else Sym.Favorite, if (fav) stringResource(R.string.store_remove_from_favorites) else stringResource(R.string.store_add_to_favorites),
         cs.tertiaryContainer, cs.onTertiaryContainer, removes = false) { vm.toggleFavorite(app.id) }) {
     SegmentedListItem({ vm.haptic(H.SELECTION); vm.selectApp(app, "list") }, shapes, if (compact) CompactRowHeight else Modifier,
         leadingContent = { AppIcon(app, if (compact) 44.dp else 52.dp, from = "list") },
@@ -301,17 +320,17 @@ fun AppRow(vm: MainViewModel, app: AppItem, index: Int = 0, count: Int = 1, modi
         overlineContent = if (compact) null else ({
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(categoryIcon(app.category), null, Modifier.size(14.dp), tint = cs.primary); Spacer(Modifier.width(4.dp))
-                Text(app.category, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(catLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }),
         supportingContent = {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // Compact drops the category line, so its icon rides along here instead
-                    if (compact) { Icon(categoryIcon(app.category), app.category, Modifier.size(14.dp), tint = cs.primary); Spacer(Modifier.width(4.dp)) }
+                    if (compact) { Icon(categoryIcon(app.category), catLabel, Modifier.size(14.dp), tint = cs.primary); Spacer(Modifier.width(4.dp)) }
                     val sortHint = when (vm.sortControl) {
-                        SortOption.MOST_STARRED -> app.stars?.let { "${compactCount(it)} stars" }
-                        SortOption.MOST_DOWNLOADED -> app.downloadCount?.takeIf { it > 0 }?.let { "${compactCount(it)} downloads" }
+                        SortOption.MOST_STARRED -> app.stars?.let { stringResource(R.string.detail_stars, compactCount(it)) }
+                        SortOption.MOST_DOWNLOADED -> app.downloadCount?.takeIf { it > 0 }?.let { stringResource(R.string.detail_downloads_count, compactCount(it)) }
                         SortOption.RECENTLY_UPDATED -> app.availableVersions.maxOfOrNull { it.date.take(10) }?.takeIf { it.isNotEmpty() }
                         else -> null
                     }
@@ -322,13 +341,13 @@ fun AppRow(vm: MainViewModel, app: AppItem, index: Int = 0, count: Int = 1, modi
                 if (!compact && s.showAppAbout && about.isNotEmpty()) AboutPreview(about)
             }
         },
-        onLongClick = { vm.toggleFavorite(app.id) }, onLongClickLabel = if (fav) "Remove from favorites" else "Add to favorites",
+        onLongClick = { vm.toggleFavorite(app.id) }, onLongClickLabel = if (fav) stringResource(R.string.store_remove_from_favorites) else stringResource(R.string.store_add_to_favorites),
         colors = ListItemDefaults.segmentedColors(containerColor = cs.surfaceContainer), contentPadding = if (compact) CompactRowPadding else ListItemDefaults.ContentPadding,
         verticalAlignment = Alignment.CenterVertically, interactionSource = src) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(app.name, Modifier.weight(1f, false), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             AnimatedVisibility(fav, enter = scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()), exit = scaleOut()) {
-                Icon(Sym.Favorite, "Favorite", Modifier.padding(start = 6.dp).size(16.dp), tint = cs.primary)
+                Icon(Sym.Favorite, stringResource(R.string.detail_favorite), Modifier.padding(start = 6.dp).size(16.dp), tint = cs.primary)
             }
         }
     }
@@ -345,7 +364,7 @@ private fun AboutPreview(text: String) {
     Column(Modifier.padding(top = 4.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
         Text(text, maxLines = if (open) 14 else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             onTextLayout = { if (!open) more = it.hasVisualOverflow })
-        if (more || open) Text(if (open) "See less" else "See more...", Modifier.padding(top = 2.dp).clip(Pill).clickable { open = !open }.padding(vertical = 4.dp, horizontal = 2.dp),
+        if (more || open) Text(if (open) stringResource(R.string.store_see_less) else stringResource(R.string.store_see_more), Modifier.padding(top = 2.dp).clip(Pill).clickable { open = !open }.padding(vertical = 4.dp, horizontal = 2.dp),
             style = MaterialTheme.typography.labelLarge, color = cs.primary)
     }
 }
@@ -354,6 +373,7 @@ private fun AboutPreview(text: String) {
 @Composable
 fun AppTile(vm: MainViewModel, app: AppItem, from: String, modifier: Modifier = Modifier, width: Dp? = null) {
     val featured = app.tags.any { it == "Featured" || it == "Editor's Choice" }; val cs = MaterialTheme.colorScheme; val compact = LocalS.current.compactMode
+    val lctx = LocalContext.current
     BoxWithConstraints(modifier.then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())) {
         val w = maxWidth
         Column(Modifier.fillMaxWidth().springClick(onLongClick = { vm.toggleFavorite(app.id) }) { vm.selectApp(app, from) }.padding(if (compact) 6.dp else 8.dp)) {
@@ -362,27 +382,40 @@ fun AppTile(vm: MainViewModel, app: AppItem, from: String, modifier: Modifier = 
             // minLines keeps every tile the same height, so a two-line name scrolling into a lane never changes the lane height and shoves the page.
             val lines = if (compact) 1 else 2
             Text(app.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, minLines = lines, maxLines = lines, overflow = TextOverflow.Ellipsis)
-            Text(if (featured) "Featured" else app.category.ifEmpty { app.size }, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+            Text(if (featured) stringResource(R.string.shizu_sort_featured) else localizedCategory(lctx, app.category).ifEmpty { app.size }, style = MaterialTheme.typography.labelMedium, maxLines = 1,
                 color = if (featured) cs.primary else cs.onSurfaceVariant)
         }
     }
 }
 
-private fun LazyGridScope.collection(vm: MainViewModel, c: StoreCollection, index: Int) {
+internal fun LazyGridScope.storeCollection(
+    vm: MainViewModel,
+    c: StoreCollection,
+    index: Int,
+    onCategory: (String) -> Unit = vm::categoryNavigate,
+    onCategoryCard: ((CategoryCard) -> Unit)? = null,
+    onShowCollectionAll: (StoreCollection) -> Unit = vm::showCollectionAll,
+    onShowAll: () -> Unit = vm::showAll,
+    onUpdateAll: (() -> Unit)? = null,
+) {
     when (c.type) {
         CollectionType.HERO -> if (c.apps.isNotEmpty()) item(c.id, span = full) { Hero(vm, c, Modifier.reveal(index)) }
         CollectionType.BUNDLE -> if (c.apps.isNotEmpty()) item(c.id, span = full) { Spotlight(vm, c, Modifier.reveal(index)) }
-        CollectionType.CATEGORY_CARDS -> if (c.categoryCards.isNotEmpty()) item(c.id, span = full) { Categories(vm, c, Modifier.reveal(index)) }
+        CollectionType.CATEGORY_CARDS -> if (c.categoryCards.isNotEmpty()) item(c.id, span = full) { Categories(vm, c, Modifier.reveal(index), onCategory, onCategoryCard) }
         CollectionType.RECOMMENDATION_BUNDLES -> if (c.bundles.isNotEmpty()) item(c.id, span = full) { Bundles(vm, c, Modifier.reveal(index)) }
         CollectionType.SORTED_GRID -> if (c.apps.isNotEmpty()) {
             item(c.id + "-t", span = full) { SectionTitle(c.title, Modifier.padding(top = 20.dp), c.subtitle) }
             itemsIndexed(c.apps, key = { _, it -> c.id + it.id }) { i, it -> AppTile(vm, it, c.id, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).reveal(i)) }
             val total = c.totalAppCount ?: c.apps.size
-            if (total > c.apps.size) item(c.id + "-all", span = full) { MoreButton("Show all $total apps", vm::showAll) }
+            if (total > c.apps.size) item(c.id + "-all", span = full) { MoreButton(stringResource(R.string.store_show_all_apps, total), onShowAll) }
         }
         CollectionType.RANKED -> if (c.apps.isNotEmpty()) item(c.id, span = full) { Ranked(vm, c, Modifier.reveal(index)) }
         CollectionType.SWIMLANE -> if (c.apps.isNotEmpty()) item(c.id, span = full) {
-            when (c.id) { "updates-available" -> UpdateDeck(vm, c, Modifier.reveal(index)); "recommended_daily" -> Recommended(vm, c, Modifier.reveal(index)); else -> Swimlane(vm, c, Modifier.reveal(index)) }
+            when (c.id) {
+                "updates-available" -> UpdateDeck(vm, c, Modifier.reveal(index), onShowCollectionAll, onUpdateAll)
+                "recommended_daily" -> Recommended(vm, c, Modifier.reveal(index))
+                else -> Swimlane(vm, c, Modifier.reveal(index), onCategory, onShowCollectionAll)
+            }
         }
     }
 }
@@ -391,6 +424,7 @@ private fun LazyGridScope.collection(vm: MainViewModel, c: StoreCollection, inde
 private fun Hero(vm: MainViewModel, c: StoreCollection, modifier: Modifier) = BoxWithConstraints(modifier.padding(top = 8.dp)) {
     val n = c.apps.size
     val pager = rememberPagerState { n.coerceAtLeast(1) }
+    PagerScrollSound(pager, vm, SoundEvent.CARD_ROW_SCROLL, manualOnly = true)
     val s = LocalS.current; val cs = MaterialTheme.colorScheme
     val glide = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
     // Phones: one card at a time. Wider windows: as many whole cards as fit at 420dp or more, sized to fill the row exactly, so no card
@@ -461,10 +495,18 @@ private fun HeroCard(vm: MainViewModel, app: AppItem, from: String, offset: () -
 }
 
 @Composable
-private fun Swimlane(vm: MainViewModel, c: StoreCollection, modifier: Modifier) = Column(modifier.padding(top = 20.dp)) {
+private fun Swimlane(
+    vm: MainViewModel,
+    c: StoreCollection,
+    modifier: Modifier,
+    onCategory: (String) -> Unit = vm::categoryNavigate,
+    onShowCollectionAll: (StoreCollection) -> Unit = vm::showCollectionAll,
+) = Column(modifier.padding(top = 20.dp)) {
     val all = (c.totalAppCount ?: 0) > c.apps.size
-    SectionTitle(c.title, subtitle = c.subtitle, onMore = when { all -> ({ vm.showCollectionAll(c) }); c.filter != null -> ({ vm.categoryNavigate(c.filter) }); else -> null })
-    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp)) {
+    SectionTitle(c.title, subtitle = c.subtitle, onMore = when { all -> ({ onShowCollectionAll(c) }); c.filter != null -> ({ onCategory(c.filter) }); else -> null })
+    val row = rememberLazyListState()
+    HorizontalScrollSound(row, vm, SoundEvent.CARD_ROW_SCROLL)
+    LazyRow(state = row, contentPadding = PaddingValues(horizontal = 12.dp)) {
         items(c.apps, key = { it.id }) { AppTile(vm, it, c.id, width = if (LocalS.current.compactMode) 84.dp else 100.dp) }
     }
 }
@@ -483,12 +525,15 @@ private val RANK_SHAPES = listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Coo
 @Composable
 private fun Ranked(vm: MainViewModel, c: StoreCollection, modifier: Modifier) = Column(modifier.padding(top = 20.dp)) {
     val cs = MaterialTheme.colorScheme
+    val lctx = LocalContext.current
     SectionTitle(c.title, subtitle = c.subtitle)
     // Columns of three; on wider windows a chart short enough to fit shares the row instead of stopping halfway across it
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     val groups = c.apps.chunked(3); val room = maxWidth - 16.dp
     val colW = if (LocalWidthClass.current.wide && groups.size * 296 <= room.value) room / groups.size.coerceAtLeast(1) else 296.dp
-    LazyRow(contentPadding = PaddingValues(horizontal = 8.dp)) {
+    val row = rememberLazyListState()
+    HorizontalScrollSound(row, vm, SoundEvent.CARD_ROW_SCROLL)
+    LazyRow(state = row, contentPadding = PaddingValues(horizontal = 8.dp)) {
         itemsIndexed(groups, key = { i, _ -> i }) { col, group ->
             Column(Modifier.width(colW)) {
                 group.forEachIndexed { k, app ->
@@ -505,7 +550,7 @@ private fun Ranked(vm: MainViewModel, c: StoreCollection, modifier: Modifier) = 
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Sym.StarFilled, null, Modifier.size(14.dp), tint = cs.tertiary); Spacer(Modifier.width(4.dp))
                                 Text(compactCount(app.stars ?: 0), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1)
-                                if (app.category.isNotEmpty()) Text(" · ${app.category}", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (app.category.isNotEmpty()) Text(" · ${localizedCategory(lctx, app.category)}", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -518,22 +563,32 @@ private fun Ranked(vm: MainViewModel, c: StoreCollection, modifier: Modifier) = 
 
 /** Updates as a slim strip, not a hero: overlapping icons, the count and who is waiting, and a one-tap Update all. */
 @Composable
-private fun UpdateDeck(vm: MainViewModel, c: StoreCollection, modifier: Modifier) {
+private fun UpdateDeck(
+    vm: MainViewModel,
+    c: StoreCollection,
+    modifier: Modifier,
+    onShowCollectionAll: (StoreCollection) -> Unit = vm::showCollectionAll,
+    onUpdateAll: (() -> Unit)? = null,
+) {
     val cs = MaterialTheme.colorScheme; val d = LocalD.current
     val n = c.totalAppCount ?: c.apps.size
     // A strip, not a banner: on wide screens it stops at a card's width instead of running the length of the store
     Row(modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp).fillMaxWidth().widthIn(max = 760.dp).clip(RoundedCornerShape(28.dp)).background(cs.surfaceContainer)
-        .clickable { vm.haptic(H.SELECTION); vm.showCollectionAll(c) }.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        .clickable { vm.haptic(H.SELECTION); onShowCollectionAll(c) }.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width((40 + (minOf(3, c.apps.size) - 1) * 22).dp).height(40.dp)) {
             c.apps.take(3).forEachIndexed { i, a -> AppIcon(a, 40.dp, Modifier.offset(x = (i * 22).dp).graphicsLayer { shadowElevation = 2.dp.toPx(); shape = RoundedCornerShape(10.dp) }, from = c.id) }
         }
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
-            Text(if (n == 1) "1 update ready" else "$n updates ready", style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1)
+            Text(if (n == 1) stringResource(R.string.store_1_update_ready) else stringResource(R.string.store_updates_ready, n), style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1)
             Text(c.apps.take(2).joinToString(", ") { it.name } + if (n > 2) " +${n - 2}" else "", style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        FilledTonalButton({ vm.haptic(H.MEDIUM); vm.updates.filter { it.installsHere() && it.platform == c.apps.firstOrNull()?.platform && it.id !in d.activeDownloads && it.id !in d.readyToInstall }.forEach { vm.download(it) } },
-            shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text("Update all") }
+        FilledTonalButton({
+            vm.haptic(H.MEDIUM)
+            if (onUpdateAll != null) onUpdateAll()
+            else vm.updates.filter { it.installsHere() && it.platform == c.apps.firstOrNull()?.platform && it.id !in d.activeDownloads && it.id !in d.readyToInstall }.forEach { vm.download(it) }
+        },
+            shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text(stringResource(R.string.store_update_all)) }
     }
 }
 
@@ -541,9 +596,10 @@ private fun UpdateDeck(vm: MainViewModel, c: StoreCollection, modifier: Modifier
 @Composable
 private fun Recommended(vm: MainViewModel, c: StoreCollection, modifier: Modifier) = Column(modifier.padding(top = 20.dp)) {
     val cs = MaterialTheme.colorScheme
+    val lctx = LocalContext.current
     SectionTitle(c.title, subtitle = c.subtitle)
     HorizontalMultiBrowseCarousel(androidx.compose.material3.carousel.rememberCarouselState { c.apps.size }, preferredItemWidth = 176.dp,
-        Modifier.fillMaxWidth().height(220.dp), itemSpacing = 8.dp, contentPadding = PaddingValues(horizontal = 16.dp)) { i ->
+        Modifier.fillMaxWidth().height(220.dp).horizontalStepScrollSound(vm, SoundEvent.RECOMMENDED_SCROLL, 120.dp), itemSpacing = 8.dp, contentPadding = PaddingValues(horizontal = 16.dp)) { i ->
         val app = c.apps[i]
         val (bg, fg) = iconColor(app)?.let { tonal(it) } ?: (cs.secondaryContainer to cs.onSecondaryContainer)
         val info = carouselItemDrawInfo
@@ -555,7 +611,7 @@ private fun Recommended(vm: MainViewModel, c: StoreCollection, modifier: Modifie
                 alpha = ((info.size - info.minSize) / (info.maxSize - info.minSize).coerceAtLeast(1f)).coerceIn(0f, 1f)
             }) {
                 Text(app.name, style = MaterialTheme.typography.titleMediumEmphasized, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(app.category, style = MaterialTheme.typography.labelMedium, color = fg.copy(.8f), maxLines = 1)
+                Text(localizedCategory(lctx, app.category), style = MaterialTheme.typography.labelMedium, color = fg.copy(.8f), maxLines = 1)
             }
         }
     }
@@ -565,7 +621,7 @@ private fun Recommended(vm: MainViewModel, c: StoreCollection, modifier: Modifie
  *  row in two or three equal columns, so a short list never leaves half the screen empty. */
 @Composable
 private fun Spotlight(vm: MainViewModel, c: StoreCollection, modifier: Modifier) = Column(modifier.padding(top = 20.dp)) {
-    val cs = MaterialTheme.colorScheme; val picks = c.apps.take(6)
+    val cs = MaterialTheme.colorScheme; val picks = c.apps.take(6); val lctx = LocalContext.current
     SectionTitle(c.title, subtitle = c.subtitle)
     @Composable fun Pick(i: Int, app: AppItem, m: Modifier) =
         Row(m.springClick { vm.selectApp(app, c.id) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -574,12 +630,16 @@ private fun Spotlight(vm: MainViewModel, c: StoreCollection, modifier: Modifier)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(app.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOf(app.category, app.size).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                Text(listOf(localizedCategory(lctx, app.category), app.size).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant, maxLines = 1)
             }
         }
-    if (!LocalWidthClass.current.wide) LazyHorizontalGrid(GridCells.Fixed(3), Modifier.fillMaxWidth().height(228.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
-        itemsIndexed(picks, key = { _, it -> it.id }) { i, app -> Pick(i, app, Modifier.width(312.dp)) }
+    if (!LocalWidthClass.current.wide) {
+        val grid = rememberLazyGridState()
+        HorizontalGridScrollSound(grid, vm, SoundEvent.CARD_ROW_SCROLL)
+        LazyHorizontalGrid(GridCells.Fixed(3), Modifier.fillMaxWidth().height(228.dp), state = grid, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            itemsIndexed(picks, key = { _, it -> it.id }) { i, app -> Pick(i, app, Modifier.width(312.dp)) }
+        }
     } else BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         val cols = (maxWidth / 300.dp).toInt().coerceIn(2, 3)
         Column {
@@ -596,29 +656,38 @@ private fun Spotlight(vm: MainViewModel, c: StoreCollection, modifier: Modifier)
 /** Categories as expressive shape blobs that round out while pressed. Bigger on medium and expanded windows, and spread across the
  *  whole row when they all fit, instead of huddling at the start. */
 @Composable
-private fun Categories(vm: MainViewModel, c: StoreCollection, modifier: Modifier) = Column(modifier.padding(top = 20.dp)) {
-    val cs = MaterialTheme.colorScheme; val wide = LocalWidthClass.current.wide
+private fun Categories(
+    vm: MainViewModel,
+    c: StoreCollection,
+    modifier: Modifier,
+    onCategory: (String) -> Unit = vm::categoryNavigate,
+    onCategoryCard: ((CategoryCard) -> Unit)? = null,
+) = Column(modifier.padding(top = 20.dp)) {
+    val cs = MaterialTheme.colorScheme; val wide = LocalWidthClass.current.wide; val lctx = LocalContext.current
     if (c.title.isNotEmpty()) SectionTitle(c.title, subtitle = c.subtitle)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val n = c.categoryCards.size.coerceAtLeast(1)
         val base = if (wide) 112.dp else 88.dp
         val itemW = if (!wide) base else ((maxWidth - 24.dp - 4.dp * (n - 1)) / n).coerceIn(base, 168.dp)
         val blob = if (wide) 88.dp else 72.dp
-        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        val row = rememberLazyListState()
+        HorizontalScrollSound(row, vm, SoundEvent.CARD_ROW_SCROLL)
+        LazyRow(state = row, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(c.categoryCards, key = { _, it -> it.id }) { i, card ->
                 val (bg, fg) = tonal(hex(card.accent, cs.primary))
                 val src = remember { MutableInteractionSource() }; val pressed by src.collectIsPressedAsState()
                 val morph = remember(i) { Morph(BLOB_SHAPES[i % BLOB_SHAPES.size], MaterialShapes.Circle) }
                 val p by animateFloatAsState(if (pressed) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "m")
-                Column(Modifier.width(itemW).springClick(RoundedCornerShape(24.dp), src = src) { vm.categoryNavigate(card.label) }.padding(vertical = 8.dp),
+                Column(Modifier.width(itemW).springClick(RoundedCornerShape(24.dp), src = src) { onCategoryCard?.invoke(card) ?: onCategory(card.label) }.padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(blob).graphicsLayer { rotationZ = p * 30f }.background(bg, MorphShape(morph, p)), contentAlignment = Alignment.Center) {
                         Icon(faIcon(card.icon, Sym.Layers), null, Modifier.size(if (wide) 36.dp else 30.dp).graphicsLayer { rotationZ = -p * 30f }, tint = fg)
                     }
-                    Text(card.label, Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp), style = if (wide) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge,
+                    Text(localizedCategory(lctx, card.label), Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp), style = if (wide) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                    Text("${card.count} apps", style = if (wide) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                    Text(stringResource(R.string.store_apps_3, card.count), style = if (wide) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                 }
+
             }
         }
     }
@@ -635,7 +704,9 @@ private fun Bundles(vm: MainViewModel, c: StoreCollection, modifier: Modifier) =
     val n = c.bundles.size + 1
     val itemW = if (!LocalWidthClass.current.wide) 164.dp else ((maxWidth - 24.dp - 4.dp * (n - 1)) / n).coerceIn(164.dp, 300.dp)
     val box = itemW - 8.dp; val icon = (box - 48.dp) / 2
-    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    val row = rememberLazyListState()
+    HorizontalScrollSound(row, vm, SoundEvent.CARD_ROW_SCROLL)
+    LazyRow(state = row, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         itemsIndexed(c.bundles, key = { _, b -> b.id }) { i, b ->
             val removed = s.removedBundleApps[b.id].orEmpty()
             val count = (b.apps.map { it.id }.filter { it !in removed } + s.extraBundleApps[b.id].orEmpty()).toSet().size
@@ -653,7 +724,7 @@ private fun Bundles(vm: MainViewModel, c: StoreCollection, modifier: Modifier) =
                     b.badge?.let { Badge(Modifier.align(Alignment.TopEnd).padding(12.dp), containerColor = cs.primary, contentColor = cs.onPrimary) { Text(it, Modifier.padding(horizontal = 4.dp)) } }
                 }
                 Text(b.title, Modifier.padding(start = 6.dp, end = 6.dp, top = 10.dp), style = MaterialTheme.typography.titleSmallEmphasized, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("$count apps", Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                Text(stringResource(R.string.store_apps_2, count), Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
             }
         }
         item("create") {
@@ -666,8 +737,8 @@ private fun Bundles(vm: MainViewModel, c: StoreCollection, modifier: Modifier) =
                         Icon(Sym.Add, null, tint = cs.onPrimaryContainer)
                     }
                 }
-                Text("Create bundle", Modifier.padding(start = 6.dp, top = 10.dp), style = MaterialTheme.typography.titleSmallEmphasized)
-                Text("Pick your own apps", Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                Text(stringResource(R.string.store_create_bundle), Modifier.padding(start = 6.dp, top = 10.dp), style = MaterialTheme.typography.titleSmallEmphasized)
+                Text(stringResource(R.string.store_pick_your_own_apps), Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
             }
         }
     }

@@ -1,5 +1,9 @@
 package com.orion.store.ui
 
+import com.orion.store.Lang
+import com.orion.store.R
+
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -20,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
@@ -31,7 +36,9 @@ import com.orion.store.platform.ApkInsights
 import com.orion.store.platform.AppTracker
 import com.orion.store.platform.DhizukuBridge
 import com.orion.store.platform.Downloads
+import com.orion.store.platform.OrionSounds
 import com.orion.store.platform.ResultHost
+import com.orion.store.platform.SoundEvent
 import com.orion.store.platform.WirelessAdb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -54,6 +61,7 @@ private sealed interface ApkStep {
 /** Opens APKs from file managers, browsers and share sheets as a sheet over the app that sent them, then installs them
  *  through the fastest route the user set up: root, Shizuku, Dhizuku or built-in wireless debugging, which skips Android's 24-hour wait. */
 class ApkInstallActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(Lang.wrap(newBase))
     private val tracker by lazy { AppTracker(applicationContext) }
     private var step by mutableStateOf<ApkStep>(ApkStep.Reading)
     private var pending: ((Int, Intent?) -> Unit)? = null
@@ -96,7 +104,7 @@ class ApkInstallActivity : ComponentActivity() {
         step = ApkStep.Reading; insights = null
         lifecycleScope.launch {
             step = withContext(Dispatchers.IO) { runCatching { parse(uri) }.getOrNull() }?.let { ApkStep.Ready(it) }
-                ?: ApkStep.Failed(null, "This file can't be installed", "It isn't a working APK or split bundle (.apks, .xapk, .apkm).")
+                ?: ApkStep.Failed(null, getString(R.string.apkinstall_file_cant_be_installed), getString(R.string.apkinstall_not_working_apk))
             // Wireless debugging connects while the sheet is read, so Install doesn't sit on discovery
             if (step is ApkStep.Ready && (optionRoute(Store.settings.flow.value) ?: route(Store.settings.flow.value)?.first) == "adb") WirelessAdb.warm(applicationContext)
             (step as? ApkStep.Ready)?.apk?.let { a ->
@@ -128,10 +136,10 @@ class ApkInstallActivity : ComponentActivity() {
 
     /** The same order the store uses for its own installs. */
     private fun route(s: Settings): Pair<String, String>? = when {
-        s.rootMode -> "root" to "Installs with root, no prompts and no 24-hour wait"
-        s.useShizuku -> "shizuku" to "Installs through Shizuku, no prompts and no 24-hour wait"
-        s.useDhizuku -> "dhizuku" to "Installs through Dhizuku, no prompts"
-        s.directInstall && WirelessAdb.supported -> "adb" to "Installs instantly through wireless debugging, skipping the 24-hour wait"
+        s.rootMode -> "root" to getString(R.string.apkinstall_route_root)
+        s.useShizuku -> "shizuku" to getString(R.string.apkinstall_route_shizuku)
+        s.useDhizuku -> "dhizuku" to getString(R.string.apkinstall_route_dhizuku)
+        s.directInstall && WirelessAdb.supported -> "adb" to getString(R.string.apkinstall_route_adb)
         else -> null
     }
 
@@ -158,7 +166,7 @@ class ApkInstallActivity : ComponentActivity() {
         val picked = if (withOpts) pickedOptions(opts, optInstaller).also { p -> Store.settings.update { it.copy(installFlags = p) } } else null
         val r = if (regular) null else if (withOpts) optionRoute(s) else route(s)?.first
         if (r == null && !tracker.canRequestInstalls()) {
-            step = ApkStep.Failed(apk, "Allow Orion to install apps", "Turn on \"Allow from this source\" for Orion Store, then come back and tap Install again.")
+            step = ApkStep.Failed(apk, getString(R.string.apkinstall_allow_orion_install), getString(R.string.apkinstall_allow_from_source))
             runCatching { startActivity(tracker.installSettingsIntent()) }; return@launch
         }
         step = ApkStep.Installing(apk)
@@ -175,12 +183,13 @@ class ApkInstallActivity : ComponentActivity() {
         // The system installer reports cancel and failure alike; what is on the phone afterwards is the truth
         val now = withContext(Dispatchers.IO) { tracker.appInfo(apk.pkg) }
         val ok = err == null || (r == null && now.installed && now.versionCode == apk.code && now.versionCode != apk.installedCode)
-        if (ok) { apk.file.delete(); step = ApkStep.Done(apk); return@launch }
+        if (ok) { apk.file.delete(); OrionSounds.play(s, SoundEvent.APP_INSTALL); step = ApkStep.Done(apk); return@launch }
         val msg = err.message.orEmpty()
         if (r == null && "INSTALL_CANCELED" in msg) { step = ApkStep.Ready(apk); return@launch }
         // A connection problem is not an install failure: say what wireless debugging needs instead of a generic error
-        if (r == "adb" && "INSTALL_" !in msg) { step = ApkStep.Failed(apk, "Wireless debugging didn't answer", "${msg.ifBlank { "Orion couldn't reach wireless debugging." }}\n\nTry again, or use Android's installer."); return@launch }
-        val (t, b) = installFailureText(msg, apk.label)
+        if (r == "adb" && "INSTALL_" !in msg) { step = ApkStep.Failed(apk, getString(R.string.apkinstall_wireless_didnt_answer), getString(R.string.apkinstall_wireless_failed_body, msg.ifBlank { getString(R.string.apkinstall_wireless_unreachable) })); OrionSounds.play(s, SoundEvent.INSTALL_BLOCKED); return@launch }
+        val (t, b) = installFailureText(this@ApkInstallActivity, msg, apk.label)
+        OrionSounds.play(s, SoundEvent.INSTALL_BLOCKED)
         step = ApkStep.Failed(apk, t, b)
     }
 
@@ -198,26 +207,26 @@ class ApkInstallActivity : ComponentActivity() {
                         val ins = insights; val need = needed(st.apk); val optR = optionRoute(s)
                         // Everything above the buttons scrolls, so the option list never pushes Install off screen
                         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                            st.apk.clash?.let { c -> val (t, b) = clashText(c, st.apk.label); Note(Sym.GppMaybe, t, b, cs.errorContainer, cs.onErrorContainer) }
+                            st.apk.clash?.let { c -> val (t, b) = clashText(this@ApkInstallActivity, c, st.apk.label); Note(Sym.GppMaybe, t, b, cs.errorContainer, cs.onErrorContainer) }
                             // Refusals Android would only give after the install starts, said before it
                             ins?.let { r ->
                                 val sdk = android.os.Build.VERSION.SDK_INT
-                                if (r.minSdk > sdk) Note(Sym.ErrorOutline, "Needs Android ${ApkInsights.androidName(r.minSdk)}", "This phone runs Android ${ApkInsights.androidName(sdk)}, so Android will refuse this APK.", cs.errorContainer, cs.onErrorContainer)
-                                if (!r.runsHere) Note(Sym.ErrorOutline, "Not built for this phone", "It only carries ${r.abis.joinToString()} code; this phone needs ${android.os.Build.SUPPORTED_ABIS.first()}.", cs.errorContainer, cs.onErrorContainer)
+                                if (r.minSdk > sdk) Note(Sym.ErrorOutline, stringResource(R.string.apkinstall_needs_android, ApkInsights.androidName(r.minSdk)), stringResource(R.string.apkinstall_phone_runs_android_refuse, ApkInsights.androidName(sdk)), cs.errorContainer, cs.onErrorContainer)
+                                if (!r.runsHere) Note(Sym.ErrorOutline, stringResource(R.string.apkinstall_not_built_for_phone), stringResource(R.string.apkinstall_only_carries_code, r.abis.joinToString(), android.os.Build.SUPPORTED_ABIS.first()), cs.errorContainer, cs.onErrorContainer)
                             }
                             val r = route(s)
-                            if (optsOn && optR != null) Note(Sym.Tune, "Beyond install", "Installs through ${when (optR) { "root" -> "root"; "shizuku" -> "Shizuku"; else -> "wireless debugging" }} with the switches below.", cs.secondaryContainer, cs.onSecondaryContainer)
-                            else if (r != null) Note(Sym.Bolt, "Fast install", r.second, cs.secondaryContainer, cs.onSecondaryContainer)
-                            else if (WirelessAdb.supported) Note(Sym.Schedule, "Skip the 24-hour wait", "Android may hold apps from unverified developers for a day. Turn on Skip the 24-hour wait in Orion's settings to install them right away.",
-                                cs.surfaceContainerHigh, cs.onSurface) { TextButton({ startActivity(Intent(this@ApkInstallActivity, OrionActivity::class.java).setData("orionstore://settings/installer".toUri())); finish() }) { Text("Set up") } }
+                            if (optsOn && optR != null) Note(Sym.Tune, stringResource(R.string.guide_beyond_install), stringResource(R.string.apkinstall_beyond_body, when (optR) { "root" -> "root"; "shizuku" -> "Shizuku"; else -> stringResource(R.string.apkinstall_route_name_wireless) }), cs.secondaryContainer, cs.onSecondaryContainer)
+                            else if (r != null) Note(Sym.Bolt, stringResource(R.string.apkinstall_fast_install), r.second, cs.secondaryContainer, cs.onSecondaryContainer)
+                            else if (WirelessAdb.supported) Note(Sym.Schedule, stringResource(R.string.apkinstall_skip_24h_wait), stringResource(R.string.apkinstall_skip_24h_body),
+                                cs.surfaceContainerHigh, cs.onSurface) { TextButton({ startActivity(Intent(this@ApkInstallActivity, OrionActivity::class.java).setData("orionstore://settings/installer".toUri())); finish() }) { Text(stringResource(R.string.apkinstall_set_up)) } }
                             InsightsCard(st.apk, ins)
                             if (optR != null) {
                                 Surface({ optsOn = !optsOn }, Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(20.dp), color = if (optsOn) cs.secondaryContainer else cs.surfaceContainerHigh) {
                                     Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Sym.Tune, null, Modifier.size(22.dp)); Spacer(Modifier.width(12.dp))
                                         Column(Modifier.weight(1f)) {
-                                            Text("Beyond install", style = MaterialTheme.typography.titleSmall)
-                                            Text(if (need.isNotEmpty() && !optsOn) "This APK needs ${need.joinToString { id -> INSTALL_OPTIONS.first { it.id == id }.label.lowercase() }}" else "Downgrade, grant permissions, Play Store install and more",
+                                            Text(stringResource(R.string.guide_beyond_install), style = MaterialTheme.typography.titleSmall)
+                                            Text(if (need.isNotEmpty() && !optsOn) stringResource(R.string.apkinstall_needs_switches, need.joinToString { id -> INSTALL_OPTIONS.first { it.id == id }.label.lowercase() }) else stringResource(R.string.apkinstall_beyond_desc),
                                                 style = MaterialTheme.typography.bodySmall, color = if (need.isNotEmpty() && !optsOn) cs.tertiary else cs.onSurfaceVariant)
                                         }
                                         Switch(optsOn, { optsOn = it })
@@ -232,20 +241,20 @@ class ApkInstallActivity : ComponentActivity() {
                         }
                         FilledTonalButton({ step = ApkStep.Scan(st.apk, com.orion.store.platform.VtScan(tracker, "apk:${st.apk.pkg}", st.apk.label, st.apk.pkg, s.virusTotalApiKey)) },
                             modifier = Modifier.fillMaxWidth().padding(top = 16.dp), shapes = ButtonDefaults.shapes()) {
-                            Icon(Sym.Security, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Scan with VirusTotal")
+                            Icon(Sym.Security, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.detail_scan_with_virustotal))
                         }
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton({ finish() }, modifier = Modifier.weight(1f).heightIn(min = ButtonDefaults.MediumContainerHeight), shapes = ButtonDefaults.shapes()) { Text("Cancel") }
+                            OutlinedButton({ finish() }, modifier = Modifier.weight(1f).heightIn(min = ButtonDefaults.MediumContainerHeight), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.common_cancel)) }
                             Button({ install(st.apk, s) }, modifier = Modifier.weight(1f).heightIn(min = ButtonDefaults.MediumContainerHeight), shapes = ButtonDefaults.shapes()) {
                                 Icon(Sym.InstallMobile, null); Spacer(Modifier.width(8.dp))
-                                Text(when { st.apk.installed == null -> "Install"; st.apk.installedCode != null && st.apk.code > st.apk.installedCode -> "Update"; else -> "Reinstall" }, maxLines = 1)
+                                Text(when { st.apk.installed == null -> stringResource(R.string.apkinstall_install); st.apk.installedCode != null && st.apk.code > st.apk.installedCode -> stringResource(R.string.apkinstall_update); else -> stringResource(R.string.apkinstall_reinstall) }, maxLines = 1)
                             }
                         }
                     }
                     is ApkStep.Inspect -> {
                         Header(st.apk)
                         insights?.let { r -> Column(Modifier.weight(1f, fill = false).padding(top = 8.dp).verticalScroll(rememberScrollState())) { InspectPage(r) } }
-                        TextButton({ step = ApkStep.Ready(st.apk) }, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Back to install") }
+                        TextButton({ step = ApkStep.Ready(st.apk) }, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text(stringResource(R.string.apkinstall_back_to_install)) }
                     }
                     // Your own VirusTotal key, saved with the store's: checks the exact file before it goes in
                     is ApkStep.Scan -> {
@@ -255,22 +264,22 @@ class ApkInstallActivity : ComponentActivity() {
                                 save = { k -> Store.settings.update { it.copy(virusTotalApiKey = k) } }, revoke = { Store.settings.update { it.copy(virusTotalApiKey = "") }; st.vt.reset(); st.vt.view = com.orion.store.platform.VtView.KEY },
                                 open = { tracker.open(it) }, onDone = { step = ApkStep.Ready(st.apk) })
                         }
-                        if (st.vt.view != com.orion.store.platform.VtView.SCANNING) TextButton({ step = ApkStep.Ready(st.apk) }, Modifier.fillMaxWidth()) { Text("Back to install") }
+                        if (st.vt.view != com.orion.store.platform.VtView.SCANNING) TextButton({ step = ApkStep.Ready(st.apk) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.apkinstall_back_to_install)) }
                     }
                     is ApkStep.Installing -> {
                         Header(st.apk)
                         Row(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            LoadingIndicator(Modifier.size(40.dp)); Spacer(Modifier.width(12.dp)); Text("Installing...", style = MaterialTheme.typography.titleMedium)
+                            LoadingIndicator(Modifier.size(40.dp)); Spacer(Modifier.width(12.dp)); Text(stringResource(R.string.apkinstall_installing), style = MaterialTheme.typography.titleMedium)
                         }
                     }
                     is ApkStep.Done -> {
                         Header(st.apk)
-                        Note(Sym.CheckCircle, "Installed", "${st.apk.label} is ready. If it's in the Orion catalog, Orion keeps it updated from now on.", cs.primaryContainer, cs.onPrimaryContainer)
+                        Note(Sym.CheckCircle, stringResource(R.string.apkinstall_installed), stringResource(R.string.apkinstall_installed_body, st.apk.label), cs.primaryContainer, cs.onPrimaryContainer)
                         Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton({ finish() }, modifier = Modifier.weight(1f).heightIn(min = ButtonDefaults.MediumContainerHeight), shapes = ButtonDefaults.shapes()) { Text("Done") }
+                            OutlinedButton({ finish() }, modifier = Modifier.weight(1f).heightIn(min = ButtonDefaults.MediumContainerHeight), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.xtra_done)) }
                             packageManager.getLaunchIntentForPackage(st.apk.pkg)?.let { li ->
                                 Button({ runCatching { startActivity(li) }; finish() }, modifier = Modifier.weight(1f).heightIn(min = ButtonDefaults.MediumContainerHeight), shapes = ButtonDefaults.shapes()) {
-                                    Icon(Sym.OpenInNew, null); Spacer(Modifier.width(8.dp)); Text("Open")
+                                    Icon(Sym.OpenInNew, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.myapps_open))
                                 }
                             }
                         }
@@ -279,9 +288,9 @@ class ApkInstallActivity : ComponentActivity() {
                         st.apk?.let { Header(it) }
                         Note(Sym.ErrorOutline, st.title, st.body, cs.errorContainer, cs.onErrorContainer)
                         Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton({ finish() }, modifier = Modifier.weight(1f).heightIn(min = ButtonDefaults.MediumContainerHeight), shapes = ButtonDefaults.shapes()) { Text("Close") }
+                            OutlinedButton({ finish() }, modifier = Modifier.weight(1f).heightIn(min = ButtonDefaults.MediumContainerHeight), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.xtra_close)) }
                             st.apk?.let { a -> Button({ install(a, s, regular = route(s) != null) }, modifier = Modifier.weight(1f).heightIn(min = ButtonDefaults.MediumContainerHeight), shapes = ButtonDefaults.shapes()) {
-                                Text(if (route(s) != null) "Use Android's installer" else "Try again", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(if (route(s) != null) stringResource(R.string.apkinstall_use_android_installer) else stringResource(R.string.apkinstall_try_again), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             } }
                         }
                     }
@@ -300,10 +309,10 @@ class ApkInstallActivity : ComponentActivity() {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Sym.Science, null, Modifier.size(22.dp)); Spacer(Modifier.width(12.dp))
-                    Text("Inside this APK", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    if (r == null) LoadingIndicator(Modifier.size(24.dp)) else Icon(Sym.ChevronRight, "See everything", tint = cs.onSurfaceVariant)
+                    Text(stringResource(R.string.guide_inside_this_apk), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    if (r == null) LoadingIndicator(Modifier.size(24.dp)) else Icon(Sym.ChevronRight, stringResource(R.string.apkinstall_see_everything), tint = cs.onSurfaceVariant)
                 }
-                if (r == null) { Text("Reading its code, libraries and permissions...", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant); return@Column }
+                if (r == null) { Text(stringResource(R.string.apkinstall_reading_code), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant); return@Column }
                 InsightChips(r, Modifier.padding(top = 10.dp))
             }
         }
@@ -318,9 +327,9 @@ class ApkInstallActivity : ComponentActivity() {
             Column(Modifier.weight(1f)) {
                 Text(a.label, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(a.pkg, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(a.version.ifBlank { null }?.let { "Version $it" }, a.installed?.let { "installed $it" }).joinToString(" · "),
+                Text(listOfNotNull(if (a.version.isBlank()) null else stringResource(R.string.apkinstall_version, a.version), if (a.installed == null) null else stringResource(R.string.apkinstall_installed_version, a.installed)).joinToString(" · "),
                     style = MaterialTheme.typography.labelLarge, color = cs.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${CatalogProcessor.formatSize(a.file.length())} · ${if (a.installed == null) "New app" else if (a.installedCode != null && a.code < a.installedCode) "Older than installed" else "Update"}",
+                Text("${CatalogProcessor.formatSize(a.file.length())} · ${if (a.installed == null) stringResource(R.string.apkinstall_new_app) else if (a.installedCode != null && a.code < a.installedCode) stringResource(R.string.apkinstall_older_than_installed) else stringResource(R.string.apkinstall_update)}",
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
         }
@@ -372,48 +381,48 @@ fun InspectPage(r: ApkInsights.Report) {
         Text(value, style = ty.labelLarge, color = if (warn) cs.tertiary else cs.onSurfaceVariant, maxLines = 2)
     }
 
-    Section("Built with") {
-        if (r.frameworks.isEmpty()) Text("Plain Android: Java or Kotlin with Android's own views.", style = ty.bodyMedium)
+    Section(stringResource(R.string.apkinstall_built_with)) {
+        if (r.frameworks.isEmpty()) Text(stringResource(R.string.apkinstall_plain_android), style = ty.bodyMedium)
         else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { r.frameworks.forEach { InsightChip(Sym.Layers, it) } }
-        Text("${r.dexCount} dex file${if (r.dexCount == 1) "" else "s"} · ${"%,d".format(r.classCount)} classes", style = ty.bodySmall, color = cs.onSurfaceVariant)
+        Text(stringResource(R.string.apkinstall_dex_classes, r.dexCount, if (r.dexCount == 1) "" else "s", "%,d".format(r.classCount)), style = ty.bodySmall, color = cs.onSurfaceVariant)
     }
-    Section("Compatibility") {
-        Line("Minimum", "Android ${ApkInsights.androidName(r.minSdk)} (API ${r.minSdk})", warn = r.minSdk > sdk, sub = if (r.minSdk > sdk) "This phone runs Android ${ApkInsights.androidName(sdk)}" else null)
-        Line("Target", "Android ${ApkInsights.androidName(r.targetSdk)} (API ${r.targetSdk})", warn = sdk >= 34 && r.targetSdk < 24,
-            sub = if (sdk >= 34 && r.targetSdk < 24) "Android blocks apps this old. Beyond install has Bypass target SDK block" else null)
-        if (r.compileSdk > 0) Line("Compiled with", "API ${r.compileSdk}")
-        Line("Processor", if (r.abis.isEmpty()) "Any" else r.abis.joinToString { abiShort(it) }, warn = !r.runsHere,
-            sub = if (r.abis.isEmpty()) "No native code, so it runs on every phone" else if (r.runsHere) "Runs on this phone (${phone.filter { it in r.abis }.joinToString { abiShort(it) }})" else "Won't run on this phone")
+    Section(stringResource(R.string.apkinstall_compatibility)) {
+        Line(stringResource(R.string.apkinstall_minimum), stringResource(R.string.apkinstall_android_api, ApkInsights.androidName(r.minSdk), r.minSdk), warn = r.minSdk > sdk, sub = if (r.minSdk > sdk) stringResource(R.string.apkinstall_phone_runs_android, ApkInsights.androidName(sdk)) else null)
+        Line(stringResource(R.string.apkinstall_target), stringResource(R.string.apkinstall_android_api, ApkInsights.androidName(r.targetSdk), r.targetSdk), warn = sdk >= 34 && r.targetSdk < 24,
+            sub = if (sdk >= 34 && r.targetSdk < 24) stringResource(R.string.apkinstall_target_block_sub) else null)
+        if (r.compileSdk > 0) Line(stringResource(R.string.apkinstall_compiled_with), stringResource(R.string.apkinstall_api, r.compileSdk))
+        Line(stringResource(R.string.apkinstall_processor), if (r.abis.isEmpty()) stringResource(R.string.apkinstall_any) else r.abis.joinToString { abiShort(it) }, warn = !r.runsHere,
+            sub = if (r.abis.isEmpty()) stringResource(R.string.apkinstall_no_native_runs_everywhere) else if (r.runsHere) stringResource(R.string.apkinstall_runs_on_this_phone, phone.filter { it in r.abis }.joinToString { abiShort(it) }) else stringResource(R.string.apkinstall_wont_run))
         r.pageReady?.let { ok ->
-            Line("16 KB pages", if (ok) "Ready" else "${r.unaligned.size} not ready", warn = !ok,
-                sub = if (ok) "Every 64-bit library works on Android 15+ phones with 16 KB memory pages" else "Phones with 16 KB pages run it in compatibility mode or refuse it: ${r.unaligned.joinToString { it.name }.take(160)}")
+            Line(stringResource(R.string.apkinstall_16kb_pages), if (ok) stringResource(R.string.apkinstall_ready) else stringResource(R.string.apkinstall_not_ready_count, r.unaligned.size), warn = !ok,
+                sub = if (ok) stringResource(R.string.apkinstall_16kb_ready_sub) else stringResource(R.string.apkinstall_16kb_not_ready_sub, r.unaligned.joinToString { it.name }.take(160)))
         }
-        if (r.debuggable || r.testOnly) Line("Build", listOfNotNull("Debuggable".takeIf { r.debuggable }, "Test only".takeIf { r.testOnly }).joinToString(" · "), warn = true,
-            sub = if (r.testOnly) "Needs Allow test builds in Beyond install" else null)
+        if (r.debuggable || r.testOnly) Line(stringResource(R.string.apkinstall_build), listOfNotNull(if (r.debuggable) stringResource(R.string.apkinstall_debuggable) else null, if (r.testOnly) stringResource(R.string.apkinstall_test_only) else null).joinToString(" · "), warn = true,
+            sub = if (r.testOnly) stringResource(R.string.apkinstall_needs_test_builds) else null)
     }
-    Section("Trackers") {
-        if (r.trackers.isEmpty()) Text("None of the known tracker SDKs were found in its code.", style = ty.bodyMedium)
+    Section(stringResource(R.string.apkinstall_trackers)) {
+        if (r.trackers.isEmpty()) Text(stringResource(R.string.apkinstall_no_trackers_code), style = ty.bodyMedium)
         else r.trackers.forEach { (n, c) -> Line(n, c, warn = c == "Ads" || c == "Attribution") }
-        Text("Checked offline against tracker signatures, the way Exodus Privacy does.", style = ty.bodySmall, color = cs.onSurfaceVariant)
+        Text(stringResource(R.string.apkinstall_trackers_offline_note), style = ty.bodySmall, color = cs.onSurfaceVariant)
     }
-    Section("Permissions · ${r.perms.size}") {
-        if (r.perms.isEmpty()) Text("Asks for nothing.", style = ty.bodyMedium)
+    Section(stringResource(R.string.apkinstall_permissions_count, r.perms.size)) {
+        if (r.perms.isEmpty()) Text(stringResource(R.string.apkinstall_asks_for_nothing), style = ty.bodyMedium)
         (if (allPerms) r.perms else r.perms.take(8)).forEach { p ->
-            Line(ApkInsights.permLabel(p.name), listOfNotNull("New".takeIf { p.isNew }, "Sensitive".takeIf { p.dangerous }).joinToString(" · "), warn = p.dangerous, sub = p.name)
+            Line(ApkInsights.permLabel(p.name), listOfNotNull(if (p.isNew) stringResource(R.string.apkinstall_new) else null, if (p.dangerous) stringResource(R.string.apkinstall_sensitive) else null).joinToString(" · "), warn = p.dangerous, sub = p.name)
         }
-        if (r.perms.size > 8) TextButton({ allPerms = !allPerms }) { Text(if (allPerms) "Show fewer" else "Show all ${r.perms.size}") }
+        if (r.perms.size > 8) TextButton({ allPerms = !allPerms }) { Text(if (allPerms) stringResource(R.string.apkinstall_show_fewer) else stringResource(R.string.apkinstall_show_all_count, r.perms.size)) }
     }
-    Section("Components") {
-        r.components.forEach { c -> Line(c.kind, "${c.total}" + if (c.exported > 0) " · ${c.exported} open to other apps" else "") }
+    Section(stringResource(R.string.apkinstall_components)) {
+        r.components.forEach { c -> Line(c.kind, "${c.total}" + if (c.exported > 0) stringResource(R.string.apkinstall_exported_suffix, c.exported) else "") }
     }
-    if (r.libs.isNotEmpty()) Section("Native libraries · ${r.libs.size}") {
+    if (r.libs.isNotEmpty()) Section(stringResource(R.string.apkinstall_native_libraries_count, r.libs.size)) {
         (if (allLibs) r.libs else r.libs.take(8)).forEach { l ->
             val bad = l.abi in ApkInsights.ABI64 && l.align != null && l.align < ApkInsights.PAGE_16K
-            Line(l.name, "${abiShort(l.abi)} · ${CatalogProcessor.formatSize(l.size)}", warn = bad, sub = listOfNotNull(l.known, "Not 16 KB aligned".takeIf { bad }).joinToString(" · ").ifEmpty { null })
+            Line(l.name, "${abiShort(l.abi)} · ${CatalogProcessor.formatSize(l.size)}", warn = bad, sub = listOfNotNull(l.known, if (bad) stringResource(R.string.apkinstall_not_16kb_aligned) else null).joinToString(" · ").ifEmpty { null })
         }
-        if (r.libs.size > 8) TextButton({ allLibs = !allLibs }) { Text(if (allLibs) "Show fewer" else "Show all ${r.libs.size}") }
+        if (r.libs.size > 8) TextButton({ allLibs = !allLibs }) { Text(if (allLibs) stringResource(R.string.apkinstall_show_fewer) else stringResource(R.string.apkinstall_show_all_count, r.libs.size)) }
     }
-    Section("Size") {
+    Section(stringResource(R.string.apkinstall_size)) {
         val total = r.sizes.sumOf { it.second }.coerceAtLeast(1)
         r.sizes.forEach { (g, b) ->
             Column {
@@ -423,10 +432,10 @@ fun InspectPage(r: ApkInsights.Report) {
         }
     }
     r.signer?.let { sig ->
-        Section("Signature") {
-            Line("SHA-256", if (r.debugSigned) "Debug key" else "", warn = r.debugSigned, sub = if (r.debugSigned) "Signed with Android's public debug key, so anyone can sign an update for it" else null)
+        Section(stringResource(R.string.guide_signature)) {
+            Line("SHA-256", if (r.debugSigned) stringResource(R.string.apkinstall_debug_key) else "", warn = r.debugSigned, sub = if (r.debugSigned) stringResource(R.string.apkinstall_debug_key_sub) else null)
             Text(sig, style = ty.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = cs.onSurfaceVariant)
-            TextButton({ clip.setText(androidx.compose.ui.text.AnnotatedString(sig)) }) { Icon(Sym.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Copy") }
+            TextButton({ clip.setText(androidx.compose.ui.text.AnnotatedString(sig)) }) { Icon(Sym.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.common_copy)) }
         }
     }
 }
@@ -436,10 +445,10 @@ fun InspectPage(r: ApkInsights.Report) {
 fun InsightChips(r: ApkInsights.Report, modifier: Modifier = Modifier) =
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         r.frameworks.forEach { InsightChip(Sym.Layers, it) }
-        InsightChip(Sym.Android, "Target Android ${ApkInsights.androidName(r.targetSdk)}")
-        InsightChip(Sym.Memory, if (r.abis.isEmpty()) "No native code" else r.abis.joinToString(" · ") { abiShort(it) }, warn = !r.runsHere)
-        r.pageReady?.let { InsightChip(if (it) Sym.CheckCircle else Sym.WarningAmber, if (it) "16 KB ready" else "Not 16 KB ready", warn = !it) }
-        InsightChip(Sym.Radar, when (r.trackers.size) { 0 -> "No trackers found"; 1 -> "1 tracker"; else -> "${r.trackers.size} trackers" }, warn = r.trackers.isNotEmpty())
-        InsightChip(Sym.Policy, "${r.perms.size} permissions" + r.newPerms.size.takeIf { it > 0 }?.let { " · $it new" }.orEmpty(), warn = r.newPerms.any { it.dangerous })
-        if (r.debuggable || r.debugSigned) InsightChip(Sym.BugReport, "Debug build", warn = true)
+        InsightChip(Sym.Android, stringResource(R.string.apkinstall_target_android, ApkInsights.androidName(r.targetSdk)))
+        InsightChip(Sym.Memory, if (r.abis.isEmpty()) stringResource(R.string.apkinstall_no_native_code) else r.abis.joinToString(" · ") { abiShort(it) }, warn = !r.runsHere)
+        r.pageReady?.let { InsightChip(if (it) Sym.CheckCircle else Sym.WarningAmber, if (it) stringResource(R.string.apkinstall_16kb_ready) else stringResource(R.string.apkinstall_not_16kb_ready), warn = !it) }
+        InsightChip(Sym.Radar, when (r.trackers.size) { 0 -> stringResource(R.string.apkinstall_no_trackers_found); 1 -> stringResource(R.string.apkinstall_one_tracker); else -> stringResource(R.string.apkinstall_trackers_count, r.trackers.size) }, warn = r.trackers.isNotEmpty())
+        InsightChip(Sym.Policy, stringResource(R.string.apkinstall_permissions_chip, r.perms.size) + r.newPerms.size.takeIf { it > 0 }?.let { stringResource(R.string.apkinstall_new_suffix, it) }.orEmpty(), warn = r.newPerms.any { it.dangerous })
+        if (r.debuggable || r.debugSigned) InsightChip(Sym.BugReport, stringResource(R.string.apkinstall_debug_build), warn = true)
     }
