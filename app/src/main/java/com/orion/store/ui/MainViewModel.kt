@@ -715,7 +715,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun hydrateInstalled() {
         val installed = s.installedVersions.keys
         if (installed.isEmpty()) return
-        val targets = allApps().filter { it.id in installed && it.availableVersions.isEmpty() && !it.id.startsWith("shizu:") && !it.id.startsWith("magisk:") }
+        // Every installed app is re-resolved, also those that already carry versions from the disk cache: boot keeps the last known releases, so skipping them would pin an app to the version it had when it was last opened
+        val targets = allApps().filter { it.id in installed && !it.id.startsWith("shizu:") && !it.id.startsWith("magisk:") }
         if (targets.isEmpty()) return
         val resolved = withContext(Dispatchers.IO) {
             targets.mapNotNull { resolveReleases(it) }.associateBy { it.id }

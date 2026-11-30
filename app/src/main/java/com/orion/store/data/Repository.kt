@@ -212,6 +212,8 @@ class Repository(private val ctx: Context) {
     suspend fun loadCatalog(s: Settings, manual: Boolean, withMirror: Boolean = true): CatalogLoad {
         val useDev = s.devConfigEnabled; val remote = useDev || s.useRemoteJson
         val ts = System.currentTimeMillis().toString(); val a = Attempt()
+        // A refresh must see releases published since the last load, so the per-session release buckets are dropped
+        bucketCache.clear()
         if (!remote) return if (s.loadLocalData) CatalogLoad(embeddedApps(), null, null, "Disabled") else CatalogLoad(null, null, null, "Disabled & Blocked Local", failed = true)
         var devError: String? = null
         if (useDev) {
