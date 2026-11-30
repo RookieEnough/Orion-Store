@@ -974,7 +974,17 @@ private data class SubDraft(
     val manualKeyword: Boolean = false, val name: String = "", val description: String = "", val icon: String = "", val repoUrl: String = "", val keyword: String = "apk",
     val packageName: String = "", val category: String = "Utility", val manualCategory: Boolean = false, val topics: List<String> = emptyList(), val author: String = "", val downloadUrl: String = "",
     val autoName: String = "", val autoDesc: String = "", val autoPkg: String = "", val autoStatus: String = "idle", val autoMsg: String = "",
-    val autoIcon: String = "", val autoShots: List<String> = emptyList(), val autoKeyword: String = "",
+    val autoIcon: String = "", val autoShots: List<String> = emptyList(), val autoKeyword: String = "", val autoAuthor: String = "",
+)
+
+/** Drops what the last repo fetch filled in (and only that), so removing or changing the URL leaves the form as the user left it, not as the repo did. */
+private fun SubDraft.clearAuto() = copy(
+    name = if (name == autoName) "" else name, description = if (description == autoDesc) "" else description,
+    packageName = if (packageName == autoPkg) "" else packageName, author = if (author == autoAuthor) "" else author,
+    icon = if (icon == autoIcon) "" else icon, shots = if (shots == autoShots) emptyList() else shots,
+    keyword = if (autoKeyword.isNotEmpty() && keyword == autoKeyword) "apk" else keyword, manualKeyword = if (autoKeyword.isNotEmpty() && keyword == autoKeyword) false else manualKeyword,
+    category = if (manualCategory) category else "Utility", topics = emptyList(),
+    autoName = "", autoDesc = "", autoPkg = "", autoAuthor = "", autoIcon = "", autoShots = emptyList(), autoKeyword = "", autoStatus = "idle", autoMsg = "",
 )
 
 // Note: draft lives for the process like the web's sessionStorage; persist to disk if users lose long drafts to process death.
@@ -1021,15 +1031,16 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
     val source = remember(f.repoUrl, f.mode, platform) { if (repoForm && (tv || f.mode == "manual") && f.repoUrl.isNotBlank()) parseRepoSource(f.repoUrl) else null }
     var lastKey by remember { mutableStateOf("") }
     LaunchedEffect(source) {
-        val src = source ?: run { lastKey = ""; f = f.copy(autoStatus = "idle", autoMsg = ""); return@LaunchedEffect }
+        val src = source ?: run { lastKey = ""; if (f.autoStatus != "idle") f = f.clearAuto(); return@LaunchedEffect }
         val key = "${src.provider}:${src.domain.orEmpty()}:${src.repoPath}"; if (key == lastKey) return@LaunchedEffect
+        if (lastKey.isNotEmpty()) f = f.clearAuto()
         f = f.copy(autoStatus = "loading", autoMsg = ctx.getString(R.string.community_detecting_description_package_name_icon_and_screenshots))
         delay(650)
         runCatching { detectRepo(src, s.orbitTokens(), preferTv = tv) }.onSuccess { d ->
             lastKey = key
             val p = f
             f = p.copy(
-                author = if (d.author != null && p.author.isEmpty()) d.author else p.author,
+                author = if (d.author != null && (p.author.isEmpty() || p.author == p.autoAuthor)) d.author else p.author, autoAuthor = d.author ?: p.autoAuthor,
                 name = if (d.name != null && (p.name.isEmpty() || p.name == p.autoName)) d.name else p.name,
                 description = if (d.description != null && (p.description.isEmpty() || p.description == p.autoDesc)) d.description else p.description,
                 packageName = if (d.packageName != null && (p.packageName.isEmpty() || p.packageName == p.autoPkg)) d.packageName else p.packageName,
@@ -1117,7 +1128,7 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
     val shotsDone = f.shots.size >= 3 || f.allowNoShots
     val sectionsDone = if (obtainium) listOf(f.json.isNotBlank(), f.oIcon.isNotBlank(), shotsDone)
         else listOf(if (android) f.repoUrl.isNotBlank() else if (tv) f.repoUrl.isNotBlank() || f.downloadUrl.isNotBlank() else f.downloadUrl.isNotBlank(), f.name.isNotBlank() && f.author.isNotBlank(), f.description.isNotBlank() && f.icon.isNotBlank()) +
-            (if (repoForm) listOf(!android || f.packageName.isNotBlank()) else emptyList()) + shotsDone
+            (if (repoForm) listOf(if (android) f.packageName.isNotBlank() else f.packageName.isNotBlank() || f.downloadUrl.isNotBlank()) else emptyList()) + shotsDone
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SubmitHero(platform, rank, rankIcon, cooldown, sectionsDone.count { it }, sectionsDone.size)
         if (android) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
