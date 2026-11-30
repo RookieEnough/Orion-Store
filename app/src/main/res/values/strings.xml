@@ -468,6 +468,7 @@
     <string name="detail_reclaiming_space_for_you">Reclaiming space for you</string>
     <string name="detail_report_an_issue">Report an issue</string>
     <string name="detail_request_app_change">Request app change</string>
+    <string name="detail_other_versions_and_builds">Other versions and builds</string>
     <string name="detail_scan_with_virustotal">Scan with VirusTotal</string>
     <string name="detail_scrubbing_bits">Scrubbing bits...</string>
     <string name="detail_select_architecture">Select architecture</string>

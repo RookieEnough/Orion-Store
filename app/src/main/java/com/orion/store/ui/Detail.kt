@@ -233,6 +233,13 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                                 }
                             }
                             if (installed && android && !isMagisk) DropdownMenuItem({ Text(stringResource(R.string.detail_uninstall)) }, { more = false; vm.uninstall(app) }, leadingIcon = { Icon(Sym.Delete, null) })
+                            // Once installed the main button is Open, so the version and build pickers need their own way in
+                            if (installed && android && !isMagisk && !unavailable && (app.availableVersions.size > 1 || app.variants.filter(::isInstallableVariant).size > 1)) {
+                                DropdownMenuItem({ Text(stringResource(R.string.detail_other_versions_and_builds)) }, {
+                                    more = false; vm.haptic(H.SELECTION)
+                                    if (app.availableVersions.size > 1) versions = true else variants = true
+                                }, leadingIcon = { Icon(Sym.History, null) })
+                            }
                             if (installed && !isMagisk) {
                                 val managed = isManaged(app.id, s)
                                 DropdownMenuItem({ Text(if (managed) stringResource(R.string.new_don_t_manage_with_orion) else stringResource(R.string.new_manage_with_orion)) }, {
