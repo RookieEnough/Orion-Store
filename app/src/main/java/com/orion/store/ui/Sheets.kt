@@ -703,8 +703,8 @@ fun ChangeRequestSheet(vm: MainViewModel, app: AppItem, onDismiss: () -> Unit) =
         vm.submissionCooldown?.let { err = ctx.getString(R.string.sheets_next_request_available_in, it); vm.haptic(H.WARNING); return }
         validateChange(ctx, f, value).takeIf { it.isNotEmpty() }?.let { err = it; vm.haptic(H.ERROR); return }
         if (ref.isNotBlank()) urlError(ctx, ref).takeIf { it.isNotEmpty() }?.let { err = ctx.getString(R.string.sheets_evidence_link, it); vm.haptic(H.ERROR); return }
-        val v: Any = if (f.kind == "urls") splitUrls(value) else value.trim()
-        issueUrl = appUpdateIssueUrl(app, englishFieldLabel(f), current, value, reason, ref, appUpdatePayloadJson(app, f.key, v))
+        val v: Any = if (f.kind == "urls") splitUrls(value) else if (f.key == "platform") canonicalPlatform(value).orEmpty() else value.trim()
+        issueUrl = appUpdateIssueUrl(app, englishFieldLabel(f), current, if (f.key == "platform") v.toString() else value, reason, ref, appUpdatePayloadJson(app, f.key, v))
         err = ""; view = "ready"; vm.haptic(H.SUCCESS)
     }
     if (view != "pick") SheetTitle(stringResource(R.string.sheets_app_update, app.platform), Sym.EditNote, app.name)

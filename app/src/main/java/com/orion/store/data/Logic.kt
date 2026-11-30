@@ -453,6 +453,7 @@ private val COMMON_FIELDS = listOf(
     ChangeField("repoUrl", "Repository URL", "Main repository or website", "Source", "url"), ChangeField("githubRepo", "GitHub repository", "owner/repo or URL", "Source", "text"),
     ChangeField("gitlabRepo", "GitLab project", "Group/project or URL", "Source", "text"), ChangeField("codebergRepo", "Codeberg repository", "owner/repo or URL", "Source", "text"),
     ChangeField("officialSite", "Official website", "Product page", "Source", "url"), ChangeField("category", "Category", "Store category", "Catalog", "text"),
+    ChangeField("platform", "Platform", "Android, TV or PC", "Catalog", "text"),
 )
 fun changeFields(platform: String) = if (platform == Platform.ANDROID) COMMON_FIELDS + listOf(
     ChangeField("releaseKeyword", "Release asset keyword", "Unique APK filename word", "Android", "text"),
@@ -464,7 +465,7 @@ fun currentFieldValue(ctx: Context, app: AppItem, key: String): String = when (k
     else -> when (key) {
         "name" -> app.name; "author" -> app.author; "description" -> app.description; "icon" -> app.icon; "downloadUrl" -> app.downloadUrl
         "repoUrl" -> app.repoUrl; "githubRepo" -> app.githubRepo; "gitlabRepo" -> app.gitlabRepo; "codebergRepo" -> app.codebergRepo
-        "officialSite" -> app.officialSite; "category" -> app.category; "releaseKeyword" -> app.releaseKeyword; "packageName" -> app.packageName; else -> null
+        "officialSite" -> app.officialSite; "category" -> app.category; "platform" -> app.platform; "releaseKeyword" -> app.releaseKeyword; "packageName" -> app.packageName; else -> null
     }?.takeIf { it.isNotEmpty() && it != "#" } ?: ctx.getString(R.string.field_none)
 }
 
@@ -482,13 +483,20 @@ fun validateChange(ctx: Context, f: ChangeField, v: String): String {
     if (t.isEmpty()) return ctx.getString(R.string.field_error_enter_corrected_value)
     if (f.kind == "url") return urlError(ctx, t)
     if (f.kind == "urls") { val u = splitUrls(t); return if (u.isEmpty()) ctx.getString(R.string.field_error_add_screenshot_url) else u.firstOrNull { urlError(ctx, it).isNotEmpty() }?.let { urlError(ctx, it) } ?: "" }
+    // Anything but Android, TV or PC is not a platform the catalog knows, so it is asked for again
+    if (f.key == "platform" && canonicalPlatform(t) == null) return ctx.getString(R.string.field_error_enter_corrected_value)
     if (f.key == "packageName" && !Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$").matches(t)) return ctx.getString(R.string.field_error_valid_package_name)
     return ""
 }
 
+/** "tv", " TV " and "Tv" all mean the catalog's TV platform; null when the text names none of the three. */
+fun canonicalPlatform(v: String) = listOf(Platform.ANDROID, Platform.TV, Platform.PC).firstOrNull { it.equals(v.trim(), true) }
+
 fun appUpdatePayloadJson(app: AppItem, field: String, value: Any): String {
     val v = if (value is List<*>) value.joinToString(",", "[", "]") { "\"${jsonEsc(it.toString())}\"" } else "\"${jsonEsc(value.toString())}\""
-    return "{\n  \"id\": \"${jsonEsc(app.id)}\",\n  \"platform\": \"${jsonEsc(app.platform)}\",\n  \"$field\": $v\n}"
+    // The payload names the app's current platform; a platform correction carries the new one instead, never both
+    val platformLine = if (field == "platform") "" else "  \"platform\": \"${jsonEsc(app.platform)}\",\n"
+    return "{\n  \"id\": \"${jsonEsc(app.id)}\",\n$platformLine  \"$field\": $v\n}"
 }
 private fun jsonEsc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
 
