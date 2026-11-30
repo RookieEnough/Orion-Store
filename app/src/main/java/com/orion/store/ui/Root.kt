@@ -486,9 +486,11 @@ fun Header(vm: MainViewModel) {
             }) { Icon(Sym.Settings, stringResource(R.string.root_settings)) }
         }
         val p = s.userProfile
+        // Same fallback as leaderboardSync: a profile carrying only avatarId still renders its own avatar
+        val headerAvatarUrl = p?.avatarUrl ?: p?.avatarId?.let { id -> CHARACTERS.firstOrNull { it.id == id }?.url }
         IconButton(vm::openProfileStats) {
             Box(Modifier.size(34.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
-                if (!p?.avatarUrl.isNullOrEmpty()) AsyncImage(pngAvatar(p.avatarUrl), stringResource(R.string.root_profile), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (!headerAvatarUrl.isNullOrEmpty()) AsyncImage(pngAvatar(headerAvatarUrl), stringResource(R.string.root_profile), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 else Text(p?.name?.firstOrNull()?.uppercase() ?: "U", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Black, color = cs.onSecondaryContainer)
             }
         }

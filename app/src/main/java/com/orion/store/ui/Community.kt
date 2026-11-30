@@ -639,7 +639,9 @@ private fun CountStat(icon: androidx.compose.ui.graphics.vector.ImageVector, c: 
 @Composable
 private fun ProfileView(vm: MainViewModel, s: Settings, d: DataState, openBadges: () -> Unit) {
     val profile = s.userProfile
-    var picker by remember { mutableStateOf(false) }; var temp by remember { mutableStateOf(AVATAR_CHOICES[0]) }; var name by rememberSaveable { mutableStateOf("") }
+    // Seed the pre-identity pick (and the avatarUrl-less profile fallback) with the saved avatar, not the default one
+    val savedAvatar = profile?.avatarId?.let { id -> AVATAR_CHOICES.firstOrNull { it.id == id } } ?: profile?.avatarUrl?.let { u -> AVATAR_CHOICES.firstOrNull { it.url == u } }
+    var picker by remember { mutableStateOf(false) }; var temp by remember { mutableStateOf(savedAvatar ?: AVATAR_CHOICES[0]) }; var name by rememberSaveable { mutableStateOf("") }
     val showcased = PROFILE_BADGES.filter { it in s.showcasedBadges && badgeUnlocked(it, s) }.take(3)
     val unlocked = PROFILE_BADGES.count { badgeUnlocked(it, s) }
     fun pick(a: Avatar) {
@@ -647,7 +649,9 @@ private fun ProfileView(vm: MainViewModel, s: Settings, d: DataState, openBadges
         picker = false; vm.haptic(H.SELECTION)
     }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        PilotCard(s, profile?.name ?: name, profile?.avatarUrl ?: temp.url) { picker = !picker; vm.haptic(H.LIGHT) }
+        // A profile saved with only avatarId (no URL) still shows its own avatar instead of falling back to the default pick
+        val cardAvatarUrl = profile?.avatarUrl ?: savedAvatar?.url ?: temp.url
+        PilotCard(s, profile?.name ?: name, cardAvatarUrl) { picker = !picker; vm.haptic(H.LIGHT) }
         Text(stringResource(R.string.community_tilt_or_drag_the_card_tap), Modifier.fillMaxWidth(), style = ty.labelMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
         AnimatedVisibility(picker, enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(), exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
