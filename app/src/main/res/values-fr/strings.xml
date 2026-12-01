@@ -65,7 +65,7 @@
     <string name="about_resets">Réinitialisations : %1$s</string>
     <string name="about_return_to_base">Retour à la base</string>
     <string name="about_reveal_token">Révéler le jeton</string>
-    <string name="about_secrets_safety">Secrets et sécurité</string>
+    <string name="about_secrets_safety">Secrets &amp; Sécurité</string>
     <string name="about_show_token">Afficher le jeton</string>
     <string name="about_signal_lost">Signal perdu</string>
     <string name="about_simulate_protocol_debug">" Simuler le protocole (débogage)"</string>
