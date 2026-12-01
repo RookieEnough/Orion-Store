@@ -2235,7 +2235,7 @@
     <string name="settings_scan_no_screenshots_provided">Aucune capture d’écran fournie</string>
     <string name="settings_selected">Sélectionné</string>
     <string name="settings_sending_your_identity_to">Envoi de votre identité à %1$s...</string>
-    <string name="settings_sentinel">Sentinel</string>
+    <string name="settings_sentinel">Sentinelle</string>
     <string name="settings_status_connected">Connecté</string>
     <string name="settings_status_failed">échec</string>
     <string name="settings_status_idle">inactif</string>
@@ -2460,7 +2460,7 @@
     <string name="guide_orbit_settings_desc">Tout Orbite réuni au même endroit : visibilité de l\'onglet, tri par défaut, préversions globales, délai avant publication et jetons.</string>
     <string name="guide_pre_releases">Préversions</string>
     <string name="guide_pre_releases_desc">Incluez Beta, Alpha et Nightly dans Orion Store ou Orbite dès qu\'elles dépassent la stable, ou gardez uniquement les versions stables.</string>
-    <string name="guide_relay_shizuku">Relay</string>
+    <string name="guide_relay_shizuku">Relais</string>
     <string name="guide_relay_shizuku_desc">Découvrez une sélection d\'applications Android optimisées pour Shizuku proposée par awesome-shizuku, avec téléchargement direct des fichiers APK, captures d\'écran, guides d\'utilisation de Shizuku et la possibilité de les ajouter à Orbit d\'un simple clic.</string>
     <string name="guide_right_build_desc_30">Orion choisit l\'APK adapté au processeur de votre téléphone, simplifie les variantes (ARMv7a, ARMv8a, Universel, TV) et vous laisse changer librement.</string>
     <string name="guide_share_with_library_desc_30">Appuyez longuement sur une appli Orbite pour la partager : le formulaire est prérempli pour en faire profiter tout le monde et vous gagnez des XP.</string>
@@ -2818,7 +2818,7 @@
     <string name="cat_productivity">Productivité</string>
     <string name="cat_reading">Lecture</string>
     <string name="cat_security">Sécurité</string>
-    <string name="cat_social">Social</string>
+    <string name="cat_social">Réseaux sociaux</string>
     <string name="cat_system">Système</string>
     <string name="cat_tools">Outils</string>
     <string name="cat_utilities">Utilitaires</string>
