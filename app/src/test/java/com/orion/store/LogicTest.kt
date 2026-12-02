@@ -967,4 +967,13 @@ class LogicTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test fun normalizeVersionDropsParenthesizedBuildMetadata() {
+        assertEquals("17.3.0", normalizeVersion("17.3.0(17306000)"))
+        assertEquals("17.3.0", normalizeVersion("v17.3.0 (17306000)"))
+        assertEquals("4.3.4.4445", normalizeVersion("4.3.4-4445(12)"))
+        assertEquals("1.2.3", normalizeVersion("1.2.3[456]"))
+        assertTrue(compareVersions("17.4.0", "17.3.0(17306000)") > 0)
+        assertTrue(isSameVersion("17.3.0", "17.3.0(17306000)"))
+    }
 }

@@ -31,6 +31,7 @@ fun sha256Hex(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").d
  */
 fun normalizeVersion(v: String?): String {
     var s = (v ?: "").lowercase().trim().removePrefix("v").substringBefore('+')
+        .replace(Regex("""\([^)]*\)|\[[^\]]*]"""), "").substringBefore('(').substringBefore('[')
     val dash = s.indexOf('-')
     if (dash > 0) {
         val tail = s.substring(dash + 1)
