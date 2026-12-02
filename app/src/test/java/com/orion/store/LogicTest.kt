@@ -392,6 +392,8 @@ class LogicTest {
         assertEquals("Universal", CatalogProcessor.determineArch("App-x86_64.apk"))
         assertEquals("ARMv7a", CatalogProcessor.determineArch("App-arm-release.apk"))
         assertEquals("TV", CatalogProcessor.determineArch("SmartTube-arm64-tv.apk"))
+        assertEquals("ARMv8a", CatalogProcessor.determineArch("MJ PDF v3.2.1 APK (ARM 64, supports 99% of phones)"))
+        assertEquals("ARMv7a", CatalogProcessor.determineArch("MJ PDF v3.2.1 APK (armeabi-v7a)"))
         val reveraAssets = listOf(
             Triple("Revera-1.0.8-ARMv7.apk", "https://x/armv7.apk", 100L),
             Triple("Revera-1.0.8-ARMv8.apk", "https://x/armv8.apk", 110L),

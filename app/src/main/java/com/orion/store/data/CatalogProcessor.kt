@@ -36,10 +36,13 @@ object CatalogProcessor {
 
     private val TV_WORD = Regex("""(?:^|[^a-z])(?:android[-_ ]?tv|atv|tv)(?:$|[^a-z])""", RegexOption.IGNORE_CASE)
     private val ARM_WORD = Regex("""(?:^|[^a-z])arm(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
+    /** "ARM 64", "ARM-64", "arm_64": a spaced name that the plain "arm64" check misses and ARM_WORD would read as 32-bit. */
+    private val ARM_64_WORD = Regex("""(?:^|[^a-z])arm[ _-]64(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
+    private val X86_NAME = Regex("""(?:^|[^a-z0-9])(?:x86|x64|i[36]86|amd64)(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
 
     fun determineArch(name: String): String = name.lowercase().let {
         val hasTv = TV_WORD.containsMatchIn(it)
-        val isArm64 = "arm64" in it || "aarch64" in it || "v8a" in it || "armv8" in it || "arm-v8" in it || "arm_v8" in it || "arm8" in it
+        val isArm64 = "arm64" in it || "aarch64" in it || "v8a" in it || "armv8" in it || "arm-v8" in it || "arm_v8" in it || "arm8" in it || ARM_64_WORD.containsMatchIn(it)
         val isArmv7 = "armeabi" in it || "armv7" in it || "arm-v7" in it || "arm_v7" in it || "arm7" in it || "v7a" in it || ARM_WORD.containsMatchIn(it)
         when {
             hasTv -> "TV"
@@ -260,7 +263,7 @@ object CatalogProcessor {
             val stream = detectStream(assets[0].first, r.tag, r.prerelease, r.name)
             val tagV = r.tag.takeIf { it.lowercase() !in setOf("latest", "all") }?.let(::extractVersion)
             val ver = extractVersion(assets[0].first) ?: tagV ?: extractVersion(r.name) ?: r.date.ifEmpty { now }.substringBefore('T')
-            val variants = assets.map { (n, u, s) -> AppVariant(determineArch(n), u, s, n) }.sortedBy { ARCH_ORDER[it.arch] ?: 4 }
+            val variants = assets.map { (n, u, s) -> AppVariant(determineArch(n), u, s, n) }.sortedWith(compareBy({ ARCH_ORDER[it.arch] ?: 4 }, { if (X86_NAME.containsMatchIn(it.name)) 1 else 0 }))
             VersionOption(stream, ver, r.date.substringBefore('T'), variants, r.tag) to dateMillis(r.date)
         }
         if (versions.isEmpty()) return app
