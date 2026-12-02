@@ -179,6 +179,26 @@ class LogicTest {
         assertEquals(c, json.decodeFromString(CatalogCache.serializer(), json.encodeToString(CatalogCache.serializer(), c)))
     }
 
+    @Test fun carryVersionsKeepsDownloadCount() {
+        // A mirror that answered once, then a refresh that could not read it: the storefront keeps the last known total
+        val old = CatalogProcessor.processItem(
+            AppItem(id = "a", name = "A", githubRepo = "o/r", downloadCount = 1234),
+            mapOf("o/r" to listOf(CatalogProcessor.Release("v2", "v2", false, "2026-12-01T00:00:00Z",
+                listOf(Triple("a.apk", "https://x/a.apk", 42L), downloads = 1234)))),
+        )
+        assertTrue(old.downloadCount != null && old.availableVersions.isNotEmpty())
+        val fresh = AppItem(id = "a", name = "A", githubRepo = "o/r")
+        val carried = CatalogProcessor.carryVersions(listOf(fresh), listOf(old)).single()
+        assertEquals(1234L, carried.downloadCount)
+        assertEquals(old.availableVersions, carried.availableVersions)
+        // A fresh pass that has its own count still wins
+        val replaced = CatalogProcessor.carryVersions(
+            listOf(fresh.copy(downloadCount = 99, availableVersions = old.availableVersions)),
+            listOf(old),
+        ).single()
+        assertEquals(99L, replaced.downloadCount)
+    }
+
     @Test fun webCarryOver() {
         val s = webSettingsImport("""{"state":{"adWatchCount":42,"unlockedBadges":["Dino Rookie"],"theme":"dark","isLegend":true},"version":0}""", Settings())
         assertEquals(42, s.adWatchCount); assertEquals(listOf("Dino Rookie"), s.unlockedBadges); assertEquals("dark", s.theme); assertTrue(s.isLegend)

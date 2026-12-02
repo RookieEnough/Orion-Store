@@ -236,6 +236,9 @@ object CatalogProcessor {
                 variants = p.variants,
                 availableVersions = p.availableVersions,
                 size = if (a.size.isNotEmpty() && a.size != "Varies") a.size else p.size,
+                // Counts come from the mirror tier. A refresh that lost the mirror keeps the last known total
+                // instead of wiping the storefront counters until the next good pass.
+                downloadCount = p.downloadCount ?: a.downloadCount,
             )
         }
     }
