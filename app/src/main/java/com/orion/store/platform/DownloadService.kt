@@ -195,6 +195,8 @@ object Downloads {
         if (existing > 0) rb.header("Range", "bytes=$existing-")
         val call = client.newCall(rb.build()).also { calls[name] = it }
         call.execute().use { r ->
+            if (existing > 0 && r.code == 416) { temp.delete(); return R.RETRY }
+            if (r.code == 408 || r.code == 429 || r.code >= 500) return R.RETRY
             if (r.code >= 400 || r.body.contentType()?.toString()?.contains("text/html") == true) return R.FATAL
             var total = r.body.contentLength(); val resume = r.code == 206
             if (resume) total += existing else existing = 0
