@@ -137,9 +137,14 @@ object Orbit {
             .replace(Regex("[^a-z0-9._/-]"), "").take(120)
     }
 
-    private fun bearer(token: String) = if (token.isNotEmpty()) mapOf("Authorization" to "Bearer $token") else emptyMap()
-    private fun codebergAuth(token: String) = if (token.isNotEmpty()) mapOf("Authorization" to "token $token") else emptyMap()
-    private fun gitlabAuth(token: String) = if (token.isNotEmpty()) mapOf("PRIVATE-TOKEN" to token) else emptyMap()
+    private fun bearer(token: String) = token.trim().takeIf { it.isNotEmpty() }?.let { mapOf("Authorization" to "Bearer $it") }.orEmpty()
+    private fun codebergAuth(token: String) = token.trim().takeIf { it.isNotEmpty() }?.let { mapOf("Authorization" to "token $it") }.orEmpty()
+    private fun gitlabAuth(token: String) = token.trim().takeIf { it.isNotEmpty() }?.let { mapOf("PRIVATE-TOKEN" to it) }.orEmpty()
+
+    private suspend inline fun <T> withPublicFallback(auth: Map<String, String>, block: (Map<String, String>) -> T): T =
+        try { block(auth) } catch (e: HttpError) {
+            if (e.code == 401 && auth.isNotEmpty()) block(emptyMap()) else throw e
+        }
 
     // region releases, per source
     suspend fun fetchRawReleases(o: OrbitApp, tokens: HostTokens): List<CatalogProcessor.Release> = releases(o, tokens)
@@ -151,17 +156,19 @@ object Orbit {
             val auth = bearer(tokens.github)
             val allowZip = releases(o)
             try {
-                val list = gitReleases(json.parseToJsonElement(Net.text("https://api.github.com/repos/${p.repoPath}/releases?per_page=30", auth, noStore = true)), allowZip)
-                // Only ask /releases/latest when multiple stable candidates or verifyLatestTag need disambiguation, saving ~50% API quota
-                val stableCount = list.count { !it.prerelease }
-                if (stableCount <= 1 && list.isNotEmpty() && !o.verifyLatestTag) list
-                else {
-                    val latestObj = runCatching { json.parseToJsonElement(Net.text("https://api.github.com/repos/${p.repoPath}/releases/latest", auth, noStore = true)) as? JsonObject }.getOrNull()
-                    val latest = latestObj?.str("tag_name").orEmpty()
-                    if (latest.isEmpty()) list else {
-                        val marked = list.map { it.pastLatest(latest) }
-                        if (marked.any { it.tag == latest }) marked
-                        else marked + gitReleases(JsonArray(listOf(latestObj!!)), allowZip)
+                withPublicFallback(auth) { h ->
+                    val list = gitReleases(json.parseToJsonElement(Net.text("https://api.github.com/repos/${p.repoPath}/releases?per_page=30", h, noStore = true)), allowZip)
+                    // Only ask /releases/latest when multiple stable candidates or verifyLatestTag need disambiguation, saving ~50% API quota
+                    val stableCount = list.count { !it.prerelease }
+                    if (stableCount <= 1 && list.isNotEmpty() && !o.verifyLatestTag) list
+                    else {
+                        val latestObj = runCatching { json.parseToJsonElement(Net.text("https://api.github.com/repos/${p.repoPath}/releases/latest", h, noStore = true)) as? JsonObject }.getOrNull()
+                        val latest = latestObj?.str("tag_name").orEmpty()
+                        if (latest.isEmpty()) list else {
+                            val marked = list.map { it.pastLatest(latest) }
+                            if (marked.any { it.tag == latest }) marked
+                            else marked + gitReleases(JsonArray(listOf(latestObj!!)), allowZip)
+                        }
                     }
                 }
             } catch (e: HttpError) {
@@ -169,8 +176,16 @@ object Orbit {
                 githubWebReleases(p.repoPath, allowZip).ifEmpty { throw e }
             }
         }
-        OrbitSource.CODEBERG, OrbitSource.FORGEJO -> repoPath(o.url)!!.let { gitReleases(json.parseToJsonElement(Net.text("https://codeberg.org/api/v1/repos/${it.repoPath}/releases?limit=30", codebergAuth(tokens.codeberg), noStore = true)), releases(o)) }
-        OrbitSource.GITLAB -> repoPath(o.url)!!.let { r -> gitlab(json.parseToJsonElement(GitlabPace.text("https://${r.domain}/api/v4/projects/${enc(r.repoPath)}/releases?per_page=10", gitlabAuth(tokens.gitlab))), releases(o)) }
+        OrbitSource.CODEBERG, OrbitSource.FORGEJO -> repoPath(o.url)!!.let { p ->
+            withPublicFallback(codebergAuth(tokens.codeberg)) { h ->
+                gitReleases(json.parseToJsonElement(Net.text("https://codeberg.org/api/v1/repos/${p.repoPath}/releases?limit=30", h, noStore = true)), releases(o))
+            }
+        }
+        OrbitSource.GITLAB -> repoPath(o.url)!!.let { r ->
+            withPublicFallback(gitlabAuth(tokens.gitlab)) { h ->
+                gitlab(json.parseToJsonElement(GitlabPace.text("https://${r.domain}/api/v4/projects/${enc(r.repoPath)}/releases?per_page=10", h)), releases(o))
+            }
+        }
         OrbitSource.FDROID -> {
             val official = FDROID.find(o.url)
             if (official != null) fdroid("https://f-droid.org", official.groupValues[1])

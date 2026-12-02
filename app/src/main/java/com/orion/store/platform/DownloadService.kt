@@ -236,7 +236,7 @@ object AssetAuth {
     }
 
     fun arm(s: Settings, orbit: List<OrbitApp>) {
-        github = s.githubToken; gitlab = s.gitlabToken; codeberg = s.codebergToken
+        github = s.githubToken.trim(); gitlab = s.gitlabToken.trim(); codeberg = s.codebergToken.trim()
         gitlabHosts = orbit.mapNotNull { o ->
             if (Orbit.sourceOf(o.url) != OrbitSource.GITLAB) null else runCatching { java.net.URI(o.url).host?.lowercase() }.getOrNull()
         }.toSet() + "gitlab.com"
