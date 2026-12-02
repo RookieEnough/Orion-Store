@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
@@ -67,6 +68,12 @@
             <intent-filter>
                 <action android:name="android.intent.action.SHOW_APP_INFO" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- Share repository or app URLs directly into Orion Store / Orbit -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
         <!-- "Install with Orion": APKs opened from file managers, browsers and share sheets land on this sheet, on top of the app that sent them -->
@@ -257,6 +264,18 @@
         <service android:name="com.unity3d.ads.adplayer.AdTaskRemovalDetectionService" tools:node="remove" />
         <receiver android:name="androidx.work.impl.background.systemalarm.RescheduleReceiver" tools:node="remove" />
         <service android:name=".platform.DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".platform.CacheCleanerService"
+            android:exported="true"
+            android:label="@string/cache_cleaner_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/cache_cleaner_service" />
+        </service>
         <receiver android:name=".platform.AdbPairReceiver" android:exported="false" />
         <service android:name=".AutoUpdateJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".InstallReceiver" android:exported="false" />

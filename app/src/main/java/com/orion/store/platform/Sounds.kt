@@ -110,9 +110,12 @@ object OrionSounds {
         }
         loader.execute {
             runCatching {
+                // Media, not sonification: screen recorders capture the media stream, so tagging these
+                // as assistance sounds made every recording silent. They now follow the media volume,
+                // which is where a UI sound belongs.
                 val attrs = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
                 val sp = SoundPool.Builder()
                     .setMaxStreams(4)

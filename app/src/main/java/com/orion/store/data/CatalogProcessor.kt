@@ -50,10 +50,14 @@ object CatalogProcessor {
     }
 
     private val VERSION_NOISE = listOf("armeabi-v7a", "arm64-v8a", "x86_64", "x86", "v7a", "v8a", "-all", "_all", "-universal", "_universal", "universal", ".apks", ".xapk", ".apkm", ".apk", "release", "mod", "beta", "alpha", "nightly", "debug")
-    private val VERSION = Regex("v?(\\d+(?:\\.\\d+)+)")
+    private val PRERELEASE_SUFFIX = Regex("[-._]?(?:beta|alpha|nightly|debug)(?:\\.?\\d+)?")
+    // The trailing group keeps a build number: "4.3.4-4445" must not collapse to "4.3.4", or every
+    // nightly of a release reads as the same build.
+    private val VERSION = Regex("v?(\\d+(?:\\.\\d+)+(?:[-._]\\d+)*)")
     private val REPO_HOST = Regex("^https?://(www\\.)?(github\\.com|gitlab\\.com|codeberg\\.org)/")
     fun extractVersion(s: String?): String? {
         var c = s?.lowercase()?.trim() ?: return null
+        c = PRERELEASE_SUFFIX.replace(c, "")
         VERSION_NOISE.forEach { c = c.replace(it, "") }
         return VERSION.find(c)?.groupValues?.get(1)?.replace('-', '.')
     }
@@ -65,12 +69,14 @@ object CatalogProcessor {
         return "${if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()} ${units[i]}"
     }
 
+    private val DEV_PRERELEASE = Regex("""(^|[^a-z])dev\d*([^a-z]|$)""")
+
     fun detectStream(file: String, tag: String, prerelease: Boolean, title: String = ""): String {
         val t = "$file $tag $title".lowercase()
         return when {
             listOf("nightly", "daily", "snapshot").any { it in t } -> "Nightly"
             listOf("alpha", "canary", "debug").any { it in t } -> "Alpha"
-            listOf("beta", "preview", "rc", "pre").any { it in t } || prerelease -> "Beta"
+            listOf("beta", "preview", "rc", "pre").any { it in t } || prerelease || DEV_PRERELEASE.containsMatchIn(t) -> "Beta"
             else -> "Stable"
         }
     }
@@ -99,15 +105,18 @@ object CatalogProcessor {
         val a = runCatching { json.decodeFromJsonElement(AppItem.serializer(), coerce(o)) }.getOrNull() ?: return null
         val plat = normalizePlatform(a.platform).let { if (it == Platform.ANDROID && a.tags.any { t -> t.lowercase() in PC_TAGS }) Platform.PC else it }
         val cat = a.category.trim().ifEmpty { "Utility" }.let { it.first().uppercase() + it.drop(1).lowercase() }
+        val resolvedVer = a.latestVersion.takeIf { it.isNotBlank() && !it.equals("Latest", ignoreCase = true) }
+            ?: a.version.takeIf { it.isNotBlank() && !it.equals("Latest", ignoreCase = true) }
+            ?: "Latest"
         return a.copy(
             id = a.id.ifEmpty { a.packageName?.ifEmpty { null } ?: a.name }, category = cat, platform = plat, tags = a.tags.filter { it.isNotEmpty() },
-            icon = sanitizeUrl(a.icon).let { if (it == "#") "" else it }, version = a.version.ifEmpty { "Latest" }, latestVersion = a.latestVersion.ifEmpty { "Latest" },
+            icon = sanitizeUrl(a.icon).let { if (it == "#") "" else it }, version = a.version.ifEmpty { resolvedVer }, latestVersion = resolvedVer,
             downloadUrl = sanitizeUrl(a.downloadUrl), screenshots = a.screenshots.map(::sanitizeUrl).filter { it != "#" }, availableVersions = emptyList(),
         )
     }
 
     // region mirror
-    class Release(val tag: String, val name: String, val prerelease: Boolean, val date: String, val assets: List<Triple<String, String, Long?>>, val downloads: Long = 0, val channel: String? = null)
+    class Release(val tag: String, val name: String, val prerelease: Boolean, val date: String, val assets: List<Triple<String, String, Long?>>, val downloads: Long = 0, val channel: String? = null, val notes: String? = null)
 
     fun parseMirror(root: JsonElement?): Map<String, List<Release>> = (root as? JsonObject)?.mapNotNull { (k, v) -> releasesOf(v)?.let { k.lowercase() to it } }?.toMap().orEmpty()
 
@@ -127,7 +136,8 @@ object CatalogProcessor {
                 if (!keep) null else { got += count; Triple(n, u, (ao["size"] as? JsonPrimitive)?.longOrNull) }
             }
             if (assets.isEmpty()) null
-            else Release(s("tag_name"), s("name"), (o["prerelease"] as? JsonPrimitive)?.booleanOrNull ?: false, s("published_at").ifEmpty { s("created_at") }, assets, got)
+            else Release(s("tag_name"), s("name"), (o["prerelease"] as? JsonPrimitive)?.booleanOrNull ?: false, s("published_at").ifEmpty { s("created_at") }, assets, got,
+                notes = s("body").ifEmpty { null })
         }
     }
 
@@ -200,7 +210,8 @@ object CatalogProcessor {
                 else { got += count; Triple(n, url, (ao["s"] as? JsonPrimitive)?.longOrNull) }
             }
             if (assets.isEmpty()) null
-            else Release(tag, s("n").ifEmpty { tag }, s("p") == "1" || s("p").equals("true", ignoreCase = true), epochIso(s("d").toLongOrNull()), assets, got)
+            else Release(tag, s("n").ifEmpty { tag }, s("p") == "1" || s("p").equals("true", ignoreCase = true), epochIso(s("d").toLongOrNull()), assets, got,
+                notes = s("x").ifEmpty { null })
         }
     }
 
@@ -208,13 +219,24 @@ object CatalogProcessor {
     private fun epochIso(seconds: Long?): String =
         if (seconds == null || seconds <= 0) "" else runCatching { Instant.ofEpochSecond(seconds).toString() }.getOrDefault("")
 
-    /** A refresh whose mirror failed keeps each app's last known releases instead of marking the whole catalog unavailable, while new and edited apps still come through. */
+    /** A refresh whose mirror failed keeps each app's last known releases instead of marking the whole catalog unavailable, while new and edited apps still come through with their fresh version and size. */
     fun carryVersions(fresh: List<AppItem>, old: List<AppItem>): List<AppItem> {
         val prev = old.filter { it.availableVersions.isNotEmpty() }.associateBy { it.id }
         if (prev.isEmpty()) return fresh
         return fresh.map { a ->
             val p = prev[a.id]?.takeIf { a.availableVersions.isEmpty() } ?: return@map a
-            a.copy(version = p.version, latestVersion = p.latestVersion, downloadUrl = p.downloadUrl, variants = p.variants, availableVersions = p.availableVersions, size = p.size)
+            val rawOnly = a.version == "Latest" && a.latestVersion == "Latest" && a.size.isEmpty()
+            val unchanged = a.version == p.version && a.latestVersion == p.latestVersion &&
+                (a.size.isEmpty() || a.size == "Varies" || a.size == p.size)
+            if (!rawOnly && !unchanged) return@map a
+            a.copy(
+                version = if (rawOnly) p.version else a.version,
+                latestVersion = if (rawOnly) p.latestVersion else a.latestVersion,
+                downloadUrl = p.downloadUrl,
+                variants = p.variants,
+                availableVersions = p.availableVersions,
+                size = if (a.size.isNotEmpty() && a.size != "Varies") a.size else p.size,
+            )
         }
     }
 
@@ -246,8 +268,12 @@ object CatalogProcessor {
         val def = latest.firstOrNull { it.type == "Stable" } ?: latest.first()
         val v0 = def.variants.firstOrNull()
         val counted = releases.sumOf { it.downloads }.takeIf { it > 0 }
+        // The newest release's notes travel with the data, so the detail sheet no longer depends on a
+        // rate-limited per-app API call to fill "What's new".
+        val notes = releases.firstNotNullOfOrNull { it.notes?.takeIf { n -> n.isNotBlank() } } ?: app.releaseNotes
         return app.copy(version = def.version, latestVersion = def.version, downloadUrl = v0?.url?.ifEmpty { null } ?: "#", variants = def.variants,
-            availableVersions = latest, size = v0?.size?.let(::formatSize) ?: app.size, downloadCount = counted ?: app.downloadCount)
+            availableVersions = latest, size = v0?.size?.takeIf { it > 0L }?.let(::formatSize) ?: app.size, downloadCount = counted ?: app.downloadCount,
+            releaseNotes = notes)
     }
     // endregion
 

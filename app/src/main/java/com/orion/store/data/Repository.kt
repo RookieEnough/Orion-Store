@@ -101,7 +101,8 @@ object Net {
     data class Page(val url: String, val code: Int, val type: String, val body: String)
 
     suspend fun text(url: String, headers: Map<String, String> = emptyMap(), noStore: Boolean = false, c: OkHttpClient = client): String = withContext(Dispatchers.IO) {
-        val rb = Request.Builder().url(url); headers.forEach(rb::header); if (noStore) rb.header("Cache-Control", "no-store")
+        val rb = Request.Builder().url(url); headers.forEach(rb::header)
+        if (noStore) rb.cacheControl(CacheControl.FORCE_NETWORK).header("Cache-Control", "no-store")
         c.newCall(rb.build()).execute().use { r -> val b = r.body.string(); if (!r.isSuccessful) throw HttpError(r.code, b); b }
     }
 
@@ -169,7 +170,14 @@ class Repository(private val ctx: Context) {
     fun embeddedApps(): JsonElement = json.parseToJsonElement(ctx.assets.open("local_apps.json").bufferedReader().use { it.readText() })
 
     private val cache = AtomicFile(File(ctx.filesDir, "catalog.json"))
-    fun cached(): CatalogCache? = runCatching { json.decodeFromString(CatalogCache.serializer(), cache.readFully().decodeToString()) }.getOrNull()
+    fun cached(): CatalogCache? = runCatching {
+        val decoded = json.decodeFromString(CatalogCache.serializer(), cache.readFully().decodeToString())
+        decoded.copy(apps = decoded.apps.map { a ->
+            if (a.latestVersion.equals("Latest", ignoreCase = true) && a.version.isNotBlank() && !a.version.equals("Latest", ignoreCase = true)) {
+                a.copy(latestVersion = a.version)
+            } else a
+        })
+    }.getOrNull()
     fun saveCache(c: CatalogCache) {
         val out = cache.startWrite()
         runCatching { out.write(json.encodeToString(CatalogCache.serializer(), c).toByteArray()); cache.finishWrite(out) }.onFailure { cache.failWrite(out) }
@@ -179,6 +187,14 @@ class Repository(private val ctx: Context) {
     /** Parsed buckets, kept for the session. A bucket holds a few dozen repositories, so a
      *  second app in the same bucket costs no request. */
     private val bucketCache = java.util.concurrent.ConcurrentHashMap<String, Map<String, List<CatalogProcessor.Release>>>()
+    private val bucketInFlight = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<Map<String, List<CatalogProcessor.Release>>>>()
+    @Volatile private var bucketEpoch: Long = 0L
+
+    /** A manual refresh drops both the session buckets and any stale HTTP cache epoch. */
+    fun invalidateBuckets() {
+        bucketCache.clear()
+        bucketEpoch = System.currentTimeMillis()
+    }
 
     /**
      * One repository's release history from tier 3 of the data plane.
@@ -189,20 +205,57 @@ class Repository(private val ctx: Context) {
         if (key.isEmpty()) return emptyList()
         val (h1, h2) = OrionDataPlane.shardOf(key)
         val url = Defaults.DATA_BASE + "releases/$h1/$h2.json"
-        bucketCache[url]?.let { return it[key].orEmpty() }
-        val root = withContext(Dispatchers.IO) { fetchBucket(url) } ?: return emptyList()
-        val parsed = (root as? JsonObject)?.keys.orEmpty().associate { k ->
-            k.lowercase() to CatalogProcessor.releasesFromBucket(k, root)
+        val epoch = bucketEpoch
+        val cacheKey = "$epoch|$url"
+        bucketCache[cacheKey]?.let { return it[key].orEmpty() }
+        val existing = bucketInFlight[cacheKey]
+        if (existing != null) return runCatching { existing.await()[key].orEmpty() }.getOrDefault(emptyList())
+        return coroutineScope {
+            val created = async(Dispatchers.IO) {
+                val root = fetchBucket(url, epoch) ?: return@async emptyMap()
+                val parsed = (root as? JsonObject)?.keys.orEmpty().associate { k ->
+                    k.lowercase() to CatalogProcessor.releasesFromBucket(k, root)
+                }
+                if (parsed.isNotEmpty() && epoch == bucketEpoch) bucketCache[cacheKey] = parsed
+                parsed
+            }
+            val race = bucketInFlight.putIfAbsent(cacheKey, created)
+            if (race != null) {
+                created.cancel()
+                runCatching { race.await()[key].orEmpty() }.getOrDefault(emptyList())
+            } else {
+                try {
+                    created.await()[key].orEmpty()
+                } finally {
+                    bucketInFlight.remove(cacheKey, created)
+                }
+            }
         }
-        bucketCache[url] = parsed
-        return parsed[key].orEmpty()
     }
 
-    /** Every host that serves raw GitHub, so a network that blocks raw.githubusercontent still works. */
-    private suspend fun fetchBucket(url: String): JsonElement? {
-        for (u in rawMirrors(url)) {
-            val text = runCatching { Net.text(u, c = Net.catalog) }.getOrNull() ?: continue
+    /** Every host that serves raw GitHub, using HTTP cache while fresh and cache-busting after manual refresh. */
+    private suspend fun fetchBucket(url: String, epoch: Long): JsonElement? {
+        val hosts = rawMirrors(url)
+        val cc = if (epoch > 0L) CacheControl.Builder().noCache().build() else CacheControl.Builder().build()
+        for (u in hosts) {
+            val target = if (epoch > 0L) bust(u, epoch.toString()) else u
+            val text = runCatching {
+                Net.catalog.newCall(
+                    Request.Builder()
+                        .url(target)
+                        .cacheControl(cc)
+                        .build(),
+                ).execute().use { r -> if (r.isSuccessful) r.body.string() else null }
+            }.getOrNull() ?: continue
             return runCatching { json.parseToJsonElement(text) }.getOrNull() ?: continue
+        }
+        for (u in hosts) {
+            val cached = runCatching {
+                Net.catalog.newCall(
+                    Request.Builder().url(u).cacheControl(CacheControl.FORCE_CACHE).build(),
+                ).execute().use { r -> if (r.isSuccessful) r.body.string() else null }
+            }.getOrNull() ?: continue
+            return runCatching { json.parseToJsonElement(cached) }.getOrNull() ?: continue
         }
         return null
     }

@@ -171,7 +171,7 @@ fun identityExport(s: Settings, favorites: List<String>, now: Long, orbit: List<
         put("dock2Enabled", s.dock2Enabled); put("defaultDock", s.defaultDock); put("dock1Tabs", json.encodeToJsonElement(s.dock1Tabs)); put("dock2Tabs", json.encodeToJsonElement(s.dock2Tabs))
         put("compactMode", s.compactMode); put("showAppAbout", s.showAppAbout); put("bottomNavScale", jsNum(s.bottomNavScale)); put("highRefreshRate", s.highRefreshRate); put("immersive", s.immersive); put("perfMode", s.perfMode)
         put("pullToRefreshCharacter", s.pullToRefreshCharacter); put("hapticEnabled", s.hapticEnabled); put("glassEffect", s.glassEffect)
-        put("aiSounds", s.aiSounds); put("soundEnabled", s.soundEnabled); put("soundVolume", jsNum(s.soundVolume))
+        put("aiSounds", s.aiSounds); put("soundEnabled", s.soundEnabled); put("soundVolume", jsNum(s.soundVolume)); put("autoCleanCache", s.autoCleanCache)
         put("soundClick", s.soundClick); put("soundDialTick", s.soundDialTick); put("soundDockSwitch", s.soundDockSwitch)
         put("soundPullRefresh", s.soundPullRefresh); put("soundSearch", s.soundSearch); put("soundScreenshot", s.soundScreenshot)
         put("soundWishlist", s.soundWishlist); put("soundDownloadStart", s.soundDownloadStart); put("soundDownloadEnd", s.soundDownloadEnd)
@@ -185,11 +185,11 @@ fun identityExport(s: Settings, favorites: List<String>, now: Long, orbit: List<
         put("includePreReleases", s.includePreReleases); put("orbitIncludePre", s.orbitIncludePre)
         put("orbitSort", json.encodeToJsonElement(s.orbitSort)); put("orbitMinAgeDays", s.orbitMinAgeDays)
         put("seenOrbitHello", s.seenOrbitHello); put("orbitSharePromptAt", s.orbitSharePromptAt)
-        put("deleteApk", s.deleteApk); put("useShizuku", s.useShizuku)
+        put("deleteApk", s.deleteApk); put("useShizuku", s.useShizuku); put("installCurrentUserOnly", s.installCurrentUserOnly)
         put("lockVariant", s.lockVariant); put("preferredVariant", s.preferredVariant); put("offWifiInstall", s.offWifiInstall)
         put("installerPreference", s.installerPreference); put("installerPackage", s.installerPackage); put("installerLabel", s.installerLabel)
         put("useRemoteJson", s.useRemoteJson); put("loadLocalData", s.loadLocalData); put("appStreams", json.encodeToJsonElement(s.appStreams))
-        put("ignoredUpdates", json.encodeToJsonElement(s.ignoredUpdates)); put("appManage", json.encodeToJsonElement(s.appManage)); put("skipOtherStores", s.skipOtherStores)
+        put("ignoredUpdates", json.encodeToJsonElement(s.ignoredUpdates)); put("hiddenApps", json.encodeToJsonElement(s.hiddenApps)); put("appManage", json.encodeToJsonElement(s.appManage)); put("skipOtherStores", s.skipOtherStores)
         put("myAppsFilters", json.encodeToJsonElement(s.myAppsFilters)); put("userProfile", s.userProfile?.let { json.encodeToJsonElement(it) } ?: JsonNull)
         put("customBundles", json.encodeToJsonElement(s.customBundles)); put("removedBundleApps", json.encodeToJsonElement(s.removedBundleApps))
         put("extraBundleApps", json.encodeToJsonElement(s.extraBundleApps)); put("favorites", json.encodeToJsonElement(favorites))
@@ -240,7 +240,7 @@ fun mergeIdentity(d: JsonObject, c: Settings): Settings =
         bottomNavScale = d.or("bottomNavScale", c.bottomNavScale).takeIf { it.isFinite() } ?: c.bottomNavScale,
         highRefreshRate = d.or("highRefreshRate", c.highRefreshRate), immersive = d.or("immersive", c.immersive), perfMode = d.or("perfMode", c.perfMode), pullToRefreshCharacter = d.or("pullToRefreshCharacter", c.pullToRefreshCharacter),
         hapticEnabled = d.or("hapticEnabled", c.hapticEnabled), glassEffect = d.or("glassEffect", c.glassEffect),
-        aiSounds = d.or("aiSounds", c.aiSounds), soundEnabled = d.or("soundEnabled", c.soundEnabled),
+        aiSounds = d.or("aiSounds", c.aiSounds), soundEnabled = d.or("soundEnabled", c.soundEnabled), autoCleanCache = d.or("autoCleanCache", c.autoCleanCache),
         soundVolume = d.or("soundVolume", c.soundVolume).takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: c.soundVolume,
         soundClick = d.or("soundClick", c.soundClick), soundDialTick = d.or("soundDialTick", c.soundDialTick),
         soundDockSwitch = d.or("soundDockSwitch", c.soundDockSwitch), soundPullRefresh = d.or("soundPullRefresh", c.soundPullRefresh),
@@ -261,10 +261,10 @@ fun mergeIdentity(d: JsonObject, c: Settings): Settings =
         orbitSort = d.or("orbitSort", c.orbitSort), orbitMinAgeDays = d.or("orbitMinAgeDays", c.orbitMinAgeDays),
         seenOrbitHello = d.or("seenOrbitHello", c.seenOrbitHello), orbitSharePromptAt = d.or("orbitSharePromptAt", c.orbitSharePromptAt),
         deleteApk = d.or("deleteApk", c.deleteApk),
-        useShizuku = d.or("useShizuku", c.useShizuku), installerPreference = d.or("installerPreference", c.installerPreference),
+        useShizuku = d.or("useShizuku", c.useShizuku), installCurrentUserOnly = d.or("installCurrentUserOnly", c.installCurrentUserOnly), installerPreference = d.or("installerPreference", c.installerPreference),
         installerPackage = d.or("installerPackage", c.installerPackage), installerLabel = d.or("installerLabel", c.installerLabel),
         useRemoteJson = d.or("useRemoteJson", c.useRemoteJson), loadLocalData = d.or("loadLocalData", c.loadLocalData),
-        appStreams = d.or("appStreams", c.appStreams), ignoredUpdates = d.or("ignoredUpdates", c.ignoredUpdates),
+        appStreams = d.or("appStreams", c.appStreams), ignoredUpdates = d.or("ignoredUpdates", c.ignoredUpdates), hiddenApps = d.or("hiddenApps", c.hiddenApps),
         appManage = d.or("appManage", c.appManage), skipOtherStores = d.or("skipOtherStores", c.skipOtherStores), myAppsFilters = d.or("myAppsFilters", c.myAppsFilters), userProfile = d.or("userProfile", c.userProfile),
         customBundles = d.or("customBundles", c.customBundles), removedBundleApps = d.or("removedBundleApps", c.removedBundleApps),
         extraBundleApps = d.or("extraBundleApps", c.extraBundleApps),
@@ -548,11 +548,28 @@ fun SettingsScreen(vm: MainViewModel) {
                         Toggle(Sym.FilterList, stringResource(R.string.new_skip_apps_from_other_stores), stringResource(R.string.new_apps_installed_by_play_store_or_another), s.skipOtherStores) {
                             vm.set { it.copy(skipOtherStores = !it.skipOtherStores) }
                         }
+                        if (s.hiddenApps.isNotEmpty()) {
+                            var showHidden by remember { mutableStateOf(false) }
+                            SRow(Sym.VisibilityOff, stringResource(R.string.settings_hidden_apps), stringResource(R.string.settings_hidden_apps_count, s.hiddenApps.size), onClick = { showHidden = !showHidden }) { Chevron() }
+                            AnimatedVisibility(showHidden) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    s.hiddenApps.sorted().forEach { id ->
+                                        val label = vm.findAnyApp(id)?.name ?: id
+                                        SRow(Sym.Apps, label, id, onClick = { vm.haptic(H.SELECTION); vm.set { it.unhideApp(id) } }) {
+                                            TextButton({ vm.haptic(H.SELECTION); vm.set { it.unhideApp(id) } }) { Text(stringResource(R.string.settings_show_again)) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     "installer" -> {
                         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FeatureTile(Sym.Shield, stringResource(R.string.settings_guardian), stringResource(R.string.settings_permissions_apk_export_debloat), Green, MaterialShapes.Cookie9Sided, Modifier.weight(1f)) { modal = "guardian" }
                             FeatureTile(Sym.MonitorHeart, stringResource(R.string.settings_sentinel), stringResource(R.string.settings_malware_scan_for_installed_apps), Blue, MaterialShapes.Sunny, Modifier.weight(1f)) { modal = "sentinel" }
+                        }
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            SweepTile(Modifier.fillMaxWidth()) { modal = "sweep" }
                         }
                         val ch = ptr(s.pullToRefreshCharacter)
                         Section(stringResource(R.string.pixel_pull_to_refresh)) {
@@ -595,6 +612,9 @@ fun SettingsScreen(vm: MainViewModel) {
                                     try { vm.tracker.requestElevated(); vm.set { it.copy(installOptions = true) } }
                                     catch (e: Exception) { shizukuError = if ((e.message ?: "").contains("Shizuku is NOT running")) ctx.getString(R.string.settings_shizuku_service_is_not_running) else ctx.getString(R.string.settings_permission_was_denied_by_user) }
                                 } else vm.set { it.copy(installOptions = !it.installOptions) }
+                            }
+                            Toggle(Sym.Person, stringResource(R.string.settings_current_user_only), stringResource(R.string.settings_current_user_only_desc), s.installCurrentUserOnly) {
+                                vm.set { it.copy(installCurrentUserOnly = !it.installCurrentUserOnly) }
                             }
                             shizukuError?.let { Text(it, Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.errorContainer).padding(16.dp),
                                 color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.Bold) }
@@ -904,6 +924,7 @@ fun SettingsScreen(vm: MainViewModel) {
     }
     when (modal) {
         "guardian" -> GuardianSheet(vm) { modal = "none" }
+        "sweep" -> SweepSheet(vm) { modal = "none" }
         "ai" -> AiSettingsSheet(vm) { modal = "none" }
         "sentinel" -> SentinelSheet(vm) { modal = "none" }
         "scanner" -> ScannerSheet(all) { modal = "none" }

@@ -839,4 +839,132 @@ class LogicTest {
         assertTrue(rels[1].prerelease)
         assertEquals("https://cdn.example.com/app%2Bsigned.apk", rels[1].assets[0].second)
     }
+
+    @Test fun carryVersionsDoesNotOverwriteUpdatedSizeOrVersion() {
+        val staleOption = VersionOption("Stable", "1.0.0", "2026-01-01", listOf(AppVariant("Universal", "https://example.com/1.0.apk", 10_000_000L, "app.apk")), "v1.0.0")
+        val cachedOld = listOf(
+            AppItem(id = "app-ver-bump", name = "A", version = "1.0.0", latestVersion = "1.0.0", size = "9.5 MB", downloadUrl = "https://example.com/1.0.apk", availableVersions = listOf(staleOption)),
+            AppItem(id = "app-size-sync", name = "B", version = "2.0.0", latestVersion = "2.0.0", size = "10.0 MB", downloadUrl = "https://example.com/2.0.apk", availableVersions = listOf(staleOption.copy(version = "2.0.0"))),
+            AppItem(id = "app-unchanged", name = "C", version = "3.0.0", latestVersion = "3.0.0", size = "12.0 MB", downloadUrl = "https://example.com/3.0.apk", availableVersions = listOf(staleOption.copy(version = "3.0.0"))),
+            AppItem(id = "app-raw-offline", name = "D", version = "4.0.0", latestVersion = "4.0.0", size = "15.0 MB", downloadUrl = "https://example.com/4.0.apk", availableVersions = listOf(staleOption.copy(version = "4.0.0"))),
+        )
+        val freshFromData = listOf(
+            AppItem(id = "app-ver-bump", name = "A", version = "1.1.0", latestVersion = "1.1.0", size = "14.2 MB", downloadUrl = "#"),
+            AppItem(id = "app-size-sync", name = "B", version = "2.0.0", latestVersion = "2.0.0", size = "18.4 MB", downloadUrl = "#"),
+            AppItem(id = "app-unchanged", name = "C", version = "3.0.0", latestVersion = "3.0.0", size = "12.0 MB", downloadUrl = "#"),
+            AppItem(id = "app-raw-offline", name = "D", version = "Latest", latestVersion = "Latest", size = "", downloadUrl = "#"),
+        )
+        val merged = CatalogProcessor.carryVersions(freshFromData, cachedOld).associateBy { it.id }
+
+        // Version updated in apps.json -> keep fresh version & size, clear stale availableVersions
+        assertEquals("1.1.0", merged["app-ver-bump"]!!.version)
+        assertEquals("14.2 MB", merged["app-ver-bump"]!!.size)
+        assertTrue(merged["app-ver-bump"]!!.availableVersions.isEmpty())
+
+        // Same version but updated size in apps.json -> keep fresh size, clear stale availableVersions
+        assertEquals("18.4 MB", merged["app-size-sync"]!!.size)
+        assertTrue(merged["app-size-sync"]!!.availableVersions.isEmpty())
+
+        // Same version AND same size -> preserve carried availableVersions
+        assertEquals("12.0 MB", merged["app-unchanged"]!!.size)
+        assertEquals(1, merged["app-unchanged"]!!.availableVersions.size)
+
+        // Raw fallback ("Latest" / empty size) -> restore cached offline release data
+        assertEquals("4.0.0", merged["app-raw-offline"]!!.version)
+        assertEquals("15.0 MB", merged["app-raw-offline"]!!.size)
+        assertEquals(1, merged["app-raw-offline"]!!.availableVersions.size)
+    }
+
+    @Test fun failDownloadClearsStatusAndMagiskMergesNormalizedIds() {
+        val started = DataState()
+            .startDownload("magisk:test", "f.zip", "f.zip")
+            .updateDownload("magisk:test", 42f, "RUNNING")
+        val failed = started.failDownload("magisk:test")
+        assertTrue(failed.activeDownloads.isEmpty())
+        assertTrue(failed.persistedDownloads.isEmpty())
+        assertNull(failed.downloadStatus["magisk:test"])
+        assertNull(failed.downloadProgress["magisk:test"])
+
+        val v2 = """{"modules":[{"id":"Bye-Blur","name":"Bye Blur","version":"v3","versionCode":3,"size":3679,"versions":[{"timestamp":1700000000,"version":"v3","versionCode":3,"zipUrl":"https://magisk-modules-alt-repo.github.io/json-v2/modules/Bye-Blur/v3_3.zip"}]}]}"""
+        val v1 = """{"modules":[{"id":"ByeBlur","stars":99,"notes_url":"https://raw.githubusercontent.com/Magisk-Modules-Alt-Repo/Bye-Blur/main/README.md","zip_url":"https://github.com/Magisk-Modules-Alt-Repo/Bye-Blur/archive/main.zip"}]}"""
+        val merged = MagiskRepo.mergeRepos(v2, v1)
+        assertEquals(1, merged.size)
+        assertEquals("Bye-Blur", merged.single().id)
+        assertEquals(3679L, merged.single().size)
+        assertEquals(99, merged.single().stars)
+        assertEquals("https://raw.githubusercontent.com/Magisk-Modules-Alt-Repo/json-v2/main/modules/a/b.zip",
+            MagiskRepo.fallbackZipUrl("https://magisk-modules-alt-repo.github.io/json-v2/modules/a/b.zip"))
+    }
+
+    @Test fun platformChangeRequestAndPayload() {
+        assertEquals(Platform.TV, canonicalPlatform("  tV "))
+        assertEquals(Platform.ANDROID, canonicalPlatform("android"))
+        assertEquals(Platform.PC, canonicalPlatform("PC"))
+        assertNull(canonicalPlatform("iOS"))
+        assertTrue(changeFields(Platform.ANDROID).any { it.key == "platform" })
+
+        val app = AppItem(id = "demo", name = "Demo", platform = Platform.ANDROID)
+        val platformPayload = appUpdatePayloadJson(app, "platform", Platform.TV)
+        assertEquals("{\n  \"id\": \"demo\",\n  \"platform\": \"TV\"\n}", platformPayload)
+        val namePayload = appUpdatePayloadJson(app, "name", "Demo 2")
+        assertTrue("\"platform\": \"Android\"" in namePayload)
+        assertTrue("\"name\": \"Demo 2\"" in namePayload)
+    }
+
+    @Test fun tvRepoDetectionHelpers() {
+        val commented = """<manifest><!-- LEANBACK_LAUNCHER --><application><intent-filter><category android:name="android.intent.category.LAUNCHER"/></intent-filter></application></manifest>"""
+        val clean = stripXmlComments(commented)
+        assertFalse("LEANBACK_LAUNCHER" in clean)
+        assertEquals(2, moduleRank(clean, preferTv = true))
+        assertEquals(0, moduleRank(clean, preferTv = false))
+        assertEquals(3, moduleRank("<manifest><application/></manifest>", preferTv = true))
+
+        assertEquals("tv", tvKeywordFromAssetNames(listOf("AuraMusicTV-1.0.apk", "AuraMusic.apk")))
+        assertEquals("tv", tvKeywordFromAssetNames(listOf("SmartTv.apk")))
+        assertNull(tvKeywordFromAssetNames(listOf("activity-release.apk")))
+
+        assertTrue(isTvImage("https://example.com/screen-tv.png", ""))
+        assertFalse(isTvImage("https://example.com/apple-tv.png", "Apple TV"))
+    }
+
+    @Test fun bravePackageSeparationAndDevPrereleases() {
+        val braveNightly = AppItem(id = "brave-nightly", name = "Brave Nightly", packageName = "com.brave.browser")
+        val nightlyCands = packageCandidates(braveNightly, resolved = "com.brave.browser", installed = listOf("com.brave.browser", "com.brave.browser_nightly"))
+        assertTrue("com.brave.browser_nightly" in nightlyCands)
+        assertFalse("com.brave.browser" in nightlyCands)
+
+        val braveStable = AppItem(id = "brave", name = "Brave", packageName = "com.brave.browser")
+        val stableCands = packageCandidates(braveStable, null, installed = listOf("com.brave.browser_nightly"), excluded = setOf("com.brave.browser_nightly"))
+        assertFalse("com.brave.browser_nightly" in stableCands)
+
+        assertEquals("Beta", CatalogProcessor.detectStream("Morphe-1.33.0-dev.1.apk", "v1.33.0-dev.1", prerelease = false))
+        assertEquals("Beta", CatalogProcessor.detectStream("Morphe-1.33.0-dev2.apk", "v1.33.0-dev2", prerelease = false))
+        assertEquals("Stable", CatalogProcessor.detectStream("device-helper-1.32.0.apk", "v1.32.0", prerelease = false))
+    }
+
+    @Test fun pcOsFilteringHiddenAppsAndInstallFlags() {
+        val winApp = AppItem(id = "w", platform = Platform.PC, downloadUrl = "https://x/app-setup.exe")
+        val macApp = AppItem(id = "m", platform = Platform.PC, downloadUrl = "https://x/app.dmg")
+        val linApp = AppItem(id = "l", platform = Platform.PC, variants = listOf(AppVariant("x64", "https://x/app.AppImage")))
+        assertTrue(matchesPcOs(winApp, "All") && matchesPcOs(winApp, "Windows"))
+        assertFalse(matchesPcOs(winApp, "Linux"))
+        assertTrue(matchesPcOs(macApp, "macOS"))
+        assertTrue(matchesPcOs(linApp, "Linux"))
+
+        val updApp = AppItem(id = "demo-upd", packageName = "com.demo.upd", version = "2.0.0", latestVersion = "2.0.0")
+        val baseSettings = Settings(installedVersions = mapOf("demo-upd" to "1.0.0"))
+        assertEquals(listOf("demo-upd"), availableUpdates(listOf(updApp), baseSettings, 1000L).map { it.id })
+        assertTrue(availableUpdates(listOf(updApp), baseSettings.hideApp("demo-upd"), 1000L).isEmpty())
+        assertEquals(listOf("demo-upd"), availableUpdates(listOf(updApp), baseSettings.hideApp("demo-upd").unhideApp("demo-upd"), 1000L).map { it.id })
+
+        val args = installArgs(listOf("currentuser"), 34, " -i com.orion.store")
+        assertTrue("--user current" in args)
+        val tmpDir = java.nio.file.Files.createTempDirectory("orion-space").toFile()
+        try {
+            assertTrue(hasEnoughSpaceForDownload(java.io.File(tmpDir, "missing"), tmpDir, minBytes = 1024L))
+            assertFalse(hasEnoughSpaceForDownload(tmpDir, tmpDir, minBytes = Long.MAX_VALUE))
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
 }

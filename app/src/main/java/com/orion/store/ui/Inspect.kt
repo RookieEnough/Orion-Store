@@ -100,17 +100,21 @@ fun InspectSheet(vm: MainViewModel, app: AppItem, onDismiss: () -> Unit) = Orion
     LaunchedEffect(attempt) {
         if (attempt == 0) return@LaunchedEffect
         phase = if (from == InspectFrom.DOWNLOAD) "fetch" else "read"; got = 0; total = -1
-        val tmp = File(ctx.cacheDir, "inspect/${app.id.filter(Char::isLetterOrDigit)}.${fileExt(url)}")
+        val resolvedUrl = url ?: vm.ensureReleaseUrl(app)
+        val tmp = File(ctx.cacheDir, "inspect/${app.id.filter(Char::isLetterOrDigit)}.${fileExt(resolvedUrl)}")
         var keep = from != InspectFrom.DOWNLOAD
         try {
             val file = when (from) {
                 InspectFrom.READY -> ready!!
                 InspectFrom.INSTALLED -> installedApk!!
-                InspectFrom.DOWNLOAD -> { fetchApk(ctx, url ?: throw java.io.IOException(ctx.getString(R.string.inspect_no_direct_apk_link)), tmp) { g, t -> got = g; total = t }; phase = "read"; tmp }
+                InspectFrom.DOWNLOAD -> {
+                    val fetchTarget = resolvedUrl ?: throw java.io.IOException(ctx.getString(R.string.inspect_no_direct_apk_link))
+                    fetchApk(ctx, fetchTarget, tmp) { g, t -> got = g; total = t }; phase = "read"; tmp
+                }
             }
             val readFrom = withContext(Dispatchers.IO) { Bundles.parts(ctx, file).firstOrNull() ?: file }
             val r = withContext(Dispatchers.IO) { ApkInsights.read(ctx, readFrom) } ?: throw java.io.IOException(ctx.getString(R.string.inspect_file_not_readable_package))
-            if (from == InspectFrom.DOWNLOAD) { vm.stageInspected(app, file, url); staged = d.readyToInstall[app.id] ?: apkFileName(app, app.latestVersion, url); keep = true }
+            if (from == InspectFrom.DOWNLOAD) { vm.stageInspected(app, file, resolvedUrl); staged = d.readyToInstall[app.id] ?: apkFileName(app, app.latestVersion, resolvedUrl); keep = true }
             else staged = d.readyToInstall[app.id]
             InspectCache.keep(app); InspectCache.reports[key] = r; phase = "done"; vm.haptic(H.SUCCESS)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }

@@ -486,9 +486,11 @@ fun Header(vm: MainViewModel) {
             }) { Icon(Sym.Settings, stringResource(R.string.root_settings)) }
         }
         val p = s.userProfile
+        // Keep the saved avatarId visible when avatarUrl is missing or empty
+        val headerAvatarUrl = p?.avatarUrl?.ifEmpty { null } ?: p?.avatarId?.let { id -> CHARACTERS.firstOrNull { it.id == id }?.url }
         IconButton(vm::openProfileStats) {
             Box(Modifier.size(34.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
-                if (!p?.avatarUrl.isNullOrEmpty()) AsyncImage(pngAvatar(p.avatarUrl), stringResource(R.string.root_profile), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (!headerAvatarUrl.isNullOrEmpty()) AsyncImage(pngAvatar(headerAvatarUrl), stringResource(R.string.root_profile), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 else Text(p?.name?.firstOrNull()?.uppercase() ?: "U", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Black, color = cs.onSecondaryContainer)
             }
         }
@@ -615,10 +617,16 @@ private fun Overlays(vm: MainViewModel) {
         Surface(Modifier.fillMaxSize().trapFocus(), color = MaterialTheme.colorScheme.surface) { AiScreen(vm) { vm.close(Overlay.AI) } }
     }
     AnimatedVisibility(vm.selectedApp != null, enter = fadeIn(fx) + scaleIn(sp, .92f), exit = fadeOut(fx) + scaleOut(targetScale = .94f)) {
+        LaunchedEffect(vm.selectedApp, transition.currentState, transition.targetState) {
+            if (vm.selectedApp == null && transition.currentState == EnterExitState.PostExit && transition.targetState == EnterExitState.PostExit) {
+                lastApp = null
+                vm.openFrom = null
+            }
+        }
         val r by transition.animateDp(label = "r") { if (it == EnterExitState.Visible) 0.dp else 48.dp }
         BackHandler { vm.selectedApp = null }
         Surface(Modifier.fillMaxSize().trapFocus().graphicsLayer { clip = true; shape = RoundedCornerShape(r) }, color = MaterialTheme.colorScheme.surface) {
-            lastApp?.let { DetailScreen(vm, it) }
+            lastApp?.let { app -> key(app.id) { DetailScreen(vm, app) } }
         }
     }
     AnimatedVisibility(Overlay.SETTINGS in vm.overlays, enter = slideInHorizontally { it / 3 } + fadeIn(), exit = slideOutHorizontally { it / 3 } + fadeOut()) {

@@ -77,7 +77,7 @@ object Downloads {
         }
     }
 
-    fun dir(): File = app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)!!.apply { mkdirs() }
+    fun dir(): File = (app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(app.filesDir, "downloads")).apply { mkdirs() }
     fun io(block: () -> Unit) { scope.launch { runCatching(block) } }
 
     fun file(name: String?): File? {
@@ -188,8 +188,9 @@ object Downloads {
     private suspend fun attempt(url: String, name: String): R {
         val temp = File(dir(), "$name.tmp"); val fin = File(dir(), name)
         var existing = if (temp.exists()) temp.length() else 0L
-        // A probe that times out or breaks falls through to the plain stream instead of retrying the split forever
-        if (existing == 0L) runCatching { split(url, name, fin) }.getOrNull()?.let { return it }
+        // A probe that times out or breaks falls through to the plain stream instead of retrying the split forever.
+        // GitHub archive ZIPs do not support byte ranges and regenerate on each request, so skip the split probe.
+        if (existing == 0L && "/archive/" !in url.lowercase()) runCatching { split(url, name, fin) }.getOrNull()?.let { return it }
         val rb = req(url)
         if (existing > 0) rb.header("Range", "bytes=$existing-")
         val call = client.newCall(rb.build()).also { calls[name] = it }
@@ -206,7 +207,7 @@ object Downloads {
                         val n = inp.read(buf); if (n < 0) break
                         out.write(buf, 0, n); dl += n
                         val now = System.currentTimeMillis()
-                        if (now - last > 500) { last = now; val p = if (total > 0) (dl * 100 / total).toInt() else (dl % 100).toInt(); set(name) { it.copy(progress = p) } }
+                        if (now - last > 500) { last = now; val p = if (total > 0) (dl * 100 / total).toInt().coerceIn(0, 100) else -1; set(name) { it.copy(progress = p) } }
                     }
                 }
                 out.fd.sync()
@@ -266,7 +267,11 @@ class DownloadService : Service() {
             Downloads.state.collect { m ->
                 val active = m.values.filter { it.status == DlStatus.RUNNING }
                 if (active.isEmpty()) { ServiceCompat.stopForeground(this@DownloadService, ServiceCompat.STOP_FOREGROUND_REMOVE); stopSelf() }
-                else runCatching { NotificationManagerCompat.from(this@DownloadService).notify(ID, note(active.size, active.sumOf { it.progress } / active.size)) }
+                else {
+                    val sized = active.filter { it.progress > 0 }
+                    val avg = if (sized.isEmpty()) 0 else sized.sumOf { it.progress } / sized.size
+                    runCatching { NotificationManagerCompat.from(this@DownloadService).notify(ID, note(active.size, avg)) }
+                }
             }
         }
         return START_NOT_STICKY

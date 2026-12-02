@@ -72,11 +72,29 @@ fun StoreTab(vm: MainViewModel, platform: String, contentPadding: PaddingValues)
     val sort = vm.sortControl
     val groups = remember(list, sort) { if (sort == SortOption.NAME_ASC) list.groupBy { initial(it.name) }.toList() else listOf("" to list) }
     val modernHome = vm.modernCollections()
-    val grid = rememberLazyGridState(); val scope = rememberCoroutineScope()
-    // Jump to top when filter or search query changes (prevents returning from scrolled search stuck halfway down home), not on tab switch.
+    val inHome = isModernHome(ts) && !vm.showAllSorted && vm.expandedView == null
+    val homeGrid = rememberLazyGridState()
+    val browseGrid = rememberLazyGridState()
+    val grid = if (inHome) homeGrid else browseGrid
+    val scope = rememberCoroutineScope()
+    // Keep separate scroll states for Home vs filtered/search views so returning to Home never jumps or resets its scroll
     val view = "${ts.category}|${ts.sort}|${ts.filterFavorites}|${vm.showAllSorted}|${vm.expandedView}|${ts.query}"
-    var lastView by rememberSaveable { mutableStateOf(view) }
-    LaunchedEffect(view, list.size) { if (view != lastView) { lastView = view; grid.scrollToItem(0) } }
+    var lastBrowseView by rememberSaveable { mutableStateOf(view) }
+    LaunchedEffect(inHome, view, list.size) {
+        if (!inHome && view != lastBrowseView) {
+            lastBrowseView = view
+            browseGrid.scrollToItem(0)
+        }
+    }
+    // Pre-warm Tier-3 release metadata for visible cards so tapping any app opens Detail with latest version & exact size immediately.
+    LaunchedEffect(view, list, modernHome) {
+        val sample = if (modern && modernHome.isNotEmpty() && vm.showModernHome() && !vm.showAllSorted && vm.expandedView == null) {
+            modernHome.flatMap { it.apps.take(4) }
+        } else {
+            list.take(20)
+        }
+        vm.warmApps(sample)
+    }
     val ptr = rememberPullToRefreshState(); val wc = LocalWidthClass.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Classic rows become a card grid on medium and expanded windows: as many 320dp-or-wider columns as the store has room for
@@ -105,7 +123,7 @@ fun StoreTab(vm: MainViewModel, platform: String, contentPadding: PaddingValues)
                 }
             }
         }
-        val showTop by remember { derivedStateOf { grid.firstVisibleItemIndex > 8 } }
+        val showTop by remember(grid) { derivedStateOf { grid.firstVisibleItemIndex > 8 } }
         // Sits just above the dock, and drops to the corner when the dock slides away, instead of floating at a fixed dock-clearing height.
         val lift by animateDpAsState(if (vm.navShown && navPlacement() == "bottom") 88.dp else 16.dp, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "fab")
         AnimatedVisibility(showTop, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = lift), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
@@ -158,6 +176,17 @@ private fun Filters(vm: MainViewModel, ts: TabViewState, cats: List<String>, cou
                 Choice(ts.category == c, if (home) stringResource(R.string.relay_home_tab) else localizedCategory(lctx, c), if (home) (if (ts.category == c) Sym.HomeFilled else Sym.Home) else null) {
                     if (home) vm.restoreBrowse() else vm.filterCategory(c)
                 }
+            }
+        }
+        if (platform == Platform.PC) LazyRow(
+            Modifier.padding(top = 6.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items(PC_OS_FILTERS, key = { "pc-$it" }) { os ->
+                val label = if (os == "All") stringResource(R.string.store_pc_os_all) else os
+                Choice(vm.pcOsFilter == os, label) { vm.filterPcOs(os) }
             }
         }
         Row(Modifier.padding(start = 20.dp, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {

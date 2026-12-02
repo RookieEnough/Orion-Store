@@ -727,6 +727,9 @@ fun SentinelSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismi
             }
         }
     }
-    Text(if (sigs > 0) stringResource(R.string.xtra_d_signatures_live).format(sigs) else "...", Modifier.fillMaxWidth().padding(16.dp), textAlign = TextAlign.Center,
+    Text(
+                if (sigs > 0) stringResource(R.string.xtra_d_signatures_live, String.format(java.util.Locale.US, "%,d", sigs))
+                else stringResource(R.string.sentinel_reading_signatures),
+                Modifier.fillMaxWidth().padding(16.dp), textAlign = TextAlign.Center,
         style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = c.onSurfaceVariant)
 }

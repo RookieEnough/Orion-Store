@@ -665,6 +665,7 @@ fun changeFieldLabelRes(key: String): Int = when (key) {
     "icon" -> R.string.field_icon_label; "screenshots" -> R.string.field_screenshots_label; "downloadUrl" -> R.string.field_downloadurl_label
     "repoUrl" -> R.string.field_repourl_label; "githubRepo" -> R.string.field_githubrepo_label; "gitlabRepo" -> R.string.field_gitlabrepo_label
     "codebergRepo" -> R.string.field_codebergrepo_label; "officialSite" -> R.string.field_officialsite_label; "category" -> R.string.field_category_label
+    "platform" -> R.string.field_platform_label
     "releaseKeyword" -> R.string.field_releasekeyword_label; "packageName" -> R.string.field_packagename_label; else -> 0
 }
 
@@ -674,6 +675,7 @@ fun changeFieldHintRes(key: String): Int = when (key) {
     "icon" -> R.string.field_icon_hint; "screenshots" -> R.string.field_screenshots_hint; "downloadUrl" -> R.string.field_downloadurl_hint
     "repoUrl" -> R.string.field_repourl_hint; "githubRepo" -> R.string.field_githubrepo_hint; "gitlabRepo" -> R.string.field_gitlabrepo_hint
     "codebergRepo" -> R.string.field_codebergrepo_hint; "officialSite" -> R.string.field_officialsite_hint; "category" -> R.string.field_category_hint
+    "platform" -> R.string.field_platform_hint
     "releaseKeyword" -> R.string.field_releasekeyword_hint; "packageName" -> R.string.field_packagename_hint; else -> 0
 }
 
@@ -703,8 +705,8 @@ fun ChangeRequestSheet(vm: MainViewModel, app: AppItem, onDismiss: () -> Unit) =
         vm.submissionCooldown?.let { err = ctx.getString(R.string.sheets_next_request_available_in, it); vm.haptic(H.WARNING); return }
         validateChange(ctx, f, value).takeIf { it.isNotEmpty() }?.let { err = it; vm.haptic(H.ERROR); return }
         if (ref.isNotBlank()) urlError(ctx, ref).takeIf { it.isNotEmpty() }?.let { err = ctx.getString(R.string.sheets_evidence_link, it); vm.haptic(H.ERROR); return }
-        val v: Any = if (f.kind == "urls") splitUrls(value) else value.trim()
-        issueUrl = appUpdateIssueUrl(app, englishFieldLabel(f), current, value, reason, ref, appUpdatePayloadJson(app, f.key, v))
+        val v: Any = if (f.kind == "urls") splitUrls(value) else if (f.key == "platform") canonicalPlatform(value).orEmpty() else value.trim()
+        issueUrl = appUpdateIssueUrl(app, englishFieldLabel(f), current, if (f.key == "platform") v.toString() else value, reason, ref, appUpdatePayloadJson(app, f.key, v))
         err = ""; view = "ready"; vm.haptic(H.SUCCESS)
     }
     if (view != "pick") SheetTitle(stringResource(R.string.sheets_app_update, app.platform), Sym.EditNote, app.name)

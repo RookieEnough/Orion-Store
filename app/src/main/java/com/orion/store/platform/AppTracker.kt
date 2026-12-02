@@ -59,7 +59,9 @@ object ResultHost {
     var launch: ((Intent, (Int, Intent?) -> Unit) -> Unit)? = null
     suspend fun run(i: Intent): Pair<Int, Intent?> = suspendCancellableCoroutine { c ->
         val l = launch ?: return@suspendCancellableCoroutine c.resume(Activity.RESULT_CANCELED to null)
-        try { l(i) { code, data -> if (c.isActive) c.resume(code to data) } } catch (_: ActivityNotFoundException) { c.resume(Activity.RESULT_CANCELED to null) }
+        try { l(i) { code, data -> if (c.isActive) c.resume(code to data) } } catch (t: Throwable) {
+            if (c.isActive) c.resume(Activity.RESULT_CANCELED to Intent().putExtra("host_err", t.javaClass.simpleName))
+        }
     }
 }
 
@@ -180,13 +182,20 @@ class AppTracker(val ctx: Context) {
                 ?: handlers.firstOrNull { "packageinstaller" in it.packageName } ?: handlers.firstOrNull { isSys(it.applicationInfo) }
         }
         // Orion is an installer too now: never offer itself for the store's own installs
-        val intent = pick?.let { Intent(base).setClassName(it.packageName, it.name) } ?: Intent.createChooser(base, ctx.getString(R.string.apptracker_install_app))
+        val intent = pick?.let { Intent(base).setPackage(it.packageName) } ?: Intent.createChooser(base, ctx.getString(R.string.apptracker_install_app))
             .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(android.content.ComponentName(ctx, com.orion.store.ui.ApkInstallActivity::class.java)))
-        when (ResultHost.run(intent).first) {
-            Activity.RESULT_OK -> Unit
-            Activity.RESULT_CANCELED -> throw NativeError("INSTALL_CANCELED")
-            else -> throw NativeError("INSTALL_FAILED")
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val (code, data) = ResultHost.run(intent)
+        val elapsed = android.os.SystemClock.elapsedRealtime() - t0
+        val launched = data?.hasExtra("host_err") != true
+        if (code == Activity.RESULT_OK) return
+        // Android 8 / OEM installers (e.g. EMUI) sometimes reject ACTION_VIEW for FileProvider APKs; fall back to a PackageInstaller session
+        if (!launched || code != Activity.RESULT_CANCELED || elapsed < 350L) {
+            val (status, msg) = SessionInstall.commit(ctx, parts, archivePackage(parts[0]), ask = true)
+            if (status == android.content.pm.PackageInstaller.STATUS_SUCCESS || status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) return
+            throw NativeError(msg ?: "INSTALL_FAILED")
         }
+        throw NativeError("INSTALL_CANCELED")
     }
 
     @Suppress("DEPRECATION")
@@ -293,8 +302,9 @@ class AppTracker(val ctx: Context) {
             return (if (code == 0 && "Failure" in out) 1 else code) to "${out.trim()} ${p.err()}".trim()
         }
         var (code, err) = attempt(args)
-        // Some ROMs ship a pm without --update-ownership: install anyway rather than fail the update
+        // Some ROMs ship a pm without --update-ownership or --user current: strip unsupported flags cleanly rather than failing
         if (code != 0 && "update-ownership" in err) attempt(args.replace(" --update-ownership", "")).let { code = it.first; err = it.second }
+        if (code != 0 && "--user" in err && " --user current" in args) attempt(args.replace(" --user current", "")).let { code = it.first; err = it.second }
         // Shizuku's stdin pipe closes on large APKs. One retry, then the system session, which does not use that pipe.
         if (code != 0 && streamDropped(err)) attempt(args).let { code = it.first; err = it.second }
         if (code != 0 && streamDropped(err)) {
@@ -345,6 +355,18 @@ class AppTracker(val ctx: Context) {
             if (by == ctx.packageName) null else p to (by?.let { runCatching { pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString() }.getOrDefault(it) } ?: ctx.getString(R.string.apptracker_sideloaded))
         }.getOrNull()
     }.toMap()
+
+    /**
+     * Clears one app's caches through the elevated shell. Cache and code-cache only: an app's data
+     * directory is never touched, so nothing the user saved can be lost. Returns roughly what was freed.
+     */
+    suspend fun clearAppCache(pkg: String): Long = withContext(Dispatchers.IO) {
+        if (!pkg.matches(Regex("[A-Za-z0-9_.]+"))) throw NativeError(ctx.getString(R.string.apptracker_invalid_package_name))
+        requireShizuku()
+        val before = runCatching { runPrivileged("du -sk /data/data/$pkg/cache 2>/dev/null | cut -f1").trim().toLongOrNull() }.getOrNull() ?: 0L
+        runPrivileged("rm -rf /data/data/$pkg/cache/* /data/data/$pkg/code_cache/* 2>/dev/null || true")
+        before * 1024L
+    }
 
     /** Frees cache across every app at once: Android trims until the requested space is free. */
     suspend fun trimCaches() = withContext(Dispatchers.IO) {

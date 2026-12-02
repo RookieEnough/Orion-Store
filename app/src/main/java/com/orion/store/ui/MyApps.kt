@@ -41,8 +41,22 @@ private val Sky = Color(0xFF0EA5E9)
 private fun filterIcon(f: MyAppsFilter) = when (f) {
     MyAppsFilter.ALL -> Sym.Inventory2; MyAppsFilter.INSTALLED -> Sym.CheckCircle
     MyAppsFilter.DOWNLOADED -> Sym.Download; MyAppsFilter.UPDATES -> Sym.ArrowUpward
+    MyAppsFilter.HIDDEN -> Sym.VisibilityOff
 }
-private val EMPTY = mapOf(MyAppsFilter.ALL to R.string.myapps_no_apps_yet, MyAppsFilter.INSTALLED to R.string.myapps_no_installed_apps, MyAppsFilter.DOWNLOADED to R.string.myapps_no_downloaded_apps, MyAppsFilter.UPDATES to R.string.myapps_no_pending_updates)
+private fun filterLabelRes(f: MyAppsFilter) = when (f) {
+    MyAppsFilter.ALL -> R.string.myapps_filter_all
+    MyAppsFilter.INSTALLED -> R.string.myapps_filter_installed
+    MyAppsFilter.DOWNLOADED -> R.string.myapps_filter_downloaded
+    MyAppsFilter.UPDATES -> R.string.myapps_filter_updates
+    MyAppsFilter.HIDDEN -> R.string.myapps_filter_hidden_apps
+}
+private val EMPTY = mapOf(
+    MyAppsFilter.ALL to R.string.myapps_no_apps_yet,
+    MyAppsFilter.INSTALLED to R.string.myapps_no_installed_apps,
+    MyAppsFilter.DOWNLOADED to R.string.myapps_no_downloaded_apps,
+    MyAppsFilter.UPDATES to R.string.myapps_no_pending_updates,
+    MyAppsFilter.HIDDEN to R.string.myapps_no_hidden_apps,
+)
 
 @Composable
 private fun tone(r: MyAppRow): Pair<ImageVector, Color> = when {
@@ -67,6 +81,7 @@ fun MyAppsTab(vm: MainViewModel, padding: PaddingValues) {
     var unmanagedOpen by rememberSaveable { mutableStateOf(false) }
     val updateIds = vm.updates.map { it.id }.toSet()
     val rows = remember(d, s, updateIds) { buildMyAppsRows(vm.allApps(), s, d, updateIds) }
+    val hiddenAppsList = remember(s.hiddenApps, d.apps, vm.lookup) { s.hiddenApps.sorted().mapNotNull { id -> vm.findAnyApp(id) } }
     val pending = rows.filter { it.hasUpdate && it.status != "downloading" }
     val visible = rows.filter { it.matches(pageFilter) && it.matchesQuery(query) }
     val queue = d.activeDownloads.size + d.readyToInstall.size
@@ -83,13 +98,16 @@ fun MyAppsTab(vm: MainViewModel, padding: PaddingValues) {
             Header(vm)
             Row(Modifier.horizontalScroll(pills).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalButton({ vm.haptic(H.SELECTION); vm.openSettings("queue") }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) {
-                    Icon(Sym.Downloading, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Queue")
+                    Icon(Sym.Downloading, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.myapps_queue))
                     if (queue > 0) { Spacer(Modifier.width(6.dp)); Badge { Text("$queue") } }
                 }
                 VerticalDivider(Modifier.height(28.dp).padding(horizontal = 4.dp), color = cs.outlineVariant)
-                FilterPills(vm, s.myAppsFilters, pageFilter, { pillAt = it }) { f -> Choice(pageFilter == f, "${f.label} · ${rows.count { it.matches(f) }}", filterIcon(f)) {
-                    scope.launch { pager.animateScrollToPage(filters.indexOf(f).coerceAtLeast(0)) }
-                } }
+                FilterPills(vm, s.myAppsFilters, pageFilter, { pillAt = it }) { f ->
+                    val count = if (f == MyAppsFilter.HIDDEN) hiddenAppsList.size else rows.count { it.matches(f) }
+                    Choice(pageFilter == f, "${stringResource(filterLabelRes(f))} · $count", filterIcon(f)) {
+                        scope.launch { pager.animateScrollToPage(filters.indexOf(f).coerceAtLeast(0)) }
+                    }
+                }
             }
         }
         if (picked.isNotEmpty()) Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), shape = RoundedCornerShape(28.dp), color = cs.secondaryContainer, contentColor = cs.onSecondaryContainer, shadowElevation = 2.dp) {
@@ -104,6 +122,26 @@ fun MyAppsTab(vm: MainViewModel, padding: PaddingValues) {
         }
         HorizontalPager(pager, Modifier.weight(1f)) { page ->
             val filter = filters[page]
+            if (filter == MyAppsFilter.HIDDEN) {
+                val qTrim = query.trim().lowercase()
+                val shownHidden = if (qTrim.isEmpty()) hiddenAppsList else hiddenAppsList.filter { a ->
+                    listOfNotNull(a.name, a.author, a.category, a.packageName).any { qTrim in it.lowercase() }
+                }
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = padding.calculateBottomPadding())) {
+                    if (vm.loading) item("loading") { StoreSkeleton(false) }
+                    else if (shownHidden.isEmpty()) item {
+                        if (query.isNotBlank()) Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Sym.SearchOff, null, Modifier.size(48.dp), tint = cs.onSurfaceVariant)
+                            Text(stringResource(R.string.myapps_no_apps_matching, query), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+                            TextButton({ vm.libraryQuery = "" }) { Text(stringResource(R.string.guide_clear_search)) }
+                        } else EmptyState(filterIcon(filter), stringResource(EMPTY.getValue(filter)), stringResource(R.string.myapps_hidden_apps_hint), Modifier.padding(top = 32.dp))
+                    }
+                    itemsIndexed(shownHidden, key = { _, a -> "hidden-${a.id}" }) { i, a ->
+                        SideRow(a, i, shownHidden.size, a.author.ifEmpty { a.platform }, stringResource(R.string.settings_show_again)) { vm.set { it.unhideApp(a.id) } }
+                    }
+                }
+                return@HorizontalPager
+            }
             val shown = rows.filter { it.matches(filter) && it.matchesQuery(query) }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = padding.calculateBottomPadding())) {
                 if (filter == MyAppsFilter.UPDATES && pending.isNotEmpty()) item {

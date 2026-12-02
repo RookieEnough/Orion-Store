@@ -181,8 +181,18 @@ private fun formatBytes(bytes: Long): String = when {
 /** Repository loader, merger (json-v2 + json v1), and root module flasher for Magisk Store. */
 object MagiskRepo {
     const val V2_JSON_URL = "https://magisk-modules-alt-repo.github.io/json-v2/json/modules.json"
+    const val V2_RAW_URL = "https://raw.githubusercontent.com/Magisk-Modules-Alt-Repo/json-v2/main/json/modules.json"
     const val V1_JSON_URL = "https://raw.githubusercontent.com/Magisk-Modules-Alt-Repo/json/main/modules.json"
-    private const val CACHE_FILE = "magisk_cache_v1.json"
+    private const val CACHE_FILE = "magisk_cache_v2.json"
+
+    private val V2_URLS get() = listOf(V2_JSON_URL) + rawMirrors(V2_RAW_URL)
+
+    fun fallbackZipUrl(url: String): String {
+        val prefix = "https://magisk-modules-alt-repo.github.io/json-v2/"
+        return if (url.startsWith(prefix)) {
+            "https://raw.githubusercontent.com/Magisk-Modules-Alt-Repo/json-v2/main/" + url.removePrefix(prefix)
+        } else url
+    }
 
     fun loadCached(ctx: Context): MagiskCache? = runCatching {
         val af = AtomicFile(File(ctx.filesDir, CACHE_FILE))
@@ -198,10 +208,18 @@ object MagiskRepo {
         }.onFailure { af.failWrite(out) }
     }
 
+    private suspend fun fetchFirstText(urls: List<String>, noStore: Boolean): String? {
+        for (u in urls.distinct()) {
+            val text = runCatching { Net.text(u, noStore = noStore, c = Net.catalog) }.getOrNull()
+            if (!text.isNullOrBlank()) return text
+        }
+        return null
+    }
+
     suspend fun syncAll(ctx: Context, noStore: Boolean = false): MagiskCache = withContext(Dispatchers.IO) {
         coroutineScope {
-            val v2Deferred = async { runCatching { Net.text(V2_JSON_URL, noStore = noStore, c = Net.catalog) }.getOrNull() }
-            val v1Deferred = async { runCatching { Net.text(V1_JSON_URL, noStore = noStore, c = Net.catalog) }.getOrNull() }
+            val v2Deferred = async { fetchFirstText(V2_URLS, noStore) }
+            val v1Deferred = async { fetchFirstText(rawMirrors(V1_JSON_URL), noStore) }
             val v2Raw = v2Deferred.await()
             val v1Raw = v1Deferred.await()
             if (v2Raw == null && v1Raw == null) error("Could not reach Magisk Alt-Repo mirrors")
@@ -213,16 +231,23 @@ object MagiskRepo {
         }
     }
 
-    /** Parses and merges Magisk-Modules-Alt-Repo/json-v2 (rich metadata + versions) with Magisk-Modules-Alt-Repo/json v1 (full catalog + module.prop/notes URLs). */
+    private fun normModuleId(id: String): String = id.lowercase().replace(Regex("[^a-z0-9]"), "")
+
+    /** Parses and merges Magisk-Modules-Alt-Repo/json-v2 (rich metadata + versions + sizes) with Magisk-Modules-Alt-Repo/json v1 (full catalog + module.prop/notes URLs). */
     fun mergeRepos(v2Raw: String?, v1Raw: String?): List<MagiskModule> {
         val byId = LinkedHashMap<String, MagiskModule>()
+        val normToId = HashMap<String, String>()
         if (!v2Raw.isNullOrBlank()) {
-            parseV2(v2Raw).forEach { m -> byId[m.id] = m }
+            parseV2(v2Raw).forEach { m ->
+                byId[m.id] = m
+                normToId.putIfAbsent(normModuleId(m.id), m.id)
+            }
         }
         if (!v1Raw.isNullOrBlank()) {
             parseV1(v1Raw).forEach { v1 ->
-                val cur = byId[v1.id]
-                byId[v1.id] = if (cur == null) v1 else cur.copy(
+                val targetId = byId[v1.id]?.id ?: normToId[normModuleId(v1.id)] ?: v1.id
+                val cur = byId[targetId]
+                byId[targetId] = if (cur == null) v1 else cur.copy(
                     notesUrl = cur.notesUrl ?: v1.notesUrl,
                     propUrl = cur.propUrl ?: v1.propUrl,
                     stars = maxOf(cur.stars, v1.stars),
@@ -358,8 +383,9 @@ object MagiskRepo {
             runCatching { withTimeoutOrNull(4000L) { fetchNotes(url) } }.getOrNull()
         }?.trim().orEmpty()
         var item = m.toAppItem()
+        val isArchiveFallback = "/archive/" in item.downloadUrl.lowercase()
         val hasDirectZip = item.downloadUrl.lowercase().substringBefore('?').endsWith(".zip") && item.availableVersions.isNotEmpty()
-        if (!hasDirectZip) {
+        if (!hasDirectZip || isArchiveFallback) {
             val src = m.orbitSourceUrl
             if (src != null && Orbit.sourceOf(src) != OrbitSource.WEB) {
                 val probe = OrbitApp(id = Orbit.idFor(src), url = src, name = m.displayName, apkFilter = "\\.zip$", assetMode = "zip")
@@ -374,10 +400,18 @@ object MagiskRepo {
                         downloadUrl = v0?.url ?: item.downloadUrl,
                         variants = def.variants,
                         availableVersions = opts,
-                        size = v0?.size?.let(CatalogProcessor::formatSize) ?: item.size,
+                        size = v0?.size?.takeIf { it > 0L }?.let(CatalogProcessor::formatSize) ?: item.size,
                     )
                 }
             }
+        }
+        if (item.size.isBlank() && item.downloadUrl != "#") {
+            val resolvedLen = runCatching { withTimeoutOrNull(2000L) { Net.length(fallbackZipUrl(item.downloadUrl)) } }.getOrNull()
+            val formatted = resolvedLen?.let(CatalogProcessor::formatSize)?.takeIf { it.isNotBlank() } ?: "Varies"
+            item = item.copy(
+                size = formatted,
+                variants = if (resolvedLen != null) item.variants.map { it.copy(size = it.size ?: resolvedLen) } else item.variants,
+            )
         }
         if (notes.isNotEmpty()) {
             item = item.copy(releaseNotes = notes)

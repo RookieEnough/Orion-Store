@@ -166,7 +166,9 @@ val LocalShared = staticCompositionLocalOf<SharedTransitionScope?> { null }
 private fun Modifier.sharedIcon(key: String?, visible: Boolean): Modifier {
     val sc = LocalShared.current
     if (sc == null || key == null) return this
-    return with(sc) { this@sharedIcon.sharedElementWithCallerManagedVisibility(rememberSharedContentState(key), visible) }
+    return key(key) {
+        with(sc) { this@sharedIcon.sharedElementWithCallerManagedVisibility(rememberSharedContentState(key), visible) }
+    }
 }
 
 /** Material window width classes, from the window Orion actually has (a split screen half counts as its own size, not the device's). */

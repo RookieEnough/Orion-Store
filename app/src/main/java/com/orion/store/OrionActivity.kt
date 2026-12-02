@@ -126,5 +126,6 @@ class OrionActivity : ComponentActivity() {
     private fun handle(i: Intent?) {
         vm.deepLink(i?.data); vm.onNotificationIntent(i)
         if (i?.action == Intent.ACTION_SHOW_APP_INFO) i.getStringExtra(Intent.EXTRA_PACKAGE_NAME)?.let(vm::showAppInfo)
+        if (i?.action == Intent.ACTION_SEND && i.type?.startsWith("text/") == true) i.getStringExtra(Intent.EXTRA_TEXT)?.let(vm::handleSharedText)
     }
 }

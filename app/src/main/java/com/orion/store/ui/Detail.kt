@@ -81,6 +81,10 @@ private fun StreamBadge(t: String) = Tag(t.uppercase(), streamColor(t))
 @Composable
 fun DetailScreen(vm: MainViewModel, base: AppItem) {
     val s = LocalS.current; val d = LocalD.current; val scope = rememberCoroutineScope(); val cs = MaterialTheme.colorScheme
+    val clip = LocalClipboardManager.current
+    val emailFallbackMsg = stringResource(R.string.detail_no_email_copied)
+    val hideToast = stringResource(R.string.detail_hidden_from_store, base.name)
+    val unhideToast = stringResource(R.string.detail_shown_in_store, base.name)
     // Stable releases only: the version picker and Download see just the stable build. Apps with no stable release keep theirs.
     val app = remember(base, s.resolvedPackageNames, s.stableOnly) { base.copy(packageName = s.resolvedPackageNames[base.id] ?: base.packageName,
         availableVersions = if (s.stableOnly) base.availableVersions.filter { it.type == "Stable" }.ifEmpty { base.availableVersions } else base.availableVersions) }
@@ -177,7 +181,13 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
             cleanupPrompt = false; cleaning = false
         }
     }
-    fun report() = vm.tracker.open("mailto:${vm.config?.supportEmail ?: Defaults.SUPPORT_EMAIL}?subject=${Uri.encode("Report Issue: ${app.name}")}")
+    fun report() {
+        val mail = vm.config?.supportEmail ?: Defaults.SUPPORT_EMAIL
+        if (!vm.tracker.open("mailto:$mail?subject=${Uri.encode("Report Issue: ${app.name}")}")) {
+            clip.setText(AnnotatedString(mail))
+            vm.toast(emailFallbackMsg)
+        }
+    }
 
     val shown = target ?: app.availableVersions.firstOrNull { it.type == activeStream } ?: app.availableVersions.firstOrNull()
     // Morphe and other patched builds: their release notes describe the build bot, not the app
@@ -192,7 +202,8 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
     val fork by produceState<ForkInfo?>(null, app.id, sourceRepoUrl(app)) { value = fetchForkOf(app, s.githubToken) }
     // Anything that ends up as an APK on this phone can be read first: a downloaded file, the installed copy, or the direct link
     val directApk = remember(app) { inspectUrl(app) }
-    val canInspect = !isMagisk && android && (ready != null || installed || (!external && !fallback && !unavailable && directApk != null))
+    val hasRepo = remember(app) { appRepo(app) != null }
+    val canInspect = !isMagisk && android && (ready != null || installed || (!external && !fallback && TRACK_ONLY_TAG !in app.tags && (directApk != null || (!unavailable && hasRepo))))
     var inspecting by remember { mutableStateOf(false) }
     val from = remember(app.id) { vm.openFrom }
     val wc = LocalWidthClass.current
@@ -222,7 +233,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                                 if (orbitMatch != null) {
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_view_in_orbit)) }, {
                                         more = false; vm.haptic(H.SELECTION)
-                                        vm.selectedApp = orbitMatch.toItem(s.daysFor(orbitMatch), s.streamOf(orbitMatch.id), allowPre = !s.stableOnly && (orbitMatch.includePre || s.orbitIncludePre))
+                                        vm.selectApp(orbitMatch.toItem(s.daysFor(orbitMatch), s.streamOf(orbitMatch.id), allowPre = !s.stableOnly && (orbitMatch.includePre || s.orbitIncludePre)))
                                     }, leadingIcon = { Icon(Sym.CheckCircle, null, tint = cs.primary) })
                                 } else if (catalogSourceUrl(app) != null) {
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_add_to_orbit)) }, { more = false; vm.addCatalogToOrbit(app) }, leadingIcon = { Icon(Sym.Orbit, null) })
@@ -233,6 +244,13 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                                 }
                             }
                             if (installed && android && !isMagisk) DropdownMenuItem({ Text(stringResource(R.string.detail_uninstall)) }, { more = false; vm.uninstall(app) }, leadingIcon = { Icon(Sym.Delete, null) })
+                            // Once installed the primary CTA is Open, so version and build pickers need a direct menu entry
+                            if (installed && android && !isMagisk && !unavailable && (app.availableVersions.size > 1 || app.variants.filter(::isInstallableVariant).size > 1)) {
+                                DropdownMenuItem({ Text(stringResource(R.string.detail_other_versions_and_builds)) }, {
+                                    more = false; vm.haptic(H.SELECTION)
+                                    if (app.availableVersions.size > 1) versions = true else { target = app.availableVersions.firstOrNull(); variants = true }
+                                }, leadingIcon = { Icon(Sym.History, null) })
+                            }
                             if (installed && !isMagisk) {
                                 val managed = isManaged(app.id, s)
                                 DropdownMenuItem({ Text(if (managed) stringResource(R.string.new_don_t_manage_with_orion) else stringResource(R.string.new_manage_with_orion)) }, {
@@ -246,6 +264,17 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                                     more = false; vm.haptic(H.SUCCESS); vm.set { it.copy(autoSkip = if (skip) it.autoSkip - app.id else it.autoSkip + app.id) }
                                     vm.toast(if (skip) autoBackMsg else autoSkipMsg)
                                 }, leadingIcon = { Icon(Sym.Autorenew, null) })
+                            }
+                            if (!Orbit.owns(app.id) && !isExternalCatalog) {
+                                val hidden = app.id in s.hiddenApps
+                                DropdownMenuItem({ Text(if (hidden) stringResource(R.string.detail_show_in_store) else stringResource(R.string.detail_hide_from_store)) }, {
+                                    more = false; vm.haptic(H.SUCCESS)
+                                    vm.set { if (hidden) it.unhideApp(app.id) else it.hideApp(app.id) }
+                                    if (!hidden) vm.selectedApp = null
+                                    vm.toast(if (hidden) unhideToast else hideToast, action = undoLabel) {
+                                        vm.set { if (hidden) it.hideApp(app.id) else it.unhideApp(app.id) }
+                                    }
+                                }, leadingIcon = { Icon(if (hidden) Sym.Visibility else Sym.VisibilityOff, null) })
                             }
                             if (s.isDevUnlocked) DropdownMenuItem({ Text(stringResource(R.string.detail_developer_deep_links)) }, { more = false; vm.haptic(H.SELECTION); shareSheet = true }, leadingIcon = { Icon(Sym.Link, null) })
                         }
@@ -280,8 +309,10 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                             Surface(h.weight(1f), shape = Pill, color = cs.primaryContainer, contentColor = cs.onPrimaryContainer) {
                                 Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (progress <= 0f) LinearWavyProgressIndicator(Modifier.weight(1f)) else LinearWavyProgressIndicator({ p }, Modifier.weight(1f))
-                                    Spacer(Modifier.width(14.dp))
-                                    Text("${progress.toInt()}%", style = MaterialTheme.typography.titleMediumEmphasized)
+                                    if (progress > 0f) {
+                                        Spacer(Modifier.width(14.dp))
+                                        Text("${progress.toInt()}%", style = MaterialTheme.typography.titleMediumEmphasized)
+                                    }
                                 }
                             }
                             Side(Sym.Close, stringResource(R.string.detail_cancel_download)) { vm.cancelDownload(app.id) }
@@ -373,8 +404,13 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                             Text(label, style = MaterialTheme.typography.labelMedium, color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     val divider = @Composable { VerticalDivider(Modifier.padding(vertical = 8.dp), color = cs.outlineVariant) }
-                    val shownVer = (shown?.version ?: app.latestVersion).removePrefix("v")
-                    val shownSize = shown?.variants?.firstOrNull()?.size?.let(CatalogProcessor::formatSize) ?: app.size
+                    val resolvingMeta = !isExternalCatalog && app.availableVersions.isEmpty() && vm.resolvingVersionId == app.id
+                    val rawVer = (shown?.version ?: app.latestVersion.takeIf { !it.equals("Latest", ignoreCase = true) && it.isNotBlank() } ?: app.version).removePrefix("v")
+                    // Tier 0 bakes version and size at build time and tier 3 is the live truth, so while the
+                    // fetch is in flight the value is withheld rather than shown and swapped a second later.
+                    val shownVer = if (resolvingMeta) "\u2026" else rawVer
+                    val rawSize = shown?.variants?.firstOrNull()?.size?.takeIf { it > 0L }?.let(CatalogProcessor::formatSize) ?: app.size
+                    val shownSize = if (resolvingMeta) "\u2026" else rawSize
                     Cell({
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(shownVer, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -382,7 +418,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                         }
                     }, stringResource(R.string.detail_version))
                     divider()
-                    Cell({ Text(shownSize, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1) }, stringResource(R.string.detail_size))
+                    Cell({ Text(shownSize.ifBlank { if (resolving || resolvingMeta) "…" else "Varies" }, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1) }, stringResource(R.string.detail_size))
                     divider()
                     Cell({ Icon(when (app.platform) { Platform.ANDROID -> Sym.Android; Platform.TV -> Sym.Tv; else -> Sym.DesktopWindows }, null, Modifier.size(24.dp)) }, app.platform)
                     // The package inspector, one tap from the stats: a tonal cookie that names what it found once it has looked
@@ -419,10 +455,10 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                 }
             }
             item("about") { Column(Modifier.reveal(2)) {
-                var open by remember { mutableStateOf(false) }
+                var open by rememberSaveable(app.id) { mutableStateOf(false) }
                 SectionTitle(stringResource(R.string.detail_about_this_app), Modifier.padding(top = 20.dp))
-                Text(app.description, Modifier.padding(horizontal = 20.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).clickable { open = !open },
-                    style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant, maxLines = if (open) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis)
+                Text(app.description, Modifier.fillMaxWidth().padding(horizontal = 20.dp).clickable { open = !open },
+                    style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant, maxLines = if (open) Int.MAX_VALUE else 4, overflow = if (open) TextOverflow.Clip else TextOverflow.Ellipsis)
                 if (app.description.length > 180) TextButton({ open = !open }, Modifier.padding(start = 8.dp)) { Text(if (open) stringResource(R.string.detail_show_less) else stringResource(R.string.detail_read_more)) }
             } }
             if (!app.shizukuUsage.isNullOrBlank()) item("shizuku") { Column(Modifier.reveal(3)) {

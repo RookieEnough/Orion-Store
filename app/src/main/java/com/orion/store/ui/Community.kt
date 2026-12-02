@@ -294,18 +294,25 @@ fun AdDonationSheet(vm: MainViewModel, onDismiss: () -> Unit) {
     val card = storyCard(result); val prev = if (streak > 0) storyCard(streak) else null
     val boss = QUEST_BOSSES.any { it.lvl == result }
     LaunchedEffect(Unit) {
+        var preloaded = false
         reason = when {
             ctx.getSystemService(ConnectivityManager::class.java)?.activeNetwork == null -> ctx.getString(R.string.community_no_internet_connection)
             else -> {
                 val sec = withContext(Dispatchers.IO) { runCatching { vm.tracker.networkSecurity() }.getOrNull() }
-                when { sec?.isVpnActive == true -> ctx.getString(R.string.community_vpn_detected); sec?.hasProxy == true -> ctx.getString(R.string.community_proxy_filter_detected); !Net.alive(AD_PROBE, 3000) -> ctx.getString(R.string.community_ad_blocker_detected); else -> "" }
+                when {
+                    sec?.isVpnActive == true -> ctx.getString(R.string.community_vpn_detected)
+                    sec?.hasProxy == true -> ctx.getString(R.string.community_proxy_filter_detected)
+                    Net.alive(AD_PROBE, 3000) -> ""
+                    runCatching { unityLoad(ctx) }.isSuccess -> { preloaded = true; "" }
+                    else -> ctx.getString(R.string.community_ad_blocker_detected)
+                }
             }
         }
         val limit = vm.s.adBlockReason(System.currentTimeMillis())
         when {
             reason.isNotEmpty() -> view = "violation"
             limit != null -> { reason = limit; view = "noad" }
-            else -> { launch { runCatching { unityLoad(ctx) } }; view = "intro" }
+            else -> { if (!preloaded) launch { runCatching { unityLoad(ctx) } }; view = "intro" }
         }
     }
     LaunchedEffect(view) { if (view == "loading") { msg = 0; while (true) { delay(1200); msg = (msg + 1) % LOADING_MESSAGES.size } } }
@@ -639,7 +646,10 @@ private fun CountStat(icon: androidx.compose.ui.graphics.vector.ImageVector, c: 
 @Composable
 private fun ProfileView(vm: MainViewModel, s: Settings, d: DataState, openBadges: () -> Unit) {
     val profile = s.userProfile
-    var picker by remember { mutableStateOf(false) }; var temp by remember { mutableStateOf(AVATAR_CHOICES[0]) }; var name by rememberSaveable { mutableStateOf("") }
+    // Seed the pre-identity pick and fallback URL from avatarId when avatarUrl is absent or blank
+    val savedAvatar = profile?.avatarId?.let { id -> AVATAR_CHOICES.firstOrNull { it.id == id } }
+        ?: profile?.avatarUrl?.ifEmpty { null }?.let { u -> AVATAR_CHOICES.firstOrNull { it.url == u } }
+    var picker by remember { mutableStateOf(false) }; var temp by remember(savedAvatar?.id) { mutableStateOf(savedAvatar ?: AVATAR_CHOICES[0]) }; var name by rememberSaveable { mutableStateOf("") }
     val showcased = PROFILE_BADGES.filter { it in s.showcasedBadges && badgeUnlocked(it, s) }.take(3)
     val unlocked = PROFILE_BADGES.count { badgeUnlocked(it, s) }
     fun pick(a: Avatar) {
@@ -647,7 +657,8 @@ private fun ProfileView(vm: MainViewModel, s: Settings, d: DataState, openBadges
         picker = false; vm.haptic(H.SELECTION)
     }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        PilotCard(s, profile?.name ?: name, profile?.avatarUrl ?: temp.url) { picker = !picker; vm.haptic(H.LIGHT) }
+        val cardAvatarUrl = profile?.avatarUrl?.ifEmpty { null } ?: savedAvatar?.url ?: temp.url
+        PilotCard(s, profile?.name ?: name, cardAvatarUrl) { picker = !picker; vm.haptic(H.LIGHT) }
         Text(stringResource(R.string.community_tilt_or_drag_the_card_tap), Modifier.fillMaxWidth(), style = ty.labelMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
         AnimatedVisibility(picker, enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(), exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
@@ -974,7 +985,18 @@ private data class SubDraft(
     val manualKeyword: Boolean = false, val name: String = "", val description: String = "", val icon: String = "", val repoUrl: String = "", val keyword: String = "apk",
     val packageName: String = "", val category: String = "Utility", val manualCategory: Boolean = false, val topics: List<String> = emptyList(), val author: String = "", val downloadUrl: String = "",
     val autoName: String = "", val autoDesc: String = "", val autoPkg: String = "", val autoStatus: String = "idle", val autoMsg: String = "",
-    val autoIcon: String = "", val autoShots: List<String> = emptyList(), val autoKeyword: String = "",
+    val autoIcon: String = "", val autoShots: List<String> = emptyList(), val autoKeyword: String = "", val autoAuthor: String = "",
+)
+
+/** Drops only fields populated by the previous repository detection so manual edits remain intact. */
+private fun SubDraft.clearAuto() = copy(
+    name = if (name == autoName) "" else name, description = if (description == autoDesc) "" else description,
+    packageName = if (packageName == autoPkg) "" else packageName, author = if (author == autoAuthor) "" else author,
+    icon = if (icon == autoIcon) "" else icon, shots = if (shots == autoShots) emptyList() else shots,
+    keyword = if (autoKeyword.isNotEmpty() && keyword == autoKeyword) "apk" else keyword,
+    manualKeyword = if (autoKeyword.isNotEmpty() && keyword == autoKeyword) false else manualKeyword,
+    category = if (manualCategory) category else "Utility", topics = emptyList(),
+    autoName = "", autoDesc = "", autoPkg = "", autoAuthor = "", autoIcon = "", autoShots = emptyList(), autoKeyword = "", autoStatus = "idle", autoMsg = "",
 )
 
 // Note: draft lives for the process like the web's sessionStorage; persist to disk if users lose long drafts to process death.
@@ -1021,15 +1043,16 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
     val source = remember(f.repoUrl, f.mode, platform) { if (repoForm && (tv || f.mode == "manual") && f.repoUrl.isNotBlank()) parseRepoSource(f.repoUrl) else null }
     var lastKey by remember { mutableStateOf("") }
     LaunchedEffect(source) {
-        val src = source ?: run { lastKey = ""; f = f.copy(autoStatus = "idle", autoMsg = ""); return@LaunchedEffect }
+        val src = source ?: run { lastKey = ""; if (f.autoStatus != "idle") f = f.clearAuto(); return@LaunchedEffect }
         val key = "${src.provider}:${src.domain.orEmpty()}:${src.repoPath}"; if (key == lastKey) return@LaunchedEffect
+        if (lastKey.isNotEmpty()) { f = f.clearAuto(); lastKey = "" }
         f = f.copy(autoStatus = "loading", autoMsg = ctx.getString(R.string.community_detecting_description_package_name_icon_and_screenshots))
         delay(650)
         runCatching { detectRepo(src, s.orbitTokens(), preferTv = tv) }.onSuccess { d ->
             lastKey = key
             val p = f
             f = p.copy(
-                author = if (d.author != null && p.author.isEmpty()) d.author else p.author,
+                author = if (d.author != null && (p.author.isEmpty() || p.author == p.autoAuthor)) d.author else p.author, autoAuthor = d.author ?: p.autoAuthor,
                 name = if (d.name != null && (p.name.isEmpty() || p.name == p.autoName)) d.name else p.name,
                 description = if (d.description != null && (p.description.isEmpty() || p.description == p.autoDesc)) d.description else p.description,
                 packageName = if (d.packageName != null && (p.packageName.isEmpty() || p.packageName == p.autoPkg)) d.packageName else p.packageName,
@@ -1117,7 +1140,7 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
     val shotsDone = f.shots.size >= 3 || f.allowNoShots
     val sectionsDone = if (obtainium) listOf(f.json.isNotBlank(), f.oIcon.isNotBlank(), shotsDone)
         else listOf(if (android) f.repoUrl.isNotBlank() else if (tv) f.repoUrl.isNotBlank() || f.downloadUrl.isNotBlank() else f.downloadUrl.isNotBlank(), f.name.isNotBlank() && f.author.isNotBlank(), f.description.isNotBlank() && f.icon.isNotBlank()) +
-            (if (repoForm) listOf(!android || f.packageName.isNotBlank()) else emptyList()) + shotsDone
+            (if (repoForm) listOf(if (android) f.packageName.isNotBlank() else f.packageName.isNotBlank() || f.downloadUrl.isNotBlank()) else emptyList()) + shotsDone
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SubmitHero(platform, rank, rankIcon, cooldown, sectionsDone.count { it }, sectionsDone.size)
         if (android) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

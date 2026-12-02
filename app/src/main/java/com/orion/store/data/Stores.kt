@@ -68,6 +68,8 @@ import kotlin.math.max
     val useDhizuku: Boolean = false,
     /** Root or Shizuku installs open a sheet of pm install options first; [installFlags] are the ones picked last time. */
     val installOptions: Boolean = false, val installFlags: List<String> = emptyList(),
+    /** Install silent Shizuku/Root packages only for the active foreground Android user, skipping Work Profile and secondary users. */
+    val installCurrentUserOnly: Boolean = true,
     /** Launcher icon and dock style, see [APP_ICONS] and [DOCKS]. */
     val appIcon: String = "default", val navDock: String = "pill",
     /** Where navigation sits on tablets, foldables and TVs: the side rail, or the phone dock at the bottom or top. */
@@ -143,6 +145,8 @@ import kotlin.math.max
     val resolvedPackageNames: Map<String, String> = emptyMap(),
     val packageOwners: Map<String, String> = emptyMap(),
     val ignoredUpdates: Map<String, IgnoredUpdate> = emptyMap(),
+    /** Catalog app IDs hidden from Store browsing and update prompts. */
+    val hiddenApps: Set<String> = emptySet(),
     /** Per-app manage choice (false = out of My Apps and updates); apps without one follow [skipOtherStores]. */
     val appManage: Map<String, Boolean> = emptyMap(),
     val skipOtherStores: Boolean = false,
@@ -164,6 +168,8 @@ import kotlin.math.max
     val seenFlags: Set<String> = emptySet(),
     val devConfigEnabled: Boolean = false,
     val devConfigUrl: String = "",
+    /** Sweep: clear an app's cache as soon as its page opens. Off by default, and needs Shizuku or root. */
+    val autoCleanCache: Boolean = false,
     /** Orion AI: the button on store tabs, chat sounds, and the provider in use. Keys stay on this device and only go to their own provider. */
     val aiButton: Boolean = true,
     val aiSounds: Boolean = true,
@@ -281,6 +287,8 @@ import kotlin.math.max
     fun registerChangeRequest(now: Long) = copy(changeRequestCount = changeRequestCount + 1, submissionCount = submissionCount + 1, lastSubmissionTime = now)
     fun withSubmissionCount(c: Double) = copy(submissionCount = if (c.isFinite()) max(0.0, floor(c)).toInt() else 0)
     fun ignoreUpdate(id: String, type: String, version: String?, now: Long) = copy(ignoredUpdates = ignoredUpdates + (id to IgnoredUpdate(type, now, version)))
+    fun hideApp(id: String) = copy(hiddenApps = hiddenApps + id)
+    fun unhideApp(id: String) = copy(hiddenApps = hiddenApps - id)
     /** Stores an override only when it differs from what the store filter would decide. */
     fun withManaged(id: String, on: Boolean) = copy(appManage = appManage - id).let { if (isManaged(id, it) == on) it else it.copy(appManage = appManage + (id to on)) }
     fun withProfile(p: UserProfile?, now: Long) = copy(userProfile = p?.copy(createdAt = userProfile?.createdAt ?: now))
@@ -346,7 +354,7 @@ import kotlin.math.max
             appLibrary = appLibrary + (id to LibraryEntry("downloaded", file, prev?.version, prev?.downloadedAt ?: now, prev?.installedAt, now)),
         )
     }
-    fun failDownload(id: String) = copy(activeDownloads = activeDownloads - id, persistedDownloads = persistedDownloads - id)
+    fun failDownload(id: String) = copy(activeDownloads = activeDownloads - id, persistedDownloads = persistedDownloads - id, downloadProgress = downloadProgress - id, downloadStatus = downloadStatus - id)
     fun cancelDownload(id: String) = copy(activeDownloads = activeDownloads - id, persistedDownloads = persistedDownloads - id, downloadProgress = downloadProgress - id, downloadStatus = downloadStatus - id)
     fun recordInstalled(id: String, version: String?, file: String?, now: Long): DataState {
         val prev = appLibrary[id]

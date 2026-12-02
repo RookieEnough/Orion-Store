@@ -76,9 +76,10 @@ object AutoUpdate {
         // Trust Android, not the last sync: the user may have updated or removed apps since Orion last ran
         val installedMap = tracker.installedInfos()
         val installedKeys = installedMap?.keys.orEmpty()
+        val declaredPkgs = apps.mapNotNull { normalizePackageName(it.packageName).takeIf { p -> p.isNotEmpty() } }.toSet()
         val live = s0.installedVersions.mapNotNull { (id, _) ->
             val app = apps.firstOrNull { it.id == id }
-            val cands = if (app != null) packageCandidates(app, s0.resolvedPackageNames[id], installedKeys)
+            val cands = if (app != null) packageCandidates(app, s0.resolvedPackageNames[id], installedKeys, declaredPkgs - normalizePackageName(app.packageName))
                 else listOfNotNull(s0.resolvedPackageNames[id])
             val hitInfo = if (installedMap != null) cands.firstNotNullOfOrNull { installedMap[it]?.takeIf { p -> p.installed } }
                 else cands.firstNotNullOfOrNull { tracker.appInfo(it).takeIf { p -> p.installed } }

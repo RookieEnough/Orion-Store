@@ -150,21 +150,26 @@ object Orbit {
         OrbitSource.GITHUB -> repoPath(o.url)!!.let { p ->
             val auth = bearer(tokens.github)
             val allowZip = releases(o)
-            val list = gitReleases(json.parseToJsonElement(Net.text("https://api.github.com/repos/${p.repoPath}/releases?per_page=30", auth)), allowZip)
-            // Only ask /releases/latest when multiple stable candidates or verifyLatestTag need disambiguation, saving ~50% API quota
-            val stableCount = list.count { !it.prerelease }
-            if (stableCount <= 1 && list.isNotEmpty() && !o.verifyLatestTag) list
-            else {
-                val latestObj = runCatching { json.parseToJsonElement(Net.text("https://api.github.com/repos/${p.repoPath}/releases/latest", auth)) as? JsonObject }.getOrNull()
-                val latest = latestObj?.str("tag_name").orEmpty()
-                if (latest.isEmpty()) list else {
-                    val marked = list.map { it.pastLatest(latest) }
-                    if (marked.any { it.tag == latest }) marked
-                    else marked + gitReleases(JsonArray(listOf(latestObj!!)), allowZip)
+            try {
+                val list = gitReleases(json.parseToJsonElement(Net.text("https://api.github.com/repos/${p.repoPath}/releases?per_page=30", auth, noStore = true)), allowZip)
+                // Only ask /releases/latest when multiple stable candidates or verifyLatestTag need disambiguation, saving ~50% API quota
+                val stableCount = list.count { !it.prerelease }
+                if (stableCount <= 1 && list.isNotEmpty() && !o.verifyLatestTag) list
+                else {
+                    val latestObj = runCatching { json.parseToJsonElement(Net.text("https://api.github.com/repos/${p.repoPath}/releases/latest", auth, noStore = true)) as? JsonObject }.getOrNull()
+                    val latest = latestObj?.str("tag_name").orEmpty()
+                    if (latest.isEmpty()) list else {
+                        val marked = list.map { it.pastLatest(latest) }
+                        if (marked.any { it.tag == latest }) marked
+                        else marked + gitReleases(JsonArray(listOf(latestObj!!)), allowZip)
+                    }
                 }
+            } catch (e: HttpError) {
+                if (e.code != 403 && e.code != 429) throw e
+                githubWebReleases(p.repoPath, allowZip).ifEmpty { throw e }
             }
         }
-        OrbitSource.CODEBERG, OrbitSource.FORGEJO -> repoPath(o.url)!!.let { gitReleases(json.parseToJsonElement(Net.text("https://codeberg.org/api/v1/repos/${it.repoPath}/releases?limit=30", codebergAuth(tokens.codeberg))), releases(o)) }
+        OrbitSource.CODEBERG, OrbitSource.FORGEJO -> repoPath(o.url)!!.let { gitReleases(json.parseToJsonElement(Net.text("https://codeberg.org/api/v1/repos/${it.repoPath}/releases?limit=30", codebergAuth(tokens.codeberg), noStore = true)), releases(o)) }
         OrbitSource.GITLAB -> repoPath(o.url)!!.let { r -> gitlab(json.parseToJsonElement(GitlabPace.text("https://${r.domain}/api/v4/projects/${enc(r.repoPath)}/releases?per_page=10", gitlabAuth(tokens.gitlab))), releases(o)) }
         OrbitSource.FDROID -> {
             val official = FDROID.find(o.url)
@@ -252,6 +257,43 @@ object Orbit {
         if (CatalogProcessor.detectStream(file, tag, prerelease, name) != "Stable") return this
         val newer = compareVersions(CatalogProcessor.extractVersion(tag) ?: tag, CatalogProcessor.extractVersion(latest) ?: latest) > 0
         return if (newer) CatalogProcessor.Release(tag, name, true, date, assets, downloads, "Nightly") else this
+    }
+
+    /** Direct GitHub Atom + expanded_assets scraper used when unauthenticated API quota (403/429) is hit, keeping Orbit direct without batch mirrors. */
+    private suspend fun githubWebReleases(repoPath: String, allowZip: Boolean): List<CatalogProcessor.Release> = withContext(Dispatchers.IO) {
+        val atom = runCatching { Net.text("https://github.com/$repoPath/releases.atom", noStore = true, c = Net.browser) }.getOrNull().orEmpty()
+        if (atom.isBlank()) return@withContext emptyList()
+        val entryRegex = Regex("""<entry>([\s\S]*?)</entry>""")
+        val tagHrefRegex = Regex("""/releases/tag/([^"'\s<]+)""")
+        val titleRegex = Regex("""<title[^>]*>([\s\S]*?)</title>""")
+        val updatedRegex = Regex("""<updated[^>]*>([^<]+)</updated>""")
+        val entries = entryRegex.findAll(atom).take(8).toList()
+        if (entries.isEmpty()) return@withContext emptyList()
+        coroutineScope {
+            entries.map { m ->
+                async {
+                    val block = m.groupValues[1]
+                    val rawTag = tagHrefRegex.find(block)?.groupValues?.get(1) ?: return@async null
+                    val tag = runCatching { java.net.URLDecoder.decode(rawTag, "UTF-8") }.getOrDefault(rawTag)
+                    val title = titleRegex.find(block)?.groupValues?.get(1)?.trim().orEmpty().ifEmpty { tag }
+                    val updated = updatedRegex.find(block)?.groupValues?.get(1)?.trim().orEmpty()
+                    val expUrl = "https://github.com/$repoPath/releases/expanded_assets/${enc(tag).replace("%2F", "/")}"
+                    val html = runCatching { Net.text(expUrl, noStore = true, c = Net.browser) }.getOrNull().orEmpty()
+                    if (html.isBlank()) return@async null
+                    val assets = Regex("""<a[^>]+href="(/[^"]+/releases/download/[^"]+)"[\s\S]{0,900}?</li>""", RegexOption.IGNORE_CASE).findAll(html)
+                        .mapNotNull { am ->
+                            val href = am.groupValues[1]
+                            val rowHtml = am.value
+                            val fileName = runCatching { java.net.URLDecoder.decode(href.substringAfterLast('/'), "UTF-8") }.getOrDefault(href.substringAfterLast('/'))
+                            if (!assetFile(fileName, allowZip) && !assetFile(href, allowZip)) return@mapNotNull null
+                            val bytes = humanBytes(rowHtml.substringAfter("</a>", rowHtml))
+                            Triple(fileName, "https://github.com$href", bytes)
+                        }.distinctBy { it.second }.toList()
+                    if (assets.isEmpty()) null
+                    else CatalogProcessor.Release(tag, title, "pre-release" in html.lowercase() || "prerelease" in tag.lowercase(), updated, assets)
+                }
+            }.awaitAll().filterNotNull()
+        }
     }
 
     /** GitHub and Codeberg releases. An APK linked from the release note counts when nothing was uploaded as an asset. */
@@ -632,6 +674,7 @@ object Orbit {
         val host = runCatching { URI(url).host.orEmpty().lowercase() }.getOrDefault("")
         val file = path.substringAfterLast('/')
         return when {
+            host == "magisk-modules-alt-repo.github.io" -> if (Net.alive(url, timeoutMs = 3500)) url else MagiskRepo.fallbackZipUrl(url)
             host.endsWith("uptodown.com") && !pkgFile(file) && "/download/" in path -> uptodownReal(url)
             host.endsWith("itch.io") && "/file/" in path && !pkgFile(file) -> itchReal(url)
             appGalleryId(url) != null -> withContext(Dispatchers.IO) { runCatching { appGalleryApp(appGalleryId(url)!!)?.url }.getOrNull() } ?: url
@@ -700,7 +743,7 @@ object Orbit {
         } ?: "Couldn't reach the source") })
 
     suspend fun refreshAll(list: List<OrbitApp>, tokens: HostTokens, now: Long, globalIncludePre: Boolean = false): List<OrbitApp> = coroutineScope {
-        val gate = Semaphore(4)
+        val gate = Semaphore(6)
         list.map { o -> async { if (o.paused) o else gate.withPermit { refresh(o, tokens, now, globalIncludePre) } } }.awaitAll()
     }
 

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Orion's cache-clearing service. Only acts while Sweep has explicitly armed it.
+    flagRetrieveInteractiveWindows allows reading Settings even while our accessibility overlay is shown.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/cache_cleaner_service_desc"
+    android:notificationTimeout="80"
+    android:settingsActivity="com.orion.store.MainActivity" />

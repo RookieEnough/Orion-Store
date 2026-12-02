@@ -43,3 +43,7 @@ storefront_modules.example.json
 *.py
 __pycache__/
 *.txt
+
+# Custom sound effects (local only)
+sounds/
+app/src/main/res/raw/*.wav

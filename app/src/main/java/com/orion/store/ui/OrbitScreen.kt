@@ -759,6 +759,7 @@ private fun ShotsEditor(shots: List<String>, onChange: (List<String>) -> Unit) {
 private fun OrbitAppSheet(vm: MainViewModel, o: OrbitApp, item: AppItem?, startSharing: Boolean, onEdit: () -> Unit, onDismiss: () -> Unit) = OrionSheet(onDismiss) {
     val cs = MaterialTheme.colorScheme; val close = LocalSheetClose.current
     var sharing by remember { mutableStateOf(startSharing) }; var removing by remember { mutableStateOf(false) }
+    var linking by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         RemoteIcon(o.icon, o.name, 56.dp)
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
@@ -769,6 +770,11 @@ private fun OrbitAppSheet(vm: MainViewModel, o: OrbitApp, item: AppItem?, startS
     }
     AnimatedContent(sharing, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "share") { share ->
         if (share) OrbitShare(vm, o) { sharing = false }
+        else if (linking) LinkInstalledView(
+            load = { vm.installedPackagesOffMain() },
+            onPick = { pkg, label -> vm.orbitLinkPackage(o.id, pkg); vm.haptic(H.SUCCESS); vm.toast(label); linking = false },
+            onBack = { linking = false },
+        )
         else {
             data class SheetAction(
                 val icon: ImageVector,
@@ -788,11 +794,14 @@ private fun OrbitAppSheet(vm: MainViewModel, o: OrbitApp, item: AppItem?, startS
             val actPausedSub = if (o.paused) stringResource(R.string.orbit_updates_are_paused) else null
             val actShare = if (o.published) stringResource(R.string.orbit_shared_with_orion_library) else stringResource(R.string.guide_share_with_the_orion_library)
             val actShareSub = stringResource(R.string.orbit_everyone_gets_it)
+            val actLink = stringResource(R.string.orbit_link_installed)
+            val actLinkSub = stringResource(R.string.orbit_link_installed_sub)
             val actRemove = stringResource(R.string.orbit_remove_from_orbit)
             val actRemoveSub = stringResource(R.string.orbit_app_stays_installed)
             val actions = buildList {
                 item?.let { appItem -> add(SheetAction(Sym.OpenInNew, actAppPage, null) { vm.selectApp(appItem, "orbit"); close() }) }
                 add(SheetAction(Sym.Refresh, actCheckUpdates, o.error) { vm.orbitRefresh(setOf(o.id)); vm.haptic(H.LIGHT); close() })
+                add(SheetAction(Sym.Android, actLink, actLinkSub) { linking = true; vm.haptic(H.LIGHT) })
                 add(SheetAction(Sym.Edit, actEdit, actEditSub) { onEdit() })
                 add(SheetAction(Sym.Visibility, actTrackOnly, actTrackSub, trailing = { Switch(o.trackOnly, { vm.orbitSave(o.copy(trackOnly = it)) }) }) { vm.orbitSave(o.copy(trackOnly = !o.trackOnly)) })
                 add(SheetAction(Sym.NotificationsOff, actPause, actPausedSub, trailing = { Switch(o.paused, { vm.orbitSave(o.copy(paused = it)) }) }) { vm.orbitSave(o.copy(paused = !o.paused)) })
@@ -813,6 +822,65 @@ private fun OrbitAppSheet(vm: MainViewModel, o: OrbitApp, item: AppItem?, startS
         text = { Text(stringResource(R.string.orbit_remove_dialog_body)) },
         confirmButton = { Button({ removing = false; vm.orbitRemove(o.id); close() }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.xtra_remove)) } },
         dismissButton = { TextButton({ removing = false }) { Text(stringResource(R.string.common_keep)) } })
+}
+
+
+/**
+ * The deterministic last resort: an Orbit entry whose package cannot be read from the network or from a
+ * saved APK is pinned to an installed app by hand, which is what finally lets its updates be followed.
+ */
+@Composable
+private fun LinkInstalledView(
+    load: suspend () -> List<Pair<String, String>>,
+    onPick: (pkg: String, label: String) -> Unit,
+    onBack: () -> Unit,
+) {
+    var q by remember { mutableStateOf("") }
+    var installed by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+    LaunchedEffect(Unit) { installed = load() }
+    val list = remember(installed, q) {
+        val needle = q.trim()
+        installed.orEmpty()
+            .filter { needle.isEmpty() || it.first.contains(needle, true) || it.second.contains(needle, true) }
+            .sortedBy { it.first.lowercase() }
+    }
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onBack) { Icon(Sym.ArrowBack, null) }
+        Text(stringResource(R.string.orbit_link_title), style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1)
+    }
+    OutlinedTextField(
+        q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp),
+        singleLine = true, shape = RoundedCornerShape(20.dp),
+        placeholder = { Text(stringResource(R.string.orbit_link_search)) },
+        leadingIcon = { Icon(Sym.Search, null) },
+    )
+    if (installed == null) {
+        Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(36.dp)) }
+    } else if (list.isEmpty()) {
+        Text(
+            stringResource(R.string.orbit_link_none),
+            Modifier.fillMaxWidth().padding(24.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp).padding(horizontal = 20.dp)) {
+            itemsIndexed(list) { i, entry ->
+                GroupItem(i, list.size, onClick = { onPick(entry.second, entry.first) }) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(entry.first, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        Text(
+                            entry.second, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    }
 }
 
 /** Share with the Orion library: what is still missing, why it matters, and the ready submission. */
