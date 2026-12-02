@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Catalog / app request
+    url: https://github.com/RookieEnough/Orion-Data/issues
+    about: Missing app, wrong version, or a bad listing — that data lives in Orion-Data.
+  - name: Orion Store website
+    url: https://orionstore.pages.dev
+    about: Docs and download.
