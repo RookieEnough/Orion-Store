@@ -423,6 +423,14 @@ class LogicTest {
         assertEquals("revera", twinMap["orbit:rev"]?.id)
     }
 
+    @Test fun actionableInstallFailures() {
+        assertTrue(isActionableInstallFailure("INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract native libraries, res=-113"))
+        assertTrue(isActionableInstallFailure("INSTALL_FAILED_VERSION_DOWNGRADE"))
+        assertTrue(isActionableInstallFailure("INSTALL_FAILED_INSUFFICIENT_STORAGE"))
+        assertFalse(isActionableInstallFailure("INSTALL_FAILED_ABORTED: User rejected permissions"))
+        assertFalse(isActionableInstallFailure("INSTALL_CANCELED"))
+    }
+
     @Test fun variantLabels() {
         assertEquals("ARMv7a", variantLabel(AppVariant("ARMv7", "u", name = "Revera-1.0.8-ARMv7.apk")))
         assertEquals("ARMv7a", variantLabel(AppVariant("ARMv7", "u", name = "orion-store-armv7_signed-v2.apk")))

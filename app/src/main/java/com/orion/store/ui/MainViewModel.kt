@@ -1363,7 +1363,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             beginVerify(app)
         } catch (e: Exception) {
             val msg = e.message ?: e.toString()
-            if (!direct && !shizuku && !dhizuku && ("INSTALL_CANCELED" in msg || "INSTALL_FAILED" in msg) && "INSTALL_FAILED_UPDATE_INCOMPATIBLE" !in msg && "INSTALL_PARSE_FAILED" !in msg) { beginVerify(app); return@launch }
+            if (!direct && !shizuku && !dhizuku && ("INSTALL_CANCELED" in msg || "INSTALL_FAILED" in msg) && "INSTALL_FAILED_UPDATE_INCOMPATIBLE" !in msg && "INSTALL_PARSE_FAILED" !in msg && !isActionableInstallFailure(msg)) { beginVerify(app); return@launch }
             installingId = null; scanningId = null; expectations -= k
             if ("CORRUPT" in msg || "PARSE_ERROR" in msg) deleteReadyFile(app, file)
             val signer = listOf("UPDATE_INCOMPATIBLE", "signatures do not match").any { it in msg }

@@ -224,6 +224,12 @@ fun installFailureText(ctx: Context, msg: String?, name: String): Pair<String, S
         else -> ctx.getString(R.string.logic_fail_could_not_install, name) to (Regex("INSTALL_[A-Z_]+").find(m)?.value?.let { ctx.getString(R.string.logic_fail_android_said, it) } ?: m.ifBlank { ctx.getString(R.string.logic_fail_no_reason) }).take(200)
     }
 }
+
+/** Android failure codes that [installFailureText] explains. They must reach the user, not be treated as a cancelled install that only needs a re-check. */
+fun isActionableInstallFailure(msg: String): Boolean = listOf(
+    "NO_MATCHING_ABIS", "CPU_ABI", "VERSION_DOWNGRADE", "INSUFFICIENT_STORAGE", "OLDER_SDK",
+    "DUPLICATE_PERMISSION", "DUPLICATE_PACKAGE", "CONFLICTING_PROVIDER", "USER_RESTRICTED",
+).any { it in msg }
 // endregion
 
 fun sanitizeDownloadUrl(url: String?): String {
