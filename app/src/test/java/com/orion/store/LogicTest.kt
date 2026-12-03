@@ -967,4 +967,14 @@ class LogicTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test fun trackOnlyOrbitKeepsAnnouncementReleasesWithoutApks() {
+        val track = OrbitApp(id = "orbit:demo", url = "https://github.com/a/b", name = "Demo", trackOnly = true)
+        val rel = listOf(CatalogProcessor.Release("v2.1.0", "Announcement v2.1.0", false, "2026-12-03T00:00:00Z", emptyList(), notes = "Web update"))
+        val updated = Orbit.applyReleases(track, rel, now = 1000L)
+        assertNull(updated.error)
+        assertEquals(1, updated.versions.size)
+        assertEquals("2.1.0", updated.versions[0].version)
+        assertTrue(updated.versions[0].variants.isEmpty())
+    }
 }

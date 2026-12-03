@@ -151,7 +151,7 @@ object Orbit {
             val auth = bearer(tokens.github)
             val allowZip = releases(o)
             try {
-                val list = gitReleases(json.parseToJsonElement(Net.text("https://api.github.com/repos/${p.repoPath}/releases?per_page=30", auth, noStore = true)), allowZip)
+                val list = gitReleases(json.parseToJsonElement(Net.text("https://api.github.com/repos/${p.repoPath}/releases?per_page=30", auth, noStore = true)), allowZip, o.trackOnly)
                 // Only ask /releases/latest when multiple stable candidates or verifyLatestTag need disambiguation, saving ~50% API quota
                 val stableCount = list.count { !it.prerelease }
                 if (stableCount <= 1 && list.isNotEmpty() && !o.verifyLatestTag) list
@@ -161,7 +161,7 @@ object Orbit {
                     if (latest.isEmpty()) list else {
                         val marked = list.map { it.pastLatest(latest) }
                         if (marked.any { it.tag == latest }) marked
-                        else marked + gitReleases(JsonArray(listOf(latestObj!!)), allowZip)
+                        else marked + gitReleases(JsonArray(listOf(latestObj!!)), allowZip, o.trackOnly)
                     }
                 }
             } catch (e: HttpError) {
@@ -169,8 +169,8 @@ object Orbit {
                 githubWebReleases(p.repoPath, allowZip).ifEmpty { throw e }
             }
         }
-        OrbitSource.CODEBERG, OrbitSource.FORGEJO -> repoPath(o.url)!!.let { gitReleases(json.parseToJsonElement(Net.text("https://codeberg.org/api/v1/repos/${it.repoPath}/releases?limit=30", codebergAuth(tokens.codeberg), noStore = true)), releases(o)) }
-        OrbitSource.GITLAB -> repoPath(o.url)!!.let { r -> gitlab(json.parseToJsonElement(GitlabPace.text("https://${r.domain}/api/v4/projects/${enc(r.repoPath)}/releases?per_page=10", gitlabAuth(tokens.gitlab))), releases(o)) }
+        OrbitSource.CODEBERG, OrbitSource.FORGEJO -> repoPath(o.url)!!.let { gitReleases(json.parseToJsonElement(Net.text("https://codeberg.org/api/v1/repos/${it.repoPath}/releases?limit=30", codebergAuth(tokens.codeberg), noStore = true)), releases(o), o.trackOnly) }
+        OrbitSource.GITLAB -> repoPath(o.url)!!.let { r -> gitlab(json.parseToJsonElement(GitlabPace.text("https://${r.domain}/api/v4/projects/${enc(r.repoPath)}/releases?per_page=10", gitlabAuth(tokens.gitlab))), releases(o), o.trackOnly) }
         OrbitSource.FDROID -> {
             val official = FDROID.find(o.url)
             if (official != null) fdroid("https://f-droid.org", official.groupValues[1])
@@ -196,14 +196,14 @@ object Orbit {
     private fun JsonObject.str(k: String) = (get(k) as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     /** GitLab keeps release files as links, often pointing at the package registry or job artifacts. */
-    private fun gitlab(root: JsonElement, allowZip: Boolean = false) = (root as? JsonArray).orEmpty().mapNotNull { r ->
+    private fun gitlab(root: JsonElement, allowZip: Boolean = false, allowEmptyAssets: Boolean = false) = (root as? JsonArray).orEmpty().mapNotNull { r ->
         val o = r as? JsonObject ?: return@mapNotNull null
         val links = ((o["assets"] as? JsonObject)?.get("links") as? JsonArray).orEmpty().mapNotNull { l ->
             val lo = l as? JsonObject ?: return@mapNotNull null
             val u = lo.str("direct_asset_url").ifEmpty { lo.str("url") }
             Triple(lo.str("name"), u, null as Long?).takeIf { assetFile(it.first, allowZip) || assetFile(u, allowZip) }
         }.ifEmpty { bodyFiles(o.str("description")) }
-        if (links.isEmpty()) null else CatalogProcessor.Release(o.str("tag_name"), o.str("name"), (o["upcoming_release"] as? JsonPrimitive)?.booleanOrNull == true, o.str("released_at"), links)
+        if (links.isEmpty() && !allowEmptyAssets) null else CatalogProcessor.Release(o.str("tag_name"), o.str("name"), (o["upcoming_release"] as? JsonPrimitive)?.booleanOrNull == true, o.str("released_at"), links, notes = o.str("description").ifBlank { null })
     }
 
     /** F-Droid style repos (F-Droid, IzzyOnDroid): every published build, newest first, straight from the repo's package API.
@@ -297,14 +297,19 @@ object Orbit {
     }
 
     /** GitHub and Codeberg releases. An APK linked from the release note counts when nothing was uploaded as an asset. */
-    private fun gitReleases(root: JsonElement, allowZip: Boolean = false): List<CatalogProcessor.Release> {
+    private fun gitReleases(root: JsonElement, allowZip: Boolean = false, allowEmptyAssets: Boolean = false): List<CatalogProcessor.Release> {
         val arr = root as? JsonArray ?: return CatalogProcessor.releasesFrom(root, allowZip)
         return arr.mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
             val have = CatalogProcessor.releasesFrom(JsonArray(listOf(o)), allowZip)
             if (have.isNotEmpty()) have.first()
-            else bodyFiles(o.str("body")).takeIf { it.isNotEmpty() }?.let { files ->
-                CatalogProcessor.Release(o.str("tag_name"), o.str("name"), (o["prerelease"] as? JsonPrimitive)?.booleanOrNull == true, o.str("published_at").ifEmpty { o.str("created_at") }, files)
+            else {
+                val files = bodyFiles(o.str("body"))
+                val tag = o.str("tag_name")
+                val draft = (o["draft"] as? JsonPrimitive)?.booleanOrNull == true
+                if (files.isNotEmpty() || (allowEmptyAssets && !draft && tag.isNotBlank())) {
+                    CatalogProcessor.Release(tag, o.str("name"), (o["prerelease"] as? JsonPrimitive)?.booleanOrNull == true, o.str("published_at").ifEmpty { o.str("created_at") }, files, notes = o.str("body").ifBlank { null })
+                } else null
             }
         }
     }
@@ -709,11 +714,11 @@ object Orbit {
             val allowZip = releases(o)
             val apks = r.assets.filter { (n, u) -> assetFile(n, allowZip) || assetFile(u, allowZip) }
                 .filter { (n, _) -> filter == null || filter.containsMatchIn(n) }
-            if (apks.isEmpty()) return@mapNotNull null
+            if (apks.isEmpty() && !o.trackOnly) return@mapNotNull null
             val fromTag = vre?.find(r.tag)?.let { m -> m.groupValues.getOrNull(1)?.ifEmpty { null } ?: m.value }
-            val ver = fromTag ?: CatalogProcessor.extractVersion(r.tag) ?: r.tag.removePrefix("v").ifBlank { null } ?: CatalogProcessor.extractVersion(apks[0].first) ?: r.date.substringBefore('T')
+            val ver = fromTag ?: CatalogProcessor.extractVersion(r.tag) ?: r.tag.removePrefix("v").ifBlank { null } ?: apks.firstOrNull()?.first?.let(CatalogProcessor::extractVersion) ?: r.date.substringBefore('T')
             val variants = apks.map { (n, u, s) -> AppVariant(CatalogProcessor.determineArch(n), u, s, n) }.distinctBy { it.url }
-            VersionOption(r.channel ?: CatalogProcessor.detectStream(apks[0].first, r.tag, r.prerelease, r.name), ver, r.date.substringBefore('T'), variants, r.tag)
+            VersionOption(r.channel ?: CatalogProcessor.detectStream(apks.firstOrNull()?.first.orEmpty(), r.tag, r.prerelease, r.name), ver, r.date.substringBefore('T'), variants, r.tag)
         }.take(15)
     }
 
