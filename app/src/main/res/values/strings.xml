@@ -1640,6 +1640,7 @@
     <string name="ai_pick_on_device_model">Pick an on-device model in AI settings.</string>
     <string name="ai_progress_background">%1$d%% · keeps going in the background</string>
     <string name="ai_provider">Provider</string>
+    <string name="ai_provider_note_aimlapi">Chat models from many labs, one key</string>
     <string name="ai_provider_note_claude">Claude models</string>
     <string name="ai_provider_note_custom">Any OpenAI-compatible server</string>
     <string name="ai_provider_note_deepseek">Low cost</string>
