@@ -16,11 +16,11 @@ import kotlin.coroutines.coroutineContext
 
 /** Chat providers for Orion AI. Gemini and Claude have their own formats, Local runs on the phone, the rest speak the OpenAI chat format. */
 enum class AiProvider(val id: String, val label: String, val base: String, val model: String, val keyUrl: String, val keyHint: String) {
+    AIMLAPI("aimlapi", "AI/ML API", "https://api.aimlapi.com/v1", "google/gemini-3.5-flash-lite", "https://aimlapi.com/app/keys", "AI/ML API key"),
     GEMINI("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-2.5-flash", "https://aistudio.google.com/apikey", "AIza..."),
     OPENAI("openai", "ChatGPT", "https://api.openai.com/v1", "gpt-5-mini", "https://platform.openai.com/api-keys", "sk-..."),
     CLAUDE("claude", "Claude", "https://api.anthropic.com/v1", "claude-haiku-4-5", "https://console.anthropic.com/settings/keys", "sk-ant-..."),
     OPENROUTER("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openrouter/auto", "https://openrouter.ai/keys", "sk-or-..."),
-    AIMLAPI("aimlapi", "AI/ML API", "https://api.aimlapi.com/v1", "google/gemini-3.5-flash-lite", "https://aimlapi.com/app/keys", "AI/ML API key"),
     GROQ("groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "https://console.groq.com/keys", "gsk_..."),
     DEEPSEEK("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", "https://platform.deepseek.com/api_keys", "sk-..."),
     MISTRAL("mistral", "Mistral", "https://api.mistral.ai/v1", "mistral-small-latest", "https://console.mistral.ai/api-keys", "Mistral key"),

@@ -9,6 +9,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AiProviderTest {
+    @Test fun aimlapiIsDefaultForNewInstallsOnly() {
+        // Fresh install: AI/ML API is picked and listed first among cloud providers
+        assertEquals("aimlapi", com.orion.store.data.Settings().aiProvider)
+        assertEquals(AiProvider.AIMLAPI, AiProvider.entries.first())
+        // Saved settings always carry aiProvider (encodeDefaults), so a saved Gemini setup stays Gemini
+        val saved = json.encodeToString(com.orion.store.data.Settings.serializer(), com.orion.store.data.Settings(aiProvider = "gemini", aiKeys = mapOf("gemini" to "k")))
+        assertTrue("\"aiProvider\":\"gemini\"" in saved)
+        assertEquals("gemini", json.decodeFromString(com.orion.store.data.Settings.serializer(), saved).aiProvider)
+    }
+
     @Test fun aimlapiEntry() {
         val p = OrionAi.provider("aimlapi")
         assertEquals(AiProvider.AIMLAPI, p)

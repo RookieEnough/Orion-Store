@@ -198,7 +198,7 @@ import kotlin.math.max
     val doubleDockBootCount: Int = 0,
     val doubleDockFreshInstall: Boolean = false,
     val doubleDockGuideSeen: Boolean = false,
-    val aiProvider: String = "gemini",
+    val aiProvider: String = "aimlapi",
     val aiKeys: Map<String, String> = emptyMap(),
     val aiModels: Map<String, String> = emptyMap(),
     val aiBaseUrl: String = "",
