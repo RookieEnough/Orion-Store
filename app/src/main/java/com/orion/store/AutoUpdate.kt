@@ -159,8 +159,9 @@ object AutoUpdate {
         val error = install(ctx, tracker, s, f, actual, app.name)
         if (error != null) { notifyReady(ctx, app, name, error); return result(false, error) }
         val ver = tracker.appInfo(actual).version
+        val relDate = preferredVersionOption(app, s.streamFor(app))?.date?.take(10).orEmpty()
         Store.settings.update { it.copy(installedVersions = it.installedVersions + (app.id to ver), lastRemoteVersions = it.lastRemoteVersions + (app.id to ver),
-            installedBuilds = it.installedBuilds + (app.id to InstalledBuild(ver, version)), packageOwners = it.packageOwners + (normalizePackageName(actual) to app.id)) }
+            installedBuilds = it.installedBuilds + (app.id to InstalledBuild(ver, version, relDate)), packageOwners = it.packageOwners + (normalizePackageName(actual) to app.id)) }
         Store.data.update { it.recordInstalled(app.id, ver, null, now).copy(readyToInstall = it.readyToInstall - app.id) }
         f.delete()
         return result(true)

@@ -152,6 +152,11 @@ fun installedAs(app: AppItem, installed: String, build: InstalledBuild?): Versio
     return baseMatches.firstOrNull { prereleaseSpec(it.rawVersion()) == null } ?: baseMatches.firstOrNull()
 }
 
+fun isPatchedBuildApp(app: AppItem): Boolean = app.patches.isNotEmpty() ||
+    listOf(app.id, app.name, app.author, app.repoUrl, app.githubRepo, app.gitlabRepo).any {
+        val l = it.orEmpty().lowercase(); "morphe" in l || "revanced" in l
+    }
+
 fun hasAvailableUpdate(app: AppItem, installed: String?, stream: String = "Stable", build: InstalledBuild? = null): Boolean {
     if (installed.isNullOrEmpty()) return false
     val offerOpt = preferredVersionOption(app, stream)
@@ -163,7 +168,11 @@ fun hasAvailableUpdate(app: AppItem, installed: String?, stream: String = "Stabl
     }
     if (known != null) {
         val knownCmp = known.displayVersion()
-        if (knownCmp == offerCmp) return false
+        if (knownCmp == offerCmp) {
+            val offerDate = offerOpt?.date?.take(10).orEmpty()
+            val installedDate = build?.takeIf { it.versionName == installed }?.releaseDate?.take(10).orEmpty()
+            return isPatchedBuildApp(app) && offerDate.isNotEmpty() && installedDate.isNotEmpty() && offerDate > installedDate
+        }
         // Same catalog naming on both sides: newer only when it really is; otherwise a different release of the same channel is an update
         val c = compareVersions(offerCmp, knownCmp)
         return if (isComparableVersion(offerCmp) && isComparableVersion(knownCmp) &&

@@ -1406,8 +1406,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // A changed versionName also counts: Nightly and Beta builds often name themselves unlike their catalog version
             if (inst && (exp.isNullOrEmpty() || !isComparableVersion(exp) || compareVersions(ver, exp) >= 0 || (ver.isNotEmpty() && ver != before))) {
                 delay(maxOf(0, 2500 - (now() - t0)))
+                val relDate = preferredVersionOption(app, s.streamFor(app))?.date?.take(10).orEmpty()
                 set { st -> st.copy(lastRemoteVersions = if (ver.isNotEmpty()) st.lastRemoteVersions + (app.id to ver) else st.lastRemoteVersions,
-                    installedBuilds = if (ver.isNotEmpty() && !exp.isNullOrEmpty()) st.installedBuilds + (app.id to InstalledBuild(ver, exp)) else st.installedBuilds, packageOwners = if (k.isNotEmpty()) st.packageOwners + (k to app.id) else st.packageOwners) }
+                    installedBuilds = if (ver.isNotEmpty() && !exp.isNullOrEmpty()) st.installedBuilds + (app.id to InstalledBuild(ver, exp, relDate)) else st.installedBuilds, packageOwners = if (k.isNotEmpty()) st.packageOwners + (k to app.id) else st.packageOwners) }
                 expectations -= k
                 d.readyToInstall[app.id]?.let { file ->
                     upd { it.recordInstalled(app.id, ver, file, now()).copy(readyToInstall = it.readyToInstall - app.id, pendingCleanup = if (app.id in it.pendingCleanup) it.pendingCleanup else it.pendingCleanup + (app.id to CleanupEntry(file, now()))) }
@@ -1520,7 +1521,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val exp = versionMetaFromFileName(a, file, s.streamFor(a)).first
                 if (exp.isNotEmpty() && isComparableVersion(exp) && compareVersions(v, exp) < 0) return@forEach
                 doneReady += a.id; if (v.isNotEmpty()) remote[a.id] = v
-                if (v.isNotEmpty() && exp.isNotEmpty()) builds[a.id] = InstalledBuild(v, exp)
+                val relDate = preferredVersionOption(a, s.streamFor(a))?.date?.take(10).orEmpty()
+                if (v.isNotEmpty() && exp.isNotEmpty()) builds[a.id] = InstalledBuild(v, exp, relDate)
                 normalizePackageName(a.packageName).let { owners[it] = a.id; expectations -= it }
                 if (a.id !in d0.pendingCleanup) cleanup[a.id] = CleanupEntry(file, now)
             } else {
@@ -1529,7 +1531,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ?: preferredVersion(a, s.streamFor(a))
                 if (v.isNotEmpty() && exp.isNotEmpty() && compareVersions(v, exp) >= 0) {
                     remote[a.id] = v
-                    builds[a.id] = InstalledBuild(v, exp)
+                    val prevDate = s.installedBuilds[a.id]?.takeIf { b -> b.versionName == v }?.releaseDate?.ifEmpty { null }
+                        ?: preferredVersionOption(a, s.streamFor(a))?.date?.take(10).orEmpty()
+                    builds[a.id] = InstalledBuild(v, exp, prevDate)
                 }
             }
         }

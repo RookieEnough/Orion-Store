@@ -1133,4 +1133,21 @@ class LogicTest {
         assertEquals("2.10.2", preferredVersionOption(stableItem, preOff.streamFor(stableItem))?.displayVersion())
         assertTrue(hasAvailableUpdate(stableItem, "2.9.1-dev2", preOff.streamFor(stableItem), preOff.installedBuilds[entry.id]))
     }
+
+    @Test fun morphePatchRebuildWithSameApkVersionTriggersUpdateWhenReleaseDateIsNewer() {
+        val ytMorphe = AppItem(
+            id = "yt-morphe",
+            name = "YouTube Morphe",
+            author = "Morphe",
+            latestVersion = "21.23.492",
+            availableVersions = listOf(
+                VersionOption("Stable", "21.23.492", "2026-12-03", listOf(AppVariant("Universal", "https://example.com/yt.apk")))
+            )
+        )
+        val olderPatch = InstalledBuild("21.23.492", "21.23.492", "2026-12-01")
+        assertTrue(hasAvailableUpdate(ytMorphe, "21.23.492", "Stable", olderPatch))
+
+        val samePatch = InstalledBuild("21.23.492", "21.23.492", "2026-12-03")
+        assertFalse(hasAvailableUpdate(ytMorphe, "21.23.492", "Stable", samePatch))
+    }
 }
