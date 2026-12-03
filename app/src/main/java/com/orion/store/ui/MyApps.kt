@@ -1,7 +1,12 @@
 package com.orion.store.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
@@ -11,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -143,7 +149,9 @@ fun MyAppsTab(vm: MainViewModel, padding: PaddingValues) {
                 return@HorizontalPager
             }
             val shown = rows.filter { it.matches(filter) && it.matchesQuery(query) }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = padding.calculateBottomPadding())) {
+            val listState = rememberLazyListState()
+            Box(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = padding.calculateBottomPadding())) {
                 if (filter == MyAppsFilter.UPDATES && pending.isNotEmpty()) item {
                     CtaButton(stringResource(R.string.myapps_update_all, pending.size), { vm.haptic(H.MEDIUM); pending.forEach { vm.download(it.app) } }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Sym.SystemUpdate)
                 }
@@ -190,6 +198,13 @@ fun MyAppsTab(vm: MainViewModel, padding: PaddingValues) {
                     }
                 }
             }
+            val showTop by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 6 } }
+            androidx.compose.animation.AnimatedVisibility(showTop, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = padding.calculateBottomPadding() + 16.dp), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+                SmallFloatingActionButton({ scope.launch { listState.animateScrollToItem(0) }; vm.haptic(H.LIGHT) }) {
+                    Icon(Sym.KeyboardArrowUp, stringResource(R.string.store_scroll_to_top))
+                }
+            }
+        }
         }
     }
 }
