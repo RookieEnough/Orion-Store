@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -402,10 +403,12 @@ private fun AboutPreview(text: String) {
 @Composable
 fun AppTile(vm: MainViewModel, app: AppItem, from: String, modifier: Modifier = Modifier, width: Dp? = null) {
     val featured = app.tags.any { it == "Featured" || it == "Editor's Choice" }; val cs = MaterialTheme.colorScheme; val compact = LocalS.current.compactMode
+    val isNew = app.id in vm.newAppIds
     val lctx = LocalContext.current
     BoxWithConstraints(modifier.then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())) {
         val w = maxWidth
-        Column(Modifier.fillMaxWidth().springClick(onLongClick = { vm.toggleFavorite(app.id) }) { vm.selectApp(app, from) }.padding(if (compact) 6.dp else 8.dp)) {
+        val tileBorder = if (isNew) Modifier.border(1.5.dp, Color(0xFFD4AF37), RoundedCornerShape(16.dp)) else Modifier
+        Column(Modifier.fillMaxWidth().then(tileBorder).springClick(onLongClick = { vm.toggleFavorite(app.id) }) { vm.selectApp(app, from) }.padding(if (compact) 6.dp else 8.dp)) {
             AppIcon(app, (w - if (compact) 12.dp else 16.dp).coerceAtMost(if (compact) 72.dp else 96.dp), Modifier.align(Alignment.CenterHorizontally), state = true, from = from)
             Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
             // minLines keeps every tile the same height, so a two-line name scrolling into a lane never changes the lane height and shoves the page.
