@@ -879,6 +879,26 @@ fun sourceRepoUrl(app: AppItem): String? {
     return when (src.provider) { "github" -> "https://github.com/${src.repoPath}"; "codeberg" -> "https://codeberg.org/${src.repoPath}"; else -> "https://${src.domain}/${src.repoPath}" }
 }
 
+/** Direct "new issue / feature request" URL for an app's source repository on GitHub, GitLab, or Codeberg/Forgejo. */
+fun featureRequestUrl(app: AppItem, title: String = "", details: String = ""): String? {
+    val repo = (sourceRepoUrl(app)
+        ?: app.githubRepo?.takeIf { it.isNotBlank() }?.let { "https://github.com/$it" }
+        ?: app.gitlabRepo?.takeIf { it.isNotBlank() }?.let { "https://${app.gitlabDomain?.ifBlank { "gitlab.com" } ?: "gitlab.com"}/$it" }
+        ?: app.codebergRepo?.takeIf { it.isNotBlank() }?.let { "https://codeberg.org/$it" })?.trimEnd('/')
+        ?: return null
+    val src = parseRepoSource(repo) ?: return "$repo/issues/new"
+    val t = title.trim(); val d = details.trim()
+    val params = buildList {
+        if (t.isNotEmpty()) add("title=${enc("[Feature Request] $t")}")
+        if (d.isNotEmpty()) add("body=${enc(d)}")
+    }.joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
+    return when (src.provider) {
+        "github" -> "https://github.com/${src.repoPath}/issues/new$params"
+        "gitlab" -> "https://${src.domain?.ifEmpty { null } ?: "gitlab.com"}/${src.repoPath}/-/issues/new"
+        else -> "https://${src.domain?.ifEmpty { null } ?: "codeberg.org"}/${src.repoPath}/issues/new"
+    }
+}
+
 /** Source URL suitable for tracking a Store catalog entry inside Orbit. */
 fun catalogSourceUrl(app: AppItem): String? {
     sourceRepoUrl(app)?.takeIf { it.isNotBlank() && it != "#" }?.let { return it }

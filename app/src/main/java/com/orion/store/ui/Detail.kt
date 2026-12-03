@@ -205,6 +205,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
     val hasRepo = remember(app) { appRepo(app) != null }
     val canInspect = !isMagisk && android && (ready != null || installed || (!external && !fallback && TRACK_ONLY_TAG !in app.tags && (directApk != null || (!unavailable && hasRepo))))
     var inspecting by remember { mutableStateOf(false) }
+    var featureSheet by remember { mutableStateOf(false) }
     val from = remember(app.id) { vm.openFrom }
     val wc = LocalWidthClass.current
     val wide = wc.wide; val twoPane = wc == WidthClass.EXPANDED
@@ -516,8 +517,9 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
             item("source") { Column(Modifier.reveal(4)) {
                 SectionTitle(stringResource(R.string.detail_source_safety), Modifier.padding(top = 20.dp))
                 val repo = sourceRepoUrl(app)
+                val featUrl = remember(app) { featureRequestUrl(app) }
                 val f = fork
-                val n = 1 + (if (repo != null) 1 else 0) + (if (f != null) 1 else 0)
+                val n = 1 + (if (repo != null) 1 else 0) + (if (f != null) 1 else 0) + (if (featUrl != null) 1 else 0)
                 var at = 0
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                     repo?.let { r ->
@@ -534,6 +536,11 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                             supportingContent = { Text(listOfNotNull(it.parent, it.stars?.let { n -> stringResource(R.string.detail_stars, compactCount(n)) }).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis) }) {
                             Text(stringResource(R.string.detail_forked_from), style = MaterialTheme.typography.titleMedium)
                         }
+                    }
+                    if (featUrl != null) {
+                        SegmentedListItem({ vm.haptic(H.SELECTION); featureSheet = true }, ListItemDefaults.segmentedShapes(at++, n), colors = ListItemDefaults.segmentedColors(containerColor = cs.surfaceContainer),
+                            leadingContent = { IconBox(Sym.Lightbulb, cs.primary) }, trailingContent = { Icon(Sym.ChevronRight, null) },
+                            supportingContent = { Text("Suggest a feature to the developer", maxLines = 1, overflow = TextOverflow.Ellipsis) }) { Text("Feature Request", style = MaterialTheme.typography.titleMedium) }
                     }
                     SegmentedListItem({ vm.haptic(H.SELECTION); vm.vtTarget = app }, ListItemDefaults.segmentedShapes(at, n), colors = ListItemDefaults.segmentedColors(containerColor = cs.surfaceContainer),
                         leadingContent = { IconBox(Sym.Shield) }, trailingContent = { Icon(Sym.ChevronRight, null) },
@@ -678,6 +685,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         })
 
     if (shareSheet) ShareLinksSheet(vm, app) { shareSheet = false }
+    if (featureSheet) FeatureRequestSheet(vm, app) { featureSheet = false }
     if (inspecting) InspectSheet(vm, app) { inspecting = false }
     lightbox?.let { Lightbox(app.screenshots, it) { lightbox = null } }
 }
@@ -832,6 +840,30 @@ private fun ShareLinksSheet(vm: MainViewModel, app: AppItem, onDismiss: () -> Un
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FeatureRequestSheet(vm: MainViewModel, app: AppItem, onDismiss: () -> Unit) = OrionSheet(onDismiss) {
+    val cs = MaterialTheme.colorScheme
+    var title by remember { mutableStateOf("") }
+    var details by remember { mutableStateOf("") }
+    SheetTitle("Feature Request", Sym.Lightbulb)
+    Text("Send a feature request to ${app.author.ifBlank { app.name }}'s issue tracker.",
+        Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+    Column(Modifier.navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Feature title") },
+            placeholder = { Text("Short summary of your idea") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+        OutlinedTextField(details, { details = it }, Modifier.fillMaxWidth(), label = { Text("Details (optional)") },
+            placeholder = { Text("Describe how it would help...") }, minLines = 3, maxLines = 5, shape = RoundedCornerShape(16.dp))
+        Button({
+            vm.haptic(H.SELECTION)
+            featureRequestUrl(app, title, details)?.let { vm.tracker.open(it) }
+            onDismiss()
+        }, modifier = Modifier.fillMaxWidth().height(50.dp), shapes = ButtonDefaults.shapes()) {
+            Icon(Sym.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+            Text("Send to developer")
         }
     }
 }

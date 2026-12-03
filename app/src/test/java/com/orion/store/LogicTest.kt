@@ -967,4 +967,20 @@ class LogicTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test fun featureRequestUrlTargetsAppIssueTracker() {
+        val gh = AppItem(id = "a", name = "Demo", githubRepo = "alice/demo")
+        assertEquals("https://github.com/alice/demo/issues/new", featureRequestUrl(gh))
+        val prefilled = featureRequestUrl(gh, "Dark mode", "Please add OLED black")!!
+        assertTrue(prefilled.startsWith("https://github.com/alice/demo/issues/new?title="))
+        assertTrue("body=" in prefilled)
+
+        val gl = AppItem(id = "b", name = "Lab", gitlabRepo = "alice/lab")
+        assertEquals("https://gitlab.com/alice/lab/-/issues/new", featureRequestUrl(gl))
+
+        val cb = AppItem(id = "c", name = "Cb", codebergRepo = "alice/cb")
+        assertEquals("https://codeberg.org/alice/cb/issues/new", featureRequestUrl(cb))
+
+        assertNull(featureRequestUrl(AppItem(id = "d", name = "NoRepo")))
+    }
 }
