@@ -112,7 +112,7 @@ object AutoUpdate {
         val base = fresh?.takeIf { it.isNotEmpty() } ?: (repo.cached()?.apps.orEmpty() + Store.data.value.importedApps)
         base + Store.data.value.orbit.filter { !it.paused && !it.trackOnly }.map {
             val allowPre = !s.stableOnly && (it.includePre || s.orbitIncludePre)
-            it.toItem(s.daysFor(it), s.streamOf(it.id), allowPre = allowPre)
+            it.toItem(s.daysFor(it), s.orbitStreamOf(it), allowPre = allowPre)
         }
     }
 
@@ -129,7 +129,7 @@ object AutoUpdate {
         val version = downloadVersionMeta(app, null, s.streamFor(app)).first
         fun result(ok: Boolean, error: String? = null) = AutoResult(app.id, app.name, version, ok, error, System.currentTimeMillis())
         // The build of the app's own channel: a Beta user gets the next Beta, not the Stable APK under a Beta version
-        val variants = app.availableVersions.firstOrNull { it.version == version }?.variants?.ifEmpty { null } ?: app.variants
+        val variants = app.availableVersions.firstOrNull { it.version == version || it.displayVersion() == version }?.variants?.ifEmpty { null } ?: app.variants
         val (rawArch, abis) = tracker.deviceArch()
         val raw = pickVariant(variants, s, rawArch, abis)?.url ?: app.downloadUrl
         val url = sanitizeDownloadUrl(try { Orbit.privateDownloadUrl(raw, s.orbitTokens()) } catch (_: Exception) { raw })

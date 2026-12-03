@@ -179,6 +179,26 @@ class LogicTest {
         assertEquals(c, json.decodeFromString(CatalogCache.serializer(), json.encodeToString(CatalogCache.serializer(), c)))
     }
 
+    @Test fun carryVersionsKeepsDownloadCount() {
+        // A mirror that answered once, then a refresh that could not read it: the storefront keeps the last known total
+        val old = CatalogProcessor.processItem(
+            AppItem(id = "a", name = "A", githubRepo = "o/r", downloadCount = 1234),
+            mapOf("o/r" to listOf(CatalogProcessor.Release("v2", "v2", false, "2026-12-01T00:00:00Z",
+                listOf(Triple("a.apk", "https://x/a.apk", 42L)), downloads = 1234))),
+        )
+        assertTrue(old.downloadCount != null && old.availableVersions.isNotEmpty())
+        val fresh = AppItem(id = "a", name = "A", githubRepo = "o/r")
+        val carried = CatalogProcessor.carryVersions(listOf(fresh), listOf(old)).single()
+        assertEquals(1234L, carried.downloadCount)
+        assertEquals(old.availableVersions, carried.availableVersions)
+        // A fresh pass that has its own count still wins
+        val replaced = CatalogProcessor.carryVersions(
+            listOf(fresh.copy(downloadCount = 99, availableVersions = old.availableVersions)),
+            listOf(old),
+        ).single()
+        assertEquals(99L, replaced.downloadCount)
+    }
+
     @Test fun webCarryOver() {
         val s = webSettingsImport("""{"state":{"adWatchCount":42,"unlockedBadges":["Dino Rookie"],"theme":"dark","isLegend":true},"version":0}""", Settings())
         assertEquals(42, s.adWatchCount); assertEquals(listOf("Dino Rookie"), s.unlockedBadges); assertEquals("dark", s.theme); assertTrue(s.isLegend)
@@ -392,6 +412,8 @@ class LogicTest {
         assertEquals("Universal", CatalogProcessor.determineArch("App-x86_64.apk"))
         assertEquals("ARMv7a", CatalogProcessor.determineArch("App-arm-release.apk"))
         assertEquals("TV", CatalogProcessor.determineArch("SmartTube-arm64-tv.apk"))
+        assertEquals("ARMv8a", CatalogProcessor.determineArch("MJ PDF v3.2.1 APK (ARM 64, supports 99% of phones)"))
+        assertEquals("ARMv7a", CatalogProcessor.determineArch("MJ PDF v3.2.1 APK (armeabi-v7a)"))
         val reveraAssets = listOf(
             Triple("Revera-1.0.8-ARMv7.apk", "https://x/armv7.apk", 100L),
             Triple("Revera-1.0.8-ARMv8.apk", "https://x/armv8.apk", 110L),
@@ -421,6 +443,14 @@ class LogicTest {
         val testApps = listOf(AppItem(id = "revera", packageName = "com.caruno.revera", repoUrl = "https://github.com/caruno-git/Revera"))
         val twinMap = Orbit.findTwins(testOrbit, testApps)
         assertEquals("revera", twinMap["orbit:rev"]?.id)
+    }
+
+    @Test fun actionableInstallFailures() {
+        assertTrue(isActionableInstallFailure("INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract native libraries, res=-113"))
+        assertTrue(isActionableInstallFailure("INSTALL_FAILED_VERSION_DOWNGRADE"))
+        assertTrue(isActionableInstallFailure("INSTALL_FAILED_INSUFFICIENT_STORAGE"))
+        assertFalse(isActionableInstallFailure("INSTALL_FAILED_ABORTED: User rejected permissions"))
+        assertFalse(isActionableInstallFailure("INSTALL_CANCELED"))
     }
 
     @Test fun variantLabels() {
@@ -966,5 +996,141 @@ class LogicTest {
         } finally {
             tmpDir.deleteRecursively()
         }
+    }
+
+    @Test fun normalizeVersionDropsParenthesizedBuildMetadata() {
+        assertEquals("17.3.0", normalizeVersion("17.3.0(17306000)"))
+        assertEquals("17.3.0", normalizeVersion("v17.3.0 (17306000)"))
+        assertEquals("4.3.4.4445", normalizeVersion("4.3.4-4445(12)"))
+        assertEquals("1.2.3", normalizeVersion("1.2.3[456]"))
+        assertTrue(compareVersions("17.4.0", "17.3.0(17306000)") > 0)
+        assertTrue(isSameVersion("17.3.0", "17.3.0(17306000)"))
+    }
+
+    @Test fun multiWordReleaseKeywordMatchesAcrossAssetAndTitle() {
+        val braveNightly = AppItem(id = "brave", name = "Brave nightly", githubRepo = "brave/brave-browser", releaseKeyword = "brave nightly")
+        val mirror = mapOf(
+            "brave/brave-browser" to listOf(
+                CatalogProcessor.Release("v1.102.60", "Nightly v1.102.60", false, "2026-12-02T00:00:00Z",
+                    listOf(Triple("BraveMonoarm64.apk", "https://github.com/brave/brave-browser/releases/download/v1.102.60/BraveMonoarm64.apk", 100L))),
+                CatalogProcessor.Release("v1.102.61", "Beta v1.102.61", false, "2026-12-03T00:00:00Z",
+                    listOf(Triple("BraveMonoarm64.apk", "https://github.com/brave/brave-browser/releases/download/v1.102.61/BraveMonoarm64.apk", 100L))),
+            )
+        )
+        val processed = CatalogProcessor.processItem(braveNightly, mirror)
+        assertEquals("1.102.60", processed.latestVersion)
+        assertTrue(processed.downloadUrl.contains("v1.102.60"))
+    }
+
+    @Test fun multiAppRepoScopesReleasesByPackageName() {
+        val docScanner = AppItem(id = "oss-documentscanner", name = "OSS DocumentScanner", githubRepo = "ossappscollective/OSS-DocumentScanner", packageName = "com.akylas.documentscanner", releaseKeyword = "release")
+        val mirror = mapOf(
+            "ossappscollective/oss-documentscanner" to listOf(
+                CatalogProcessor.Release("com.akylas.cardwallet/android/github/2.00.2/91", "OSS Card Wallet(android): v2.00.2 Build 91", false, "2026-12-03T00:00:00Z",
+                    listOf(Triple("app-arm64-v8a-release.apk", "https://github.com/ossappscollective/OSS-DocumentScanner/releases/download/com.akylas.cardwallet%2Fandroid%2Fgithub%2F2.00.2%2F91/app-arm64-v8a-release.apk", 100L))),
+                CatalogProcessor.Release("com.akylas.documentscanner/android/github/2.00.1/167", "OSS Document Scanner(android): v2.00.1 Build 167", false, "2026-12-02T00:00:00Z",
+                    listOf(Triple("app-arm64-v8a-release.apk", "https://github.com/ossappscollective/OSS-DocumentScanner/releases/download/com.akylas.documentscanner%2Fandroid%2Fgithub%2F2.00.1%2F167/app-arm64-v8a-release.apk", 100L))),
+                CatalogProcessor.Release("v2.00.0", "Legacy release", false, "2026-11-30T00:00:00Z",
+                    listOf(Triple("app-arm64-v8a-release.apk", "https://github.com/ossappscollective/OSS-DocumentScanner/releases/download/v2.00.0/app-arm64-v8a-release.apk", 100L))),
+            )
+        )
+        val processed = CatalogProcessor.processItem(docScanner, mirror)
+        assertEquals("2.00.1", processed.latestVersion)
+        assertTrue(processed.downloadUrl.contains("com.akylas.documentscanner"))
+        // Dotted numeric version tags (v2.00.0) are not filtered out as unrelated package IDs
+        val scopedTags = CatalogProcessor.filterByPackage(mirror.values.first(), docScanner.packageName).map { it.tag }
+        assertEquals(listOf("com.akylas.documentscanner/android/github/2.00.1/167", "v2.00.0"), scopedTags)
+    }
+
+    @Test fun selfHostedForgejoAndGiteaSourceDetection() {
+        val forgejo = parseRepoSource("https://forgejo.example.org/alice/demo")
+        assertNotNull(forgejo)
+        assertEquals("forgejo", forgejo!!.provider)
+        assertEquals("forgejo.example.org", forgejo.domain)
+        assertEquals("alice/demo", forgejo.repoPath)
+        assertEquals(OrbitSource.FORGEJO, Orbit.sourceOf("https://forgejo.example.org/alice/demo"))
+        assertEquals(OrbitSource.FORGEJO, Orbit.sourceOf("https://gitea.example.org/alice/demo"))
+        assertEquals(OrbitSource.FORGEJO, Orbit.sourceOf("https://git.disroot.org/alice/demo"))
+        assertEquals(OrbitSource.CODEBERG, Orbit.sourceOf("https://codeberg.org/alice/demo"))
+    }
+
+    @Test fun trackOnlyOrbitKeepsAnnouncementReleasesWithoutApks() {
+        val track = OrbitApp(id = "orbit:demo", url = "https://github.com/a/b", name = "Demo", trackOnly = true)
+        val rel = listOf(CatalogProcessor.Release("v2.1.0", "Announcement v2.1.0", false, "2026-12-03T00:00:00Z", emptyList(), notes = "Web update"))
+        val updated = Orbit.applyReleases(track, rel, now = 1000L)
+        assertNull(updated.error)
+        assertEquals(1, updated.versions.size)
+        assertEquals("2.1.0", updated.versions[0].version)
+        assertTrue(updated.versions[0].variants.isEmpty())
+    }
+
+    @Test fun versionCodeDowngradeDetection() {
+        assertTrue(isVersionCodeDowngrade(100L, 120L))
+        assertFalse(isVersionCodeDowngrade(120L, 120L))
+        assertFalse(isVersionCodeDowngrade(130L, 120L))
+        assertFalse(isVersionCodeDowngrade(0L, 120L))
+        assertFalse(isVersionCodeDowngrade(100L, null))
+    }
+
+    @Test fun orbitPreReleaseStreamIgnoresStaleStablePin() {
+        val o = OrbitApp(id = "orbit:pre-pin", url = "https://github.com/o/pre", packageName = "com.o.pre")
+        val rels = listOf(
+            CatalogProcessor.Release("v2.0.0-beta1", "2.0 beta", prerelease = true, date = "2026-12-02T00:00:00Z", assets = listOf(Triple("app-beta.apk", "https://x/b.apk", 10L))),
+            CatalogProcessor.Release("v1.0.0", "1.0", prerelease = false, date = "2026-12-01T00:00:00Z", assets = listOf(Triple("app.apk", "https://x/a.apk", 10L))),
+        )
+        val updated = Orbit.applyReleases(o, rels, now = 1000L, globalIncludePre = true)
+        val pinnedStableSettings = Settings(
+            orbitIncludePre = true,
+            appStreams = mapOf("orbit:pre-pin" to "Stable"),
+            installedVersions = mapOf("orbit:pre-pin" to "1.0.0"),
+        )
+        val item = updated.toItem(pinnedStableSettings.daysFor(updated), pinnedStableSettings.orbitStreamOf(updated), allowPre = true)
+        assertEquals("Beta", pinnedStableSettings.streamFor(item))
+        assertEquals(listOf("orbit:pre-pin"), availableUpdates(listOf(item), pinnedStableSettings, 1000L).map { it.id })
+    }
+
+    @Test fun preReleaseChannelTracksBuildIterationsAcrossStableReleases() {
+        assertTrue(compareVersions("2.9.1-dev.3", "2.9.1-dev2") > 0)
+        assertTrue(compareVersions("1.4.0-beta.2", "1.4.0-beta.1") > 0)
+        assertTrue(compareVersions("2.9.1", "2.9.1-rc.2") > 0)
+        assertFalse(isSameVersion("2.9.1-dev.3", "2.9.1-dev2"))
+
+        val entry = OrbitApp(id = "orbit:demo-pre", url = "https://github.com/example/app", packageName = "com.example.app")
+        val rels = listOf(
+            CatalogProcessor.Release("v2.10.2", "v2.10.2", prerelease = false, date = "2026-12-03T09:00:00Z", assets = listOf(Triple("app-2.10.2.apk", "https://x/2102.apk", 100L))),
+            CatalogProcessor.Release("v2.10.1", "v2.10.1", prerelease = false, date = "2026-12-02T20:00:00Z", assets = listOf(Triple("app-2.10.1.apk", "https://x/2101.apk", 100L))),
+            CatalogProcessor.Release("v2.9.1-dev.3", "v2.9.1-dev.3", prerelease = true, date = "2026-12-01T19:00:00Z", assets = listOf(Triple("app-2.9.1-dev.3.apk", "https://x/dev3.apk", 100L))),
+            CatalogProcessor.Release("v2.9.1-dev.2", "v2.9.1-dev.2", prerelease = true, date = "2026-12-01T16:00:00Z", assets = listOf(Triple("app-2.9.1-dev.2.apk", "https://x/dev2.apk", 100L))),
+        )
+        val cachedWithPre = Orbit.applyReleases(entry, rels, now = 1000L, globalIncludePre = true)
+
+        // Installed 2.9.1-dev2 + Orbit pre-releases ON -> detects 2.9.1-dev.3 Beta update (even with newer 2.10.2 Stable present)
+        val preOn = Settings(
+            orbitIncludePre = true,
+            installedVersions = mapOf(entry.id to "2.9.1-dev2"),
+            installedBuilds = mapOf(entry.id to InstalledBuild("2.9.1-dev2", "2.9.1")),
+        )
+        val preItem = cachedWithPre.toItem(preOn.daysFor(cachedWithPre), preOn.orbitStreamOf(cachedWithPre), allowPre = true)
+        assertEquals("Beta", preOn.orbitStreamOf(cachedWithPre))
+        assertEquals("Beta", preOn.streamFor(preItem))
+        assertTrue(hasAvailableUpdate(preItem, "2.9.1-dev2", preOn.streamFor(preItem), preOn.installedBuilds[entry.id]))
+        assertEquals("2.9.1-dev.3", preferredVersionOption(preItem, preOn.streamFor(preItem))?.displayVersion())
+        assertEquals("2.9.1-dev.3" to "Beta", downloadVersionMeta(preItem, null, preOn.streamFor(preItem)))
+        assertEquals(listOf(entry.id), availableUpdates(listOf(preItem), preOn, 1000L).map { it.id })
+
+        // Same version (2.9.1-dev3) already installed -> no false update
+        val onLatestBeta = preOn.copy(
+            installedVersions = mapOf(entry.id to "2.9.1-dev3"),
+            installedBuilds = mapOf(entry.id to InstalledBuild("2.9.1-dev3", "2.9.1-dev.3")),
+        )
+        assertFalse(hasAvailableUpdate(preItem, "2.9.1-dev3", onLatestBeta.streamFor(preItem), onLatestBeta.installedBuilds[entry.id]))
+
+        // Turning Orbit pre-releases OFF immediately hides Beta from version picker & switches update target to Stable
+        val preOff = preOn.copy(orbitIncludePre = false)
+        val stableItem = cachedWithPre.toItem(preOff.daysFor(cachedWithPre), preOff.orbitStreamOf(cachedWithPre), allowPre = false)
+        assertTrue(stableItem.availableVersions.all { it.type == "Stable" })
+        assertEquals("Stable", preOff.streamFor(stableItem))
+        assertEquals("2.10.2", preferredVersionOption(stableItem, preOff.streamFor(stableItem))?.displayVersion())
+        assertTrue(hasAvailableUpdate(stableItem, "2.9.1-dev2", preOff.streamFor(stableItem), preOff.installedBuilds[entry.id]))
     }
 }

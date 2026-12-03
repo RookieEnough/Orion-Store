@@ -2963,4 +2963,6 @@
     <string name="guide_sweep_desc">ReclaimとJunkの2モードを備えた内蔵ストレージクリーナー。アプリキャッシュ、孤立フォルダ、古いインストーラー、一時ファイル、サムネイルやシステム痕跡を項目ごとに確認して削除できます。</string>
     <string name="guide_auto_clean_cache">自動キャッシュ削除</string>
     <string name="guide_auto_clean_cache_desc">Shizukuまたはrootでアプリページを開いた瞬間にキャッシュを自動削除するか、進捗オーバーレイ付きのユーザー補助機能で端末全体を一括クリーンできます。</string>
+    <string name="vm_downgrade_title">%1$s はインストール済みのビルドより古いバージョンです</string>
+    <string name="vm_downgrade_body">ダウンロードした APK のバージョンコード %1$d は、端末にインストールされているバージョン %2$d より古いです。ダウングレードするには、先に既存のアプリをアンインストールする必要があります。</string>
 </resources>

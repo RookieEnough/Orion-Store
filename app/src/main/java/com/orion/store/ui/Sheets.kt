@@ -893,8 +893,8 @@ private suspend fun resolveDevAvatarUrl(name: String, apps: List<AppItem>, autho
 fun DevSheet(vm: MainViewModel, dev: String, onDismiss: () -> Unit) = OrionSheet(onDismiss) {
     val d = LocalD.current; val cs = MaterialTheme.colorScheme; val ty = MaterialTheme.typography; val s = LocalS.current
     val name = dev.trim()
-    val orbitApps = remember(d.orbit, s.orbitMinAgeDays, s.stableOnly, s.orbitIncludePre) {
-        d.orbit.map { it.toItem(s.daysFor(it), s.streamOf(it.id), allowPre = !s.stableOnly && (it.includePre || s.orbitIncludePre)) }
+    val orbitApps = remember(d.orbit, s.orbitMinAgeDays, s.stableOnly, s.orbitIncludePre, s.appStreams, s.installedVersions) {
+        d.orbit.map { it.toItem(s.daysFor(it), s.orbitStreamOf(it), allowPre = !s.stableOnly && (it.includePre || s.orbitIncludePre)) }
     }
     val extApps = remember(vm.shizuCache, vm.magiskCache, vm.selectedApp) { vm.allExternalCatalogApps() }
     val apps = remember(d.apps, d.importedApps, orbitApps, extApps, vm.selectedApp, name) {

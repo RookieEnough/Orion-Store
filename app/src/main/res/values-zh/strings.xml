@@ -2963,4 +2963,6 @@
     <string name="guide_sweep_desc">内置存储清理器，提供空间回收与垃圾清理两种模式，扫描应用缓存、残留孤立文件夹、旧安装包、临时文件、缩略图和系统痕迹并支持逐项检查。</string>
     <string name="guide_auto_clean_cache">自动清理缓存</string>
     <string name="guide_auto_clean_cache_desc">通过 Shizuku 或 root 在打开应用页面时自动清理其缓存，或使用无障碍服务配合实时进度悬浮层一键清理全机应用缓存。</string>
+    <string name="vm_downgrade_title">%1$s 比已安装的版本更旧</string>
+    <string name="vm_downgrade_body">已下载的 APK 版本代码 %1$d 低于手机上当前安装的版本 %2$d。Android 会阻止降级安装，除非您先卸载现有应用。</string>
 </resources>

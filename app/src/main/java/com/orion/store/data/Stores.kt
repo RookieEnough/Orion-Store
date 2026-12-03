@@ -253,14 +253,37 @@ import kotlin.math.max
     /** Endless decorative motion (turning shapes, pulses, hero auto-advance, tilt) stops in Lite and with animations off. */
     val calm get() = disableAnimations || perf == "lite"
     fun streamOf(id: String) = if (stableOnly) "Stable" else appStreams[id] ?: "Stable"
-    /** Resolves the active channel for [app], honoring [stableOnly], per-app pins, and global Store/Orbit pre-release flags. */
+    /** Resolves the channel for an [OrbitApp], preserving the user's pre-release track (explicit or installed) only while pre-releases are enabled. */
+    fun orbitStreamOf(o: OrbitApp): String {
+        val allowPre = !stableOnly && (o.includePre || orbitIncludePre)
+        if (!allowPre) return "Stable"
+        appStreams[o.id]?.takeIf { it != "Stable" }?.let { return it }
+        installedVersions[o.id]?.let { CatalogProcessor.detectStream("", it, false) }?.takeIf { it != "Stable" }?.let { return it }
+        return "Stable"
+    }
+    /** Resolves the active channel for [app], honoring [stableOnly], per-app pins, installed pre-release builds, and global Store/Orbit pre-release flags. */
     fun streamFor(app: AppItem): String {
         if (stableOnly) return "Stable"
-        appStreams[app.id]?.let { return it }
         val allowPre = if (Orbit.owns(app.id)) {
-            orbitIncludePre || (app.availableVersions.firstOrNull { it.version == app.latestVersion }?.type?.let { it != "Stable" } == true)
+            orbitIncludePre || (app.availableVersions.firstOrNull { it.version == app.latestVersion }?.type?.let { it != "Stable" } == true) ||
+                (app.availableVersions.isNotEmpty() && app.availableVersions.all { it.type != "Stable" })
         } else includePreReleases
-        if (!allowPre || app.availableVersions.isEmpty()) return "Stable"
+        if (!allowPre) {
+            if (Orbit.owns(app.id)) {
+                return app.availableVersions.firstOrNull { it.type == "Stable" }?.type
+                    ?: appStreams[app.id]?.takeIf { app.availableVersions.any { v -> v.type == it } }
+                    ?: "Stable"
+            }
+            return appStreams[app.id]?.takeIf { app.availableVersions.any { v -> v.type == it } } ?: "Stable"
+        }
+        appStreams[app.id]?.takeIf { it != "Stable" && app.availableVersions.any { v -> v.type == it } }?.let { return it }
+        val inst = installedVersions[app.id]
+        if (!inst.isNullOrEmpty()) {
+            val instStream = installedAs(app, inst, installedBuilds[app.id])?.type?.takeIf { it != "Stable" }
+                ?: CatalogProcessor.detectStream("", inst, false).takeIf { it != "Stable" }
+            if (instStream != null && app.availableVersions.any { it.type == instStream }) return instStream
+        }
+        if (app.availableVersions.isEmpty()) return "Stable"
         return newestVersionOption(app.availableVersions)?.type ?: "Stable"
     }
     fun hideInstaller(pkg: String) = if (pkg in hiddenInstallers) this else copy(hiddenInstallers = hiddenInstallers + pkg)

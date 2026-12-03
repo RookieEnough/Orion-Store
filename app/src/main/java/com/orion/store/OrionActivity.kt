@@ -93,7 +93,7 @@ class OrionActivity : ComponentActivity() {
 
     override fun onResume() { super.onResume(); vm.onResume() }
     override fun onStart() { super.onStart(); AutoUpdate.uiVisible = true }
-    override fun onStop() { AutoUpdate.uiVisible = false; super.onStop() }
+    override fun onStop() { AutoUpdate.uiVisible = false; Store.flush(); super.onStop() }
 
     // Full screen (Settings, on by default): status bar hidden, a swipe from the top peeks it. Re-applied on focus since old APIs drop the flag.
     override fun onWindowFocusChanged(hasFocus: Boolean) {

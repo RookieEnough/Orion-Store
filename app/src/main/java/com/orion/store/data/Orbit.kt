@@ -110,6 +110,7 @@ object Orbit {
             host.endsWith("github.com") && repoPath(url) != null -> OrbitSource.GITHUB
             "gitlab" in host && repoPath(url) != null -> OrbitSource.GITLAB
             host == "codeberg.org" && repoPath(url) != null -> OrbitSource.CODEBERG
+            ("forgejo" in host || "gitea" in host || host.startsWith("git.")) && repoPath(url) != null -> OrbitSource.FORGEJO
             ANY_PKG.containsMatchIn(u) -> OrbitSource.FDROID
             else -> OrbitSource.WEB
         }
@@ -137,9 +138,14 @@ object Orbit {
             .replace(Regex("[^a-z0-9._/-]"), "").take(120)
     }
 
-    private fun bearer(token: String) = if (token.isNotEmpty()) mapOf("Authorization" to "Bearer $token") else emptyMap()
-    private fun codebergAuth(token: String) = if (token.isNotEmpty()) mapOf("Authorization" to "token $token") else emptyMap()
-    private fun gitlabAuth(token: String) = if (token.isNotEmpty()) mapOf("PRIVATE-TOKEN" to token) else emptyMap()
+    private fun bearer(token: String) = token.trim().takeIf { it.isNotEmpty() }?.let { mapOf("Authorization" to "Bearer $it") }.orEmpty()
+    private fun codebergAuth(token: String) = token.trim().takeIf { it.isNotEmpty() }?.let { mapOf("Authorization" to "token $it") }.orEmpty()
+    private fun gitlabAuth(token: String) = token.trim().takeIf { it.isNotEmpty() }?.let { mapOf("PRIVATE-TOKEN" to it) }.orEmpty()
+
+    private suspend inline fun <T> withPublicFallback(auth: Map<String, String>, block: (Map<String, String>) -> T): T =
+        try { block(auth) } catch (e: HttpError) {
+            if (e.code == 401 && auth.isNotEmpty()) block(emptyMap()) else throw e
+        }
 
     // region releases, per source
     suspend fun fetchRawReleases(o: OrbitApp, tokens: HostTokens): List<CatalogProcessor.Release> = releases(o, tokens)
@@ -151,26 +157,36 @@ object Orbit {
             val auth = bearer(tokens.github)
             val allowZip = releases(o)
             try {
-                val list = gitReleases(json.parseToJsonElement(Net.text("https://api.github.com/repos/${p.repoPath}/releases?per_page=30", auth, noStore = true)), allowZip)
-                // Only ask /releases/latest when multiple stable candidates or verifyLatestTag need disambiguation, saving ~50% API quota
-                val stableCount = list.count { !it.prerelease }
-                if (stableCount <= 1 && list.isNotEmpty() && !o.verifyLatestTag) list
-                else {
-                    val latestObj = runCatching { json.parseToJsonElement(Net.text("https://api.github.com/repos/${p.repoPath}/releases/latest", auth, noStore = true)) as? JsonObject }.getOrNull()
-                    val latest = latestObj?.str("tag_name").orEmpty()
-                    if (latest.isEmpty()) list else {
-                        val marked = list.map { it.pastLatest(latest) }
-                        if (marked.any { it.tag == latest }) marked
-                        else marked + gitReleases(JsonArray(listOf(latestObj!!)), allowZip)
+                withPublicFallback(auth) { h ->
+                    val list = gitReleases(json.parseToJsonElement(Net.text("https://api.github.com/repos/${p.repoPath}/releases?per_page=30", h, noStore = true)), allowZip, o.trackOnly)
+                    // Only ask /releases/latest when multiple stable candidates or verifyLatestTag need disambiguation, saving ~50% API quota
+                    val stableCount = list.count { !it.prerelease }
+                    if (stableCount <= 1 && list.isNotEmpty() && !o.verifyLatestTag) list
+                    else {
+                        val latestObj = runCatching { json.parseToJsonElement(Net.text("https://api.github.com/repos/${p.repoPath}/releases/latest", h, noStore = true)) as? JsonObject }.getOrNull()
+                        val latest = latestObj?.str("tag_name").orEmpty()
+                        if (latest.isEmpty()) list else {
+                            val marked = list.map { it.pastLatest(latest) }
+                            if (marked.any { it.tag == latest }) marked
+                            else marked + gitReleases(JsonArray(listOf(latestObj!!)), allowZip, o.trackOnly)
+                        }
                     }
                 }
             } catch (e: HttpError) {
                 if (e.code != 403 && e.code != 429) throw e
-                githubWebReleases(p.repoPath, allowZip).ifEmpty { throw e }
+                githubWebReleases(p.repoPath, allowZip, o.trackOnly).ifEmpty { throw e }
             }
         }
-        OrbitSource.CODEBERG, OrbitSource.FORGEJO -> repoPath(o.url)!!.let { gitReleases(json.parseToJsonElement(Net.text("https://codeberg.org/api/v1/repos/${it.repoPath}/releases?limit=30", codebergAuth(tokens.codeberg), noStore = true)), releases(o)) }
-        OrbitSource.GITLAB -> repoPath(o.url)!!.let { r -> gitlab(json.parseToJsonElement(GitlabPace.text("https://${r.domain}/api/v4/projects/${enc(r.repoPath)}/releases?per_page=10", gitlabAuth(tokens.gitlab))), releases(o)) }
+        OrbitSource.CODEBERG, OrbitSource.FORGEJO -> repoPath(o.url)!!.let { p ->
+            withPublicFallback(codebergAuth(tokens.codeberg)) { h ->
+                gitReleases(json.parseToJsonElement(Net.text("https://${p.domain}/api/v1/repos/${p.repoPath}/releases?limit=30", h, noStore = true)), releases(o), o.trackOnly)
+            }
+        }
+        OrbitSource.GITLAB -> repoPath(o.url)!!.let { r ->
+            withPublicFallback(gitlabAuth(tokens.gitlab)) { h ->
+                gitlab(json.parseToJsonElement(GitlabPace.text("https://${r.domain}/api/v4/projects/${enc(r.repoPath)}/releases?per_page=10", h)), releases(o), o.trackOnly)
+            }
+        }
         OrbitSource.FDROID -> {
             val official = FDROID.find(o.url)
             if (official != null) fdroid("https://f-droid.org", official.groupValues[1])
@@ -196,14 +212,14 @@ object Orbit {
     private fun JsonObject.str(k: String) = (get(k) as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     /** GitLab keeps release files as links, often pointing at the package registry or job artifacts. */
-    private fun gitlab(root: JsonElement, allowZip: Boolean = false) = (root as? JsonArray).orEmpty().mapNotNull { r ->
+    private fun gitlab(root: JsonElement, allowZip: Boolean = false, allowEmptyAssets: Boolean = false) = (root as? JsonArray).orEmpty().mapNotNull { r ->
         val o = r as? JsonObject ?: return@mapNotNull null
         val links = ((o["assets"] as? JsonObject)?.get("links") as? JsonArray).orEmpty().mapNotNull { l ->
             val lo = l as? JsonObject ?: return@mapNotNull null
             val u = lo.str("direct_asset_url").ifEmpty { lo.str("url") }
             Triple(lo.str("name"), u, null as Long?).takeIf { assetFile(it.first, allowZip) || assetFile(u, allowZip) }
         }.ifEmpty { bodyFiles(o.str("description")) }
-        if (links.isEmpty()) null else CatalogProcessor.Release(o.str("tag_name"), o.str("name"), (o["upcoming_release"] as? JsonPrimitive)?.booleanOrNull == true, o.str("released_at"), links)
+        if (links.isEmpty() && !allowEmptyAssets) null else CatalogProcessor.Release(o.str("tag_name"), o.str("name"), (o["upcoming_release"] as? JsonPrimitive)?.booleanOrNull == true, o.str("released_at"), links, notes = o.str("description").ifBlank { null })
     }
 
     /** F-Droid style repos (F-Droid, IzzyOnDroid): every published build, newest first, straight from the repo's package API.
@@ -260,7 +276,7 @@ object Orbit {
     }
 
     /** Direct GitHub Atom + expanded_assets scraper used when unauthenticated API quota (403/429) is hit, keeping Orbit direct without batch mirrors. */
-    private suspend fun githubWebReleases(repoPath: String, allowZip: Boolean): List<CatalogProcessor.Release> = withContext(Dispatchers.IO) {
+    private suspend fun githubWebReleases(repoPath: String, allowZip: Boolean, allowEmptyAssets: Boolean = false): List<CatalogProcessor.Release> = withContext(Dispatchers.IO) {
         val atom = runCatching { Net.text("https://github.com/$repoPath/releases.atom", noStore = true, c = Net.browser) }.getOrNull().orEmpty()
         if (atom.isBlank()) return@withContext emptyList()
         val entryRegex = Regex("""<entry>([\s\S]*?)</entry>""")
@@ -289,7 +305,7 @@ object Orbit {
                             val bytes = humanBytes(rowHtml.substringAfter("</a>", rowHtml))
                             Triple(fileName, "https://github.com$href", bytes)
                         }.distinctBy { it.second }.toList()
-                    if (assets.isEmpty()) null
+                    if (assets.isEmpty() && (!allowEmptyAssets || tag.isBlank())) null
                     else CatalogProcessor.Release(tag, title, "pre-release" in html.lowercase() || "prerelease" in tag.lowercase(), updated, assets)
                 }
             }.awaitAll().filterNotNull()
@@ -297,14 +313,19 @@ object Orbit {
     }
 
     /** GitHub and Codeberg releases. An APK linked from the release note counts when nothing was uploaded as an asset. */
-    private fun gitReleases(root: JsonElement, allowZip: Boolean = false): List<CatalogProcessor.Release> {
+    private fun gitReleases(root: JsonElement, allowZip: Boolean = false, allowEmptyAssets: Boolean = false): List<CatalogProcessor.Release> {
         val arr = root as? JsonArray ?: return CatalogProcessor.releasesFrom(root, allowZip)
         return arr.mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
             val have = CatalogProcessor.releasesFrom(JsonArray(listOf(o)), allowZip)
             if (have.isNotEmpty()) have.first()
-            else bodyFiles(o.str("body")).takeIf { it.isNotEmpty() }?.let { files ->
-                CatalogProcessor.Release(o.str("tag_name"), o.str("name"), (o["prerelease"] as? JsonPrimitive)?.booleanOrNull == true, o.str("published_at").ifEmpty { o.str("created_at") }, files)
+            else {
+                val files = bodyFiles(o.str("body"))
+                val tag = o.str("tag_name")
+                val draft = (o["draft"] as? JsonPrimitive)?.booleanOrNull == true
+                if (files.isNotEmpty() || (allowEmptyAssets && !draft && tag.isNotBlank())) {
+                    CatalogProcessor.Release(tag, o.str("name"), (o["prerelease"] as? JsonPrimitive)?.booleanOrNull == true, o.str("published_at").ifEmpty { o.str("created_at") }, files, notes = o.str("body").ifBlank { null })
+                } else null
             }
         }
     }
@@ -698,7 +719,7 @@ object Orbit {
         val filter = o.apkFilter.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it, RegexOption.IGNORE_CASE) }.getOrNull() }
         val vre = o.versionRegex.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.getOrNull() }
         val rFilter = o.releaseFilter.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it, RegexOption.IGNORE_CASE) }.getOrNull() }
-        return rel.filter { r ->
+        return CatalogProcessor.filterByPackage(rel, o.packageName).filter { r ->
             if (rFilter != null && !rFilter.containsMatchIn(r.name) && !rFilter.containsMatchIn(r.tag)) return@filter false
             if (o.verifyLatestTag && !allowPre) {
                 val stream = r.channel ?: CatalogProcessor.detectStream(r.assets.firstOrNull()?.first.orEmpty(), r.tag, r.prerelease, r.name)
@@ -709,11 +730,11 @@ object Orbit {
             val allowZip = releases(o)
             val apks = r.assets.filter { (n, u) -> assetFile(n, allowZip) || assetFile(u, allowZip) }
                 .filter { (n, _) -> filter == null || filter.containsMatchIn(n) }
-            if (apks.isEmpty()) return@mapNotNull null
+            if (apks.isEmpty() && !o.trackOnly) return@mapNotNull null
             val fromTag = vre?.find(r.tag)?.let { m -> m.groupValues.getOrNull(1)?.ifEmpty { null } ?: m.value }
-            val ver = fromTag ?: CatalogProcessor.extractVersion(r.tag) ?: r.tag.removePrefix("v").ifBlank { null } ?: CatalogProcessor.extractVersion(apks[0].first) ?: r.date.substringBefore('T')
+            val ver = fromTag ?: CatalogProcessor.extractVersion(r.tag) ?: r.tag.removePrefix("v").ifBlank { null } ?: apks.firstOrNull()?.first?.let(CatalogProcessor::extractVersion) ?: r.date.substringBefore('T')
             val variants = apks.map { (n, u, s) -> AppVariant(CatalogProcessor.determineArch(n), u, s, n) }.distinctBy { it.url }
-            VersionOption(r.channel ?: CatalogProcessor.detectStream(apks[0].first, r.tag, r.prerelease, r.name), ver, r.date.substringBefore('T'), variants, r.tag)
+            VersionOption(r.channel ?: CatalogProcessor.detectStream(apks.firstOrNull()?.first.orEmpty(), r.tag, r.prerelease, r.name), ver, r.date.substringBefore('T'), variants, r.tag)
         }.take(15)
     }
 
@@ -1188,9 +1209,13 @@ fun Settings.daysFor(o: OrbitApp) = if (o.minAgeDays >= 0) o.minAgeDays else orb
 /** The catalog-shaped item every Orion screen understands: detail page, versions, downloads, installs, updates, inspector. */
 fun OrbitApp.toItem(minDays: Int = 0, stream: String = "Stable", now: Long = System.currentTimeMillis(), allowPre: Boolean = includePre): AppItem {
     val r = parseRepoSource(url); val src = Orbit.sourceOf(url)
-    val shown = offered(minDays, now)
-    val def = if (allowPre && stream == "Stable") (newestVersionOption(shown) ?: shown.firstOrNull())
-        else (shown.firstOrNull { it.type == stream } ?: shown.firstOrNull { it.type == "Stable" } ?: shown.firstOrNull())
+    val pool = offered(minDays, now)
+    val shown = if (allowPre) pool else pool.filter { it.type == "Stable" || isDedicatedChannelOption(it) }.ifEmpty { pool }
+    val def = when {
+        !allowPre -> shown.firstOrNull { it.type == "Stable" } ?: shown.firstOrNull { it.type == stream } ?: shown.firstOrNull()
+        stream != "Stable" -> shown.firstOrNull { it.type == stream } ?: newestVersionOption(shown) ?: shown.firstOrNull()
+        else -> newestVersionOption(shown) ?: shown.firstOrNull()
+    }
     val v0 = def?.variants?.firstOrNull()
     return AppItem(id = id, name = name.ifBlank { "Untitled app" }, description = about, icon = icon, version = def?.version ?: "Latest", latestVersion = def?.version ?: "Latest",
         downloadUrl = v0?.url ?: "#", variants = def?.variants.orEmpty(), availableVersions = shown, repoUrl = url,

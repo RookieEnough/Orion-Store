@@ -1144,7 +1144,7 @@ private val QUICK = listOf(
     Quick("materialYou", Sym.Wallpaper, R.string.guide_material_you, { it.materialYouEnabled }, { android.os.Build.VERSION.SDK_INT >= 31 }) { it.copy(materialYouEnabled = !it.materialYouEnabled) },
     Quick("smooth", Sym.Speed, R.string.guide_smooth_motion, { it.highRefreshRate }) { it.copy(highRefreshRate = !it.highRefreshRate) },
     Quick("preReleases", Sym.NewReleases, R.string.guide_pre_releases, { it.includePreReleases }) { val next = !it.includePreReleases; it.copy(includePreReleases = next, stableOnly = if (next) false else it.stableOnly) },
-    Quick("orbitPre", Sym.Orbit, R.string.settings_quick_orbit_pre, { it.orbitIncludePre }) { it.copy(orbitIncludePre = !it.orbitIncludePre) },
+    Quick("orbitPre", Sym.Orbit, R.string.settings_quick_orbit_pre, { it.orbitIncludePre }) { val next = !it.orbitIncludePre; it.copy(orbitIncludePre = next, stableOnly = if (next) false else it.stableOnly) },
     Quick("compact", Sym.Compress, R.string.settings_compact, { it.compactMode }) { it.copy(compactMode = !it.compactMode) },
     Quick("stableOnly", Sym.Verified, R.string.settings_stable_only, { it.stableOnly }) { val next = !it.stableOnly; it.copy(stableOnly = next, includePreReleases = if (next) false else it.includePreReleases) },
     Quick("cleanup", Sym.CleaningServices, R.string.settings_auto_cleanup, { it.deleteApk }) { it.copy(deleteApk = !it.deleteApk) },

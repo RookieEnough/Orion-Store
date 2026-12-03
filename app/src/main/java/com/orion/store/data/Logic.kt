@@ -31,6 +31,7 @@ fun sha256Hex(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").d
  */
 fun normalizeVersion(v: String?): String {
     var s = (v ?: "").lowercase().trim().removePrefix("v").substringBefore('+')
+        .replace(Regex("""\([^)]*\)|\[[^\]]*]"""), "").substringBefore('(').substringBefore('[')
     val dash = s.indexOf('-')
     if (dash > 0) {
         val tail = s.substring(dash + 1)
@@ -40,18 +41,75 @@ fun normalizeVersion(v: String?): String {
 }
 
 fun isComparableVersion(v: String?) = normalizeVersion(v).isNotEmpty()
-fun isSameVersion(a: String?, b: String?) = !a.isNullOrEmpty() && !b.isNullOrEmpty() && normalizeVersion(a).let { it.isNotEmpty() && it == normalizeVersion(b) }
+
+private val PRERELEASE_TOKEN = Regex("""[-._ ](alpha|a|dev|pre|preview|beta|b|rc|canary|nightly|snapshot|debug)(?:[-._]?(\d+(?:\.\d+)*))?(?:$|[+]|[^a-z])""", RegexOption.IGNORE_CASE)
+private val VERSION_DISPLAY_TOKEN = Regex("""v?(\d+(?:\.\d+)+(?:[-._ ](?:alpha|a|dev|pre|preview|beta|b|rc|canary|nightly|snapshot|debug)(?:[-._]?\d+(?:\.\d+)*)?|[-._]\d+)*)""", RegexOption.IGNORE_CASE)
+
+/** Parses pre-release stage + numeric build iteration (e.g. `-dev.3` -> `(2, [3])`, `-beta2` -> `(3, [2])`). */
+internal fun prereleaseSpec(v: String?): Pair<Int, List<Long>>? {
+    val s = v?.trim()?.ifEmpty { null } ?: return null
+    val m = PRERELEASE_TOKEN.find(s) ?: return null
+    val stage = when (m.groupValues[1].lowercase()) {
+        "alpha", "a" -> 1
+        "dev", "nightly", "daily", "snapshot", "canary", "debug" -> 2
+        "beta", "b", "preview", "pre" -> 3
+        "rc" -> 4
+        else -> 2
+    }
+    val nums = m.groupValues[2].takeIf { it.isNotEmpty() }?.split('.', '-', '_')?.mapNotNull { it.toLongOrNull() }.orEmpty()
+    return stage to nums
+}
+
+private fun comparePrerelease(a: Pair<Int, List<Long>>?, b: Pair<Int, List<Long>>?): Int {
+    if (a == null && b == null) return 0
+    if (a == null) return 1
+    if (b == null) return -1
+    if (a.first != b.first) return a.first.compareTo(b.first)
+    for (i in 0 until maxOf(a.second.size, b.second.size)) {
+        val m = a.second.getOrNull(i) ?: 0L; val n = b.second.getOrNull(i) ?: 0L
+        if (m != n) return m.compareTo(n)
+    }
+    return 0
+}
+
+fun VersionOption.rawVersion(): String = tag.takeIf { it.isNotBlank() } ?: variants.firstOrNull()?.name?.takeIf { it.isNotBlank() } ?: version
+
+fun VersionOption.displayVersion(): String {
+    if (prereleaseSpec(version) != null) return version.removePrefix("v")
+    val raw = tag.takeIf { it.isNotBlank() && prereleaseSpec(it) != null }
+        ?: variants.firstOrNull()?.name?.takeIf { it.isNotBlank() && prereleaseSpec(it) != null }
+    val extracted = raw?.let { VERSION_DISPLAY_TOKEN.find(it)?.groupValues?.get(1) }?.takeIf { prereleaseSpec(it) != null }
+    return extracted ?: version.removePrefix("v")
+}
+
+fun isDedicatedChannelOption(v: VersionOption): Boolean {
+    val t = "${v.tag} ${v.version} ${v.variants.joinToString(" ") { it.name }}".lowercase()
+    return listOf("nightly", "daily", "snapshot").any { it in t }
+}
+
+fun isSameVersion(a: String?, b: String?): Boolean {
+    if (a.isNullOrEmpty() || b.isNullOrEmpty()) return false
+    val na = normalizeVersion(a); val nb = normalizeVersion(b)
+    if (na.isEmpty() || na != nb) return false
+    val pa = prereleaseSpec(a); val pb = prereleaseSpec(b)
+    if (pa == pb) return true
+    // Keep bare label equivalence ("v2.0" == "2.0-rc") while separating numbered pre-releases (dev.2 != dev.3, dev.2 != 2.9.1)
+    if ((pa?.second?.isNotEmpty() == true) || (pb?.second?.isNotEmpty() == true)) return false
+    return true
+}
 
 fun compareVersions(a: String?, b: String?): Int {
     if (a.isNullOrEmpty() || b.isNullOrEmpty()) return 0
     val x = normalizeVersion(a); val y = normalizeVersion(b)
-    if (x.isEmpty() || y.isEmpty() || x == y) return 0
-    val p = x.split('.'); val q = y.split('.')
-    for (i in 0 until maxOf(p.size, q.size)) {
-        val m = p.getOrNull(i)?.toLongOrNull() ?: 0; val n = q.getOrNull(i)?.toLongOrNull() ?: 0
-        if (m != n) return m.compareTo(n)
+    if (x.isEmpty() || y.isEmpty()) return 0
+    if (x != y) {
+        val p = x.split('.'); val q = y.split('.')
+        for (i in 0 until maxOf(p.size, q.size)) {
+            val m = p.getOrNull(i)?.toLongOrNull() ?: 0; val n = q.getOrNull(i)?.toLongOrNull() ?: 0
+            if (m != n) return m.compareTo(n)
+        }
     }
-    return 0
+    return comparePrerelease(prereleaseSpec(a), prereleaseSpec(b))
 }
 
 fun newestVersionOption(versions: List<VersionOption>): VersionOption? {
@@ -59,41 +117,60 @@ fun newestVersionOption(versions: List<VersionOption>): VersionOption? {
     return versions.maxWithOrNull { a, b ->
         val d = a.date.take(10).compareTo(b.date.take(10))
         if (d != 0) d else {
-            val v = compareVersions(a.version, b.version)
+            val v = compareVersions(a.displayVersion(), b.displayVersion())
             if (v != 0) v else STREAMS.indexOf(b.type).compareTo(STREAMS.indexOf(a.type))
         }
     }
 }
 
-fun preferredVersion(app: AppItem, stream: String = "Stable"): String {
-    if (app.availableVersions.isEmpty()) return app.latestVersion
-    app.availableVersions.firstOrNull { it.type == stream }?.let { return it.version }
-    if (stream != "Stable") app.availableVersions.firstOrNull { it.type == "Stable" }?.let { return it.version }
-    return app.availableVersions.firstOrNull()?.version ?: app.latestVersion
+fun preferredVersionOption(app: AppItem, stream: String = "Stable"): VersionOption? {
+    if (app.availableVersions.isEmpty()) return null
+    app.availableVersions.firstOrNull { it.type == stream }?.let { return it }
+    if (stream != "Stable") app.availableVersions.firstOrNull { it.type == "Stable" }?.let { return it }
+    return app.availableVersions.firstOrNull()
 }
+
+fun preferredVersion(app: AppItem, stream: String = "Stable"): String =
+    preferredVersionOption(app, stream)?.version ?: app.latestVersion
 
 /** The catalog version the installed build stands for. A Beta or Nightly often names itself differently from its release
  *  (1.4.2 on the phone, 20261020 or 1.5.0-beta3 in the catalog), so the build Orion installed is matched by its recorded offer first, then by an exact name. */
 fun installedAs(app: AppItem, installed: String, build: InstalledBuild?): VersionOption? {
-    build?.takeIf { it.versionName == installed }?.let { b -> app.availableVersions.firstOrNull { it.version == b.offered }?.let { return it } }
+    val ip = prereleaseSpec(installed)
+    build?.takeIf { it.versionName == installed }?.let { b ->
+        val candidates = app.availableVersions.filter { it.displayVersion() == b.offered || it.version == b.offered }
+        val exact = if (ip != null) candidates.firstOrNull { val cp = prereleaseSpec(it.rawVersion()); cp == null || cp == ip } else candidates.firstOrNull()
+        if (exact != null) return exact
+    }
     // Compared in normalized form: the catalog writes 4.3.4.4445 while the phone reports
     // 4.3.4-4445, and a raw string match could never see those as the same build.
     val raw = normalizeVersion(installed)
-    return app.availableVersions.firstOrNull { normalizeVersion(it.version) == raw }
+    val baseMatches = app.availableVersions.filter { normalizeVersion(it.version) == raw }
+    if (ip != null) {
+        return baseMatches.firstOrNull { prereleaseSpec(it.rawVersion()) == ip }
+    }
+    return baseMatches.firstOrNull { prereleaseSpec(it.rawVersion()) == null } ?: baseMatches.firstOrNull()
 }
 
 fun hasAvailableUpdate(app: AppItem, installed: String?, stream: String = "Stable", build: InstalledBuild? = null): Boolean {
     if (installed.isNullOrEmpty()) return false
-    val offer = preferredVersion(app, stream)
-    val known = installedAs(app, installed, build) ?: build?.takeIf { it.versionName == installed }?.let { VersionOption(stream, it.offered, "", emptyList()) }
-    if (known != null) {
-        if (known.version == offer) return false
-        // Same catalog naming on both sides: newer only when it really is; otherwise a different release of the same channel is an update
-        val c = compareVersions(offer, known.version)
-        return if (isComparableVersion(offer) && isComparableVersion(known.version) && normalizeVersion(offer) != normalizeVersion(known.version)) c > 0
-            else app.availableVersions.firstOrNull { it.version == offer }?.type == known.type
+    val offerOpt = preferredVersionOption(app, stream)
+    val offer = offerOpt?.version ?: app.latestVersion
+    val offerCmp = offerOpt?.displayVersion() ?: offer
+    val known = installedAs(app, installed, build) ?: build?.takeIf { it.versionName == installed }?.let {
+        val offeredTag = if (prereleaseSpec(it.offered) != null || prereleaseSpec(it.versionName) == null) "" else it.versionName
+        VersionOption(stream, it.offered, "", emptyList(), offeredTag)
     }
-    return compareVersions(offer, installed) > 0
+    if (known != null) {
+        val knownCmp = known.displayVersion()
+        if (knownCmp == offerCmp) return false
+        // Same catalog naming on both sides: newer only when it really is; otherwise a different release of the same channel is an update
+        val c = compareVersions(offerCmp, knownCmp)
+        return if (isComparableVersion(offerCmp) && isComparableVersion(knownCmp) &&
+            (normalizeVersion(offerCmp) != normalizeVersion(knownCmp) || prereleaseSpec(offerCmp) != prereleaseSpec(knownCmp))) c > 0
+            else offerOpt?.type == known.type
+    }
+    return compareVersions(offerCmp, installed) > 0
 }
 
 fun isUpdateIgnored(app: AppItem, s: Settings, now: Long): Boolean {
@@ -173,6 +250,9 @@ enum class Clash { INSTALLED, HIDDEN, SYSTEM }
 private const val HIDDEN_SPOTS = "Secure Folder, a Work profile, Dual apps or Second space"
 private fun hiddenSpots(ctx: Context) = ctx.getString(R.string.logic_hidden_spots)
 
+fun isVersionCodeDowngrade(archiveCode: Long, installedCode: Long?): Boolean =
+    installedCode != null && archiveCode > 0L && archiveCode < installedCode
+
 fun clashText(ctx: Context, c: Clash, name: String): Pair<String, String> = when (c) {
     Clash.INSTALLED -> ctx.getString(R.string.logic_clash_installed_title, name) to
         ctx.getString(R.string.logic_clash_installed_body, name)
@@ -224,6 +304,12 @@ fun installFailureText(ctx: Context, msg: String?, name: String): Pair<String, S
         else -> ctx.getString(R.string.logic_fail_could_not_install, name) to (Regex("INSTALL_[A-Z_]+").find(m)?.value?.let { ctx.getString(R.string.logic_fail_android_said, it) } ?: m.ifBlank { ctx.getString(R.string.logic_fail_no_reason) }).take(200)
     }
 }
+
+/** Android failure codes that [installFailureText] explains. They must reach the user, not be treated as a cancelled install that only needs a re-check. */
+fun isActionableInstallFailure(msg: String): Boolean = listOf(
+    "NO_MATCHING_ABIS", "CPU_ABI", "VERSION_DOWNGRADE", "INSUFFICIENT_STORAGE", "OLDER_SDK",
+    "DUPLICATE_PERMISSION", "DUPLICATE_PACKAGE", "CONFLICTING_PROVIDER", "USER_RESTRICTED",
+).any { it in msg }
 // endregion
 
 fun sanitizeDownloadUrl(url: String?): String {
@@ -698,7 +784,7 @@ enum class MyAppsFilter(val label: String, val icon: String) {
 data class MyAppRow(
     val app: AppItem, val status: String, val installedVersion: String?, val lastRemoteVersion: String?, val readyFile: String?, val cleanupFile: String?,
     val libraryFile: String?, val downloadKey: String?, val hasSavedApk: Boolean, val hasUpdate: Boolean, val isInstalledNow: Boolean,
-    val libraryStatus: String?, val progress: Float, val downloadedAt: Long, val installedAt: Long?,
+    val libraryStatus: String?, val progress: Float, val downloadedAt: Long, val installedAt: Long?, val offeredVersion: String? = null,
 ) {
     val savedFile get() = readyFile ?: cleanupFile ?: libraryFile
     val primaryAction get() = when {
@@ -711,7 +797,7 @@ data class MyAppRow(
         else -> if (hasSavedApk) "APK saved" else "Downloaded"
     }
     val versionDetail get() = when {
-        hasUpdate -> preferredVersion(app).let { l -> if (installedVersion != null) "v$installedVersion → v$l" else "v$l" }
+        hasUpdate -> (offeredVersion ?: preferredVersion(app)).let { l -> if (installedVersion != null) "v$installedVersion → v$l" else "v$l" }
         installedVersion != null -> "v$installedVersion"; lastRemoteVersion != null -> "v$lastRemoteVersion"; else -> "Saved"
     }
 }
@@ -725,8 +811,9 @@ fun buildMyAppsRows(apps: List<AppItem>, s: Settings, d: DataState, updateIds: S
     if (!now && !dl && ready == null && !upd) return@mapNotNull null
     if (!dl && ready == null && !isManaged(a.id, s)) return@mapNotNull null
     val status = when { dl -> "downloading"; ready != null -> "ready"; upd -> "update"; now || lib?.status == "installed" -> "installed"; else -> "downloaded" }
+    val offered = if (upd) preferredVersionOption(a, s.streamFor(a))?.displayVersion() else null
     MyAppRow(a, status, inst, s.lastRemoteVersions[a.id], ready, cleanup?.fileName, lib?.fileName, key, saved, upd, now, lib?.status,
-        d.downloadProgress[a.id] ?: 0f, lib?.downloadedAt ?: cleanup?.timestamp ?: 0, lib?.installedAt)
+        d.downloadProgress[a.id] ?: 0f, lib?.downloadedAt ?: cleanup?.timestamp ?: 0, lib?.installedAt, offered)
 }.sortedByDescending { it.downloadedAt }
 
 fun myAppsFilterOrder(saved: List<String>) = saved.mapNotNull { n -> MyAppsFilter.entries.firstOrNull { it.name == n } }.distinct().let { it + (MyAppsFilter.entries - it.toSet()) }
@@ -789,13 +876,17 @@ fun apkFileName(app: AppItem, version: String, url: String? = null) =
     "${app.name.replace(Regex("[^a-zA-Z0-9]"), "_")}_${sanitizeFileVersionToken(version.ifEmpty { app.latestVersion })}.${fileExt(url ?: app.variants.firstOrNull()?.url ?: app.downloadUrl)}"
 
 fun downloadVersionMeta(app: AppItem, url: String?, stream: String = "Stable"): Pair<String, String> {
-    if (url != null) app.availableVersions.firstOrNull { v -> v.variants.any { it.url == url } }?.let { return it.version to it.type }
-    return preferredVersion(app, stream) to stream
+    if (url != null) app.availableVersions.firstOrNull { v -> v.variants.any { it.url == url } }?.let { return it.displayVersion() to it.type }
+    val opt = preferredVersionOption(app, stream)
+    return (opt?.displayVersion() ?: preferredVersion(app, stream)) to (opt?.type ?: stream)
 }
 
 fun versionMetaFromFileName(app: AppItem, file: String?, stream: String = "Stable"): Pair<String, String> {
     val f = file?.lowercase() ?: return downloadVersionMeta(app, null, stream)
-    app.availableVersions.firstOrNull { v -> sanitizeFileVersionToken(v.version).lowercase().let { it.isNotEmpty() && f.contains(it) } }?.let { return it.version to it.type }
+    app.availableVersions.firstOrNull { v -> sanitizeFileVersionToken(v.displayVersion()).lowercase().let { it.isNotEmpty() && f.contains(it) } }
+        ?.let { return it.displayVersion() to it.type }
+    app.availableVersions.firstOrNull { v -> sanitizeFileVersionToken(v.version).lowercase().let { it.isNotEmpty() && f.contains(it) } }
+        ?.let { return it.displayVersion() to it.type }
     return downloadVersionMeta(app, null, stream)
 }
 
@@ -904,7 +995,8 @@ fun parseRepoSource(repoUrl: String): RepoSource? = runCatching {
     when {
         host.endsWith("github.com") -> RepoSource("github", path, owner, repo)
         gitlab -> RepoSource("gitlab", path, owner, repo, host)
-        host.endsWith("codeberg.org") -> RepoSource("codeberg", path, owner, repo)
+        host.endsWith("codeberg.org") -> RepoSource("codeberg", path, owner, repo, host)
+        "forgejo" in host.lowercase() || "gitea" in host.lowercase() || host.lowercase().startsWith("git.") -> RepoSource("forgejo", path, owner, repo, host)
         else -> null
     }
 }.getOrNull()

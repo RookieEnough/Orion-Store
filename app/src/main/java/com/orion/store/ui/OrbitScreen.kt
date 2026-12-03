@@ -81,7 +81,7 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
     val d = LocalD.current; val s = LocalS.current
     val orbit = d.orbit
     // Respect each entry's minimum release age and release stream, matching MainViewModel and AutoUpdate
-    val items = remember(orbit, s.orbitMinAgeDays, s.stableOnly, s.orbitIncludePre, s.appStreams) {
+    val items = remember(orbit, s.orbitMinAgeDays, s.stableOnly, s.orbitIncludePre, s.appStreams, s.installedVersions) {
         vm.orbitItems().associateBy { it.id }
     }
     var add by remember { mutableStateOf<OrbitApp?>(null) }; var adding by remember { mutableStateOf(false) }
@@ -415,17 +415,18 @@ private fun OrbitCard(vm: MainViewModel, o: OrbitApp, item: AppItem, twin: AppIt
     val src = Orbit.sourceOf(o.url)
     val waiting = o.versions.isNotEmpty() && item.availableVersions.isEmpty()
     val relDate = o.versions.maxOfOrNull { it.date.take(10) }?.takeIf { it.isNotEmpty() }
+    val offeredVer = (preferredVersionOption(item, s.streamFor(item))?.displayVersion() ?: item.latestVersion).removePrefix("v")
     val line = when {
         o.error != null && o.versions.isEmpty() -> o.error to cs.error
         st == CardState.DOWNLOADING -> (if (p > 0f) stringResource(R.string.common_downloading, p.toInt()) else stringResource(R.string.common_starting_download)) to cs.primary
         st == CardState.READY -> stringResource(R.string.logic_ready_to_install) to cs.primary
-        o.trackOnly && st == CardState.UPDATE -> stringResource(R.string.orbit_tracking_suffix, item.latestVersion.removePrefix("v")) to cs.onSurfaceVariant
-        st == CardState.UPDATE -> stringResource(R.string.orbit_version_update, local.orEmpty().removePrefix("v"), item.latestVersion.removePrefix("v")) to cs.tertiary
+        o.trackOnly && st == CardState.UPDATE -> stringResource(R.string.orbit_tracking_suffix, offeredVer) to cs.onSurfaceVariant
+        st == CardState.UPDATE -> stringResource(R.string.orbit_version_update, local.orEmpty().removePrefix("v"), offeredVer) to cs.tertiary
         st == CardState.INSTALLED -> stringResource(R.string.orbit_version_up_to_date, local.orEmpty().removePrefix("v")) to cs.onSurfaceVariant
         waiting -> stringResource(R.string.orbit_waiting_min_age) to cs.onSurfaceVariant
         o.versions.isEmpty() -> stringResource(R.string.orbit_looking_for_releases) to cs.onSurfaceVariant
-        o.trackOnly -> stringResource(R.string.orbit_tracking_suffix, item.latestVersion.removePrefix("v")) to cs.onSurfaceVariant
-        else -> listOfNotNull("v${item.latestVersion.removePrefix("v")}", relDate, src.label).joinToString(" · ") to cs.onSurfaceVariant
+        o.trackOnly -> stringResource(R.string.orbit_tracking_suffix, offeredVer) to cs.onSurfaceVariant
+        else -> listOfNotNull("v$offeredVer", relDate, src.label).joinToString(" · ") to cs.onSurfaceVariant
     }
     Surface(modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).combinedClickableOrbit(onOpen, onMore, stringResource(R.string.detail_more_options)), shape = RoundedCornerShape(28.dp), color = cs.surfaceContainer) {
         Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -630,7 +631,7 @@ fun OrbitAddSheet(vm: MainViewModel, base: OrbitApp?, onDismiss: () -> Unit) = O
     val joinedMsg = dr?.let { stringResource(R.string.orbit_joined_your_orbit, it.name) }
     Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!editing && dr != null && dr.versions.isNotEmpty()) FilledTonalButton({
-            Orbit.refused(dr.url, dr.name, dr.packageName.orEmpty(), dr.author)?.let { vm.orbitRefuse(it) } ?: run { vm.orbitSave(dr); vm.haptic(H.SUCCESS); if (!dr.trackOnly) vm.download(dr.toItem(vm.s.daysFor(dr), vm.s.streamOf(dr.id), allowPre = !vm.s.stableOnly && (dr.includePre || vm.s.orbitIncludePre))); close() }
+            Orbit.refused(dr.url, dr.name, dr.packageName.orEmpty(), dr.author)?.let { vm.orbitRefuse(it) } ?: run { vm.orbitSave(dr); vm.haptic(H.SUCCESS); if (!dr.trackOnly) vm.download(dr.toItem(vm.s.daysFor(dr), vm.s.orbitStreamOf(dr), allowPre = !vm.s.stableOnly && (dr.includePre || vm.s.orbitIncludePre))); close() }
         },
             modifier = Modifier.weight(1f).heightIn(min = 56.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.orbit_add_and_install), maxLines = 1) }
         Button({

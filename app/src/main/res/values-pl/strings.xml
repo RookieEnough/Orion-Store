@@ -2963,4 +2963,6 @@
     <string name="guide_sweep_desc">Wbudowany moduł czyszczenia pamięci z trybami Odzyskiwania i Śmieci. Skanuje pamięć podręczną aplikacji, osierocone foldery, stare instalatory, pliki tymczasowe, miniatury i ślady systemu z podglądem każdej pozycji.</string>
     <string name="guide_auto_clean_cache">Automatyczne czyszczenie cache</string>
     <string name="guide_auto_clean_cache_desc">Automatycznie czyść pamięć podręczną aplikacji po otwarciu jej strony przez Shizuku lub root albo uruchom czyszczenie całego urządzenia przez ułatwienia dostępu z podglądem postępu na żywo.</string>
+    <string name="vm_downgrade_title">Aplikacja %1$s jest starsza niż zainstalowana wersja</string>
+    <string name="vm_downgrade_body">Pobrany plik APK o kodzie wersji %1$d jest starszy niż wersja na telefonie, %2$d. Android blokuje instalację starszej wersji, dopóki nie odinstalujesz obecnej aplikacji.</string>
 </resources>

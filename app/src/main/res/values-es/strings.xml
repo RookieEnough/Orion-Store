@@ -2963,4 +2963,6 @@
     <string name="guide_sweep_desc">Limpiador integrado con modos Recuperar y Basura. Analiza cachés de apps, carpetas huérfanas, instaladores antiguos, temporales, miniaturas y rastros del sistema con revisión elemento por elemento.</string>
     <string name="guide_auto_clean_cache">Limpieza automática de caché</string>
     <string name="guide_auto_clean_cache_desc">Limpia la caché de una app automáticamente al abrir su página con Shizuku o root, o ejecuta la limpieza por accesibilidad en todo el dispositivo con vista de progreso en vivo.</string>
+    <string name="vm_downgrade_title">%1$s es anterior a la versión instalada</string>
+    <string name="vm_downgrade_body">El APK descargado con código de versión %1$d es anterior al instalado en tu teléfono, %2$d. Android bloquea los retrocesos de versión si no desinstalas primero la app actual.</string>
 </resources>

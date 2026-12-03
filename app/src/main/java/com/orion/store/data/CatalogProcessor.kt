@@ -36,10 +36,13 @@ object CatalogProcessor {
 
     private val TV_WORD = Regex("""(?:^|[^a-z])(?:android[-_ ]?tv|atv|tv)(?:$|[^a-z])""", RegexOption.IGNORE_CASE)
     private val ARM_WORD = Regex("""(?:^|[^a-z])arm(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
+    /** "ARM 64", "ARM-64", "arm_64": a spaced name that the plain "arm64" check misses and ARM_WORD would read as 32-bit. */
+    private val ARM_64_WORD = Regex("""(?:^|[^a-z])arm[ _-]64(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
+    private val X86_NAME = Regex("""(?:^|[^a-z0-9])(?:x86|x64|i[36]86|amd64)(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
 
     fun determineArch(name: String): String = name.lowercase().let {
         val hasTv = TV_WORD.containsMatchIn(it)
-        val isArm64 = "arm64" in it || "aarch64" in it || "v8a" in it || "armv8" in it || "arm-v8" in it || "arm_v8" in it || "arm8" in it
+        val isArm64 = "arm64" in it || "aarch64" in it || "v8a" in it || "armv8" in it || "arm-v8" in it || "arm_v8" in it || "arm8" in it || ARM_64_WORD.containsMatchIn(it)
         val isArmv7 = "armeabi" in it || "armv7" in it || "arm-v7" in it || "arm_v7" in it || "arm7" in it || "v7a" in it || ARM_WORD.containsMatchIn(it)
         when {
             hasTv -> "TV"
@@ -236,12 +239,38 @@ object CatalogProcessor {
                 variants = p.variants,
                 availableVersions = p.availableVersions,
                 size = if (a.size.isNotEmpty() && a.size != "Varies") a.size else p.size,
+                // Counts come from the mirror tier. A refresh that lost the mirror keeps the last known total
+                // instead of wiping the storefront counters until the next good pass.
+                downloadCount = p.downloadCount ?: a.downloadCount,
             )
         }
     }
 
     private fun dateMillis(d: String) = runCatching { Instant.parse(d).toEpochMilli() }.getOrElse { runCatching { LocalDate.parse(d.take(10)).toEpochDay() * 86_400_000 }.getOrDefault(0) }
     private val ARCH_ORDER = mapOf("Universal" to 1, "ARM64" to 2, "ARMv8a" to 2, "ARMv7" to 3, "ARMv7a" to 3, "TV" to 4)
+    private val PKG_ID_IN_RELEASE = Regex("""(?:^|[^a-z0-9_])([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){2,})(?:$|[^a-z0-9_])""")
+
+    /** Scopes multi-app repository releases (e.g. `com.akylas.documentscanner/...` vs `com.akylas.cardwallet/...`)
+     *  to [packageName] when releases carry package IDs and at least one matches [packageName]. */
+    fun filterByPackage(releases: List<Release>, packageName: String?): List<Release> {
+        val pkg = normalizePackageName(packageName)
+        if (pkg.isEmpty() || releases.none { pkg in "${it.tag} ${it.name}".lowercase() }) return releases
+        return releases.filter { r ->
+            val hay = "${r.tag} ${r.name}".lowercase()
+            pkg in hay || !PKG_ID_IN_RELEASE.containsMatchIn(hay)
+        }
+    }
+
+    private fun matchKeyword(kw: String, cands: List<Triple<String, String, Long?>>, r: Release): List<Triple<String, String, Long?>> {
+        val uName: (String) -> String = { u -> u.substringBefore('?').substringAfterLast('/').lowercase() }
+        val direct = cands.filter { (n, u) -> kw in n.lowercase() || kw in uName(u) }
+        if (direct.isNotEmpty()) return direct
+        if (kw in r.name.lowercase() || kw in r.tag.lowercase()) return cands
+        val words = kw.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.size <= 1) return emptyList()
+        val rel = "${r.name} ${r.tag}".lowercase()
+        return cands.filter { (n, u) -> val hay = "${n.lowercase()} ${uName(u)} $rel"; words.all { it in hay } }
+    }
 
     fun processItem(app: AppItem, mirror: Map<String, List<Release>>): AppItem {
         val url = app.repoUrl.orEmpty()
@@ -249,18 +278,17 @@ object CatalogProcessor {
         val gl = !app.gitlabRepo.isNullOrEmpty() || "gitlab" in url
         val cb = !app.codebergRepo.isNullOrEmpty() || "codeberg.org" in url
         if (!gh && !gl && !cb) return app
-        val releases = mirrorKeys(app).firstNotNullOfOrNull { mirror[it] } ?: return app
-        val kw = app.releaseKeyword?.lowercase()?.ifEmpty { null }
+        val releases = filterByPackage(mirrorKeys(app).firstNotNullOfOrNull { mirror[it] } ?: return app, app.packageName)
+        val kw = app.releaseKeyword?.lowercase()?.trim()?.ifEmpty { null }
         val now = Instant.now().toString()
         val versions = releases.mapNotNull { r ->
             val cands = r.assets.filter { (n, u) -> n.lowercase().endsWith(".apk") || ".apk" in u.lowercase() || n.lowercase() == "apk" || "apk" in n.lowercase() }
-            val assets = if (kw == null) cands else cands.filter { (n, u) -> kw in n.lowercase() || kw in u.lowercase() }
-                .ifEmpty { if (kw in r.name.lowercase() || kw in r.tag.lowercase()) cands else emptyList() }
+            val assets = if (kw == null) cands else matchKeyword(kw, cands, r)
             if (assets.isEmpty()) return@mapNotNull null
             val stream = detectStream(assets[0].first, r.tag, r.prerelease, r.name)
             val tagV = r.tag.takeIf { it.lowercase() !in setOf("latest", "all") }?.let(::extractVersion)
             val ver = extractVersion(assets[0].first) ?: tagV ?: extractVersion(r.name) ?: r.date.ifEmpty { now }.substringBefore('T')
-            val variants = assets.map { (n, u, s) -> AppVariant(determineArch(n), u, s, n) }.sortedBy { ARCH_ORDER[it.arch] ?: 4 }
+            val variants = assets.map { (n, u, s) -> AppVariant(determineArch(n), u, s, n) }.sortedWith(compareBy({ ARCH_ORDER[it.arch] ?: 4 }, { if (X86_NAME.containsMatchIn(it.name)) 1 else 0 }))
             VersionOption(stream, ver, r.date.substringBefore('T'), variants, r.tag) to dateMillis(r.date)
         }
         if (versions.isEmpty()) return app

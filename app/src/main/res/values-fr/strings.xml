@@ -2963,4 +2963,6 @@
     <string name="guide_sweep_desc">Nettoyeur de stockage intégré avec modes Récupération et Résidus. Analyse caches d\'applis, dossiers orphelins, anciens APK, fichiers temporaires, miniatures et traces système élément par élément.</string>
     <string name="guide_auto_clean_cache">Nettoyage automatique du cache</string>
     <string name="guide_auto_clean_cache_desc">Videz automatiquement le cache d\'une appli à l\'ouverture de sa page via Shizuku ou root, ou lancez le nettoyage complet via l\'accessibilité avec suivi en direct.</string>
+    <string name="vm_downgrade_title">%1$s est plus ancien que la version installée</string>
+    <string name="vm_downgrade_body">L\'APK téléchargé avec le code de version %1$d est plus ancien que celui installé sur votre téléphone, %2$d. Android bloque les rétrogradations tant que l\'application actuelle n\'est pas désinstallée.</string>
 </resources>

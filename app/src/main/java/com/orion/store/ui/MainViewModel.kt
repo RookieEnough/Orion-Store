@@ -98,6 +98,7 @@ object Store {
         settings = Persisted(settingsFile, Settings.serializer(), Settings(), scope)
         data = Persisted(dataFile, DataState.serializer(), DataState(), scope)
     }
+    fun flush() { if (::settings.isInitialized) scope.launch { runCatching { settings.save(); data.save() } } }
 }
 
 fun shouldShowDoubleDockGuide(s: Settings): Boolean =
@@ -267,11 +268,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var orbitStamp: List<Any>? = null
     @Synchronized fun orbitItems(): List<AppItem> {
         val o = d.orbit
-        val stamp = listOf(s.orbitMinAgeDays, s.stableOnly, s.orbitIncludePre, s.appStreams)
+        val stamp = listOf(s.orbitMinAgeDays, s.stableOnly, s.orbitIncludePre, s.appStreams, s.installedVersions)
         if (orbitMemo.first !== o || orbitStamp != stamp) {
             orbitStamp = stamp
             val globalPre = !s.stableOnly && s.orbitIncludePre
-            orbitMemo = o to o.map { it.toItem(s.daysFor(it), s.streamOf(it.id), allowPre = !s.stableOnly && (it.includePre || globalPre)) }
+            orbitMemo = o to o.map { it.toItem(s.daysFor(it), s.orbitStreamOf(it), allowPre = !s.stableOnly && (it.includePre || globalPre)) }
         }
         return orbitMemo.second
     }
@@ -378,16 +379,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             // Orbit apps update like catalog ones, unless paused, respecting each app's minAgeDays and channel; run off main thread
             combine(
-                settings.map {
-                    listOf(it.installedVersions, it.appStreams, it.installedBuilds, it.ignoredUpdates, it.hiddenApps, it.appManage,
-                        it.skipOtherStores, it.stableOnly, it.includePreReleases, it.orbitIncludePre, it.orbitMinAgeDays,
-                        it.autoUpdateEnabled, it.wifiOnly, it.autoWifiOnly, it.autoSkip)
-                }.distinctUntilChanged(),
+                settings.distinctUntilChanged { a, b ->
+                    a.installedVersions == b.installedVersions && a.appStreams == b.appStreams && a.installedBuilds == b.installedBuilds &&
+                        a.ignoredUpdates == b.ignoredUpdates && a.hiddenApps == b.hiddenApps && a.appManage == b.appManage &&
+                        a.skipOtherStores == b.skipOtherStores && a.stableOnly == b.stableOnly && a.includePreReleases == b.includePreReleases &&
+                        a.orbitIncludePre == b.orbitIncludePre && a.orbitMinAgeDays == b.orbitMinAgeDays &&
+                        a.autoUpdateEnabled == b.autoUpdateEnabled && a.wifiOnly == b.wifiOnly && a.autoWifiOnly == b.autoWifiOnly && a.autoSkip == b.autoSkip
+                },
                 data.map { Triple(it.apps, it.importedApps, it.orbit) }.distinctUntilChanged()
-            ) { _, (apps, imp, orbit) ->
-                val st = s
+            ) { st, (apps, imp, orbit) ->
                 val globalPre = !st.stableOnly && st.orbitIncludePre
-                val all = apps + imp + orbit.filter { !it.paused }.map { it.toItem(st.daysFor(it), st.streamOf(it.id), allowPre = !st.stableOnly && (it.includePre || globalPre)) }
+                val all = apps + imp + orbit.filter { !it.paused }.map { it.toItem(st.daysFor(it), st.orbitStreamOf(it), allowPre = !st.stableOnly && (it.includePre || globalPre)) }
                 availableUpdates(all, st, now()) to Triple(st.autoUpdateEnabled, st.wifiOnly, st.autoWifiOnly)
             }.flowOn(Dispatchers.Default).distinctUntilChanged().collect { (u, _) ->
                 val curIds = u.map { it.id }.toSet()
@@ -403,8 +405,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             data.map { it.pendingCleanup.size }.distinctUntilChanged().collectLatest { n -> cleanupPill = n > 0; if (n > 0 && s.deleteApk) { delay(10_000); cleanupPill = false } }
         }
         viewModelScope.launch { while (true) { submissionCooldown = cooldown(); delay(60_000) } }
-        // Orbit entries join the lookup as they change, once the catalog has filled it
-        viewModelScope.launch { data.map { it.orbit }.distinctUntilChanged().collect { if (lookup.isNotEmpty()) lookup = lookup.filterKeys { !Orbit.owns(it) } + orbitItems().associateBy { it.id } } }
+        // Orbit entries join the lookup as they or release-stream settings change, once the catalog has filled it
+        viewModelScope.launch {
+            combine(
+                data.map { it.orbit }.distinctUntilChanged(),
+                settings.map { listOf(it.orbitMinAgeDays, it.stableOnly, it.orbitIncludePre, it.appStreams, it.installedVersions) }.distinctUntilChanged()
+            ) { _, _ -> }.collect {
+                if (lookup.isNotEmpty()) lookup = lookup.filterKeys { !Orbit.owns(it) } + orbitItems().associateBy { it.id }
+            }
+        }
         // Direct upstream sync on launch for Orbit apps without blocking startup
         viewModelScope.launch { maybeRefreshOrbit(minAgeMs = 2 * 60_000L) }
         popups()
@@ -427,6 +436,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         super.onCleared()
+        Store.flush()
         runCatching { ctx.unregisterReceiver(pkgReceiver) }
     }
 
@@ -1097,7 +1107,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 set { it.copy(appStreams = it.appStreams + (app.id to meta.second)) }
-                val candidateVariants = app.availableVersions.firstOrNull { it.type == meta.second }?.variants.orEmpty().ifEmpty { app.variants }
+                val candidateVariants = app.availableVersions.firstOrNull { it.type == meta.second && (it.displayVersion() == meta.first || it.version == meta.first) }?.variants.orEmpty()
+                    .ifEmpty { app.availableVersions.firstOrNull { it.type == meta.second }?.variants.orEmpty() }
+                    .ifEmpty { app.variants }
                 val (rawArch, abis) = tracker.deviceArch()
                 val best = pickVariant(candidateVariants, s, rawArch, abis)?.url
                 val target = url ?: best ?: app.downloadUrl
@@ -1343,6 +1355,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val (t, x) = clashText(ctx, c, app.name); haptic(H.WARNING); sound(SoundEvent.INSTALL_BLOCKED)
             installIssue = InstallIssue(app, t, x, pkg.takeIf { c == Clash.INSTALLED }, file); return@launch
         }
+        if (!force && "downgrade" !in opts.orEmpty()) withContext(Dispatchers.IO) { runCatching { tracker.downgradeOf(tracker.resolve(file)) }.getOrNull() }?.let { (pkg, codes) ->
+            haptic(H.WARNING); sound(SoundEvent.INSTALL_BLOCKED)
+            installIssue = InstallIssue(app, ctx.getString(R.string.vm_downgrade_title, app.name),
+                ctx.getString(R.string.vm_downgrade_body, codes.first, codes.second), pkg, file); return@launch
+        }
         haptic(H.HEAVY); installingId = app.id
         if (k.isNotEmpty()) expectations[k] = InstallExpectation(app.id, meta.first)
         if (meta.second.isNotEmpty()) set { it.copy(appStreams = it.appStreams + (app.id to meta.second)) }
@@ -1363,7 +1380,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             beginVerify(app)
         } catch (e: Exception) {
             val msg = e.message ?: e.toString()
-            if (!direct && !shizuku && !dhizuku && ("INSTALL_CANCELED" in msg || "INSTALL_FAILED" in msg) && "INSTALL_FAILED_UPDATE_INCOMPATIBLE" !in msg && "INSTALL_PARSE_FAILED" !in msg) { beginVerify(app); return@launch }
+            if (!direct && !shizuku && !dhizuku && ("INSTALL_CANCELED" in msg || "INSTALL_FAILED" in msg) && "INSTALL_FAILED_UPDATE_INCOMPATIBLE" !in msg && "INSTALL_PARSE_FAILED" !in msg && !isActionableInstallFailure(msg)) { beginVerify(app); return@launch }
             installingId = null; scanningId = null; expectations -= k
             if ("CORRUPT" in msg || "PARSE_ERROR" in msg) deleteReadyFile(app, file)
             val signer = listOf("UPDATE_INCOMPATIBLE", "signatures do not match").any { it in msg }
@@ -1883,9 +1900,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleOrbitPre() {
         val next = !s.orbitIncludePre
-        set { it.copy(orbitIncludePre = next) }
+        set { it.copy(orbitIncludePre = next, stableOnly = if (next) false else it.stableOnly) }
+        Store.flush()
         haptic(H.SELECTION)
-        if (next) orbitRefresh()
+        selectedApp?.let { sel ->
+            if (Orbit.owns(sel.id)) orbitItems().firstOrNull { it.id == sel.id }?.let { selectedApp = it }
+        }
+        orbitRefresh(force = true)
     }
 
     /** Copies a user-picked local image into app storage so Orbit icons survive URI grant expiration. */
@@ -1942,11 +1963,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun orbitProbe(url: String, base: OrbitApp? = null) =
         withContext(Dispatchers.IO) { Orbit.probe(url, s.orbitTokens(), now(), base, !s.stableOnly && s.orbitIncludePre) }
 
+    private var orbitRefreshJob: Job? = null
+    private var orbitRefreshGen = 0
+
     fun maybeRefreshOrbit(minAgeMs: Long = 2 * 60_000L) {
         if (orbitRefreshing) return
         val t = now()
-        val staleIds = d.orbit.filter { !it.paused && (it.id !in orbitResolvedInSession || t - it.checkedAt > minAgeMs) }.map { it.id }.toSet()
-        if (staleIds.isNotEmpty()) orbitRefresh(staleIds)
+        val staleIds = d.orbit.filter { !it.paused && (it.id !in orbitResolvedInSession || it.error != null || t - it.checkedAt > minAgeMs) }.map { it.id }.toSet()
+        if (staleIds.isNotEmpty()) orbitRefresh(staleIds, force = false)
     }
 
     /** Direct single-app check straight against the Orbit entry's original upstream source. */
@@ -1967,44 +1991,53 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             })
         }
         val finalEntry = updatedEntry ?: return null
-        orbitResolvedInSession += id
+        if (finalEntry.error == null) orbitResolvedInSession += id else orbitResolvedInSession -= id
         val st = s
-        val item = finalEntry.toItem(st.daysFor(finalEntry), st.streamOf(finalEntry.id), allowPre = !st.stableOnly && (finalEntry.includePre || st.orbitIncludePre))
+        val item = finalEntry.toItem(st.daysFor(finalEntry), st.orbitStreamOf(finalEntry), allowPre = !st.stableOnly && (finalEntry.includePre || st.orbitIncludePre))
         if (selectedApp?.id == id) selectedApp = item
         return item
     }
 
     /** Checks every source (or [ids]) again and keeps what the user edited meanwhile: only versions, downloads, time and errors are taken over. */
-    fun orbitRefresh(ids: Set<String>? = null) = viewModelScope.launch {
-        if (orbitRefreshing) return@launch
-        orbitRefreshing = true
-        if (ids == null) orbitResolvedInSession.clear() else orbitResolvedInSession.removeAll(ids)
-        try {
-            val fresh = withContext(Dispatchers.IO) {
-                Orbit.refreshAll(d.orbit.filter { ids == null || it.id in ids }, s.orbitTokens(), now(), !s.stableOnly && s.orbitIncludePre)
-            }.associateBy { it.id }
-            val updatedEntries = mutableMapOf<String, OrbitApp>()
-            upd { st ->
-                st.copy(orbit = st.orbit.map { cur ->
-                    fresh[cur.id]?.takeIf { f ->
-                        cur.url == f.url && cur.apkFilter == f.apkFilter && cur.versionRegex == f.versionRegex &&
-                            cur.releaseFilter == f.releaseFilter && cur.includePre == f.includePre && cur.verifyLatestTag == f.verifyLatestTag
-                    }?.let { f ->
-                        cur.copy(versions = f.versions, downloads = maxOf(cur.downloads, f.downloads), checkedAt = f.checkedAt, error = f.error)
-                            .also { updatedEntries[it.id] = it }
-                    } ?: cur
-                })
-            }
-            orbitResolvedInSession.addAll(updatedEntries.keys)
-            selectedApp?.let { sel ->
-                updatedEntries[sel.id]?.let { entry ->
-                    val st = s
-                    selectedApp = entry.toItem(st.daysFor(entry), st.streamOf(entry.id), allowPre = !st.stableOnly && (entry.includePre || st.orbitIncludePre))
+    fun orbitRefresh(ids: Set<String>? = null, force: Boolean = true): Job {
+        if (orbitRefreshing && !force) return orbitRefreshJob ?: Job().apply { complete() }
+        if (orbitRefreshing && ids != null) return viewModelScope.launch { ids.forEach { orbitRefreshSingle(it) } }
+        if (force) orbitRefreshJob?.cancel()
+        val gen = ++orbitRefreshGen
+        val job = viewModelScope.launch {
+            orbitRefreshing = true
+            if (ids == null) orbitResolvedInSession.clear() else orbitResolvedInSession.removeAll(ids)
+            try {
+                val targetList = d.orbit.filter { ids == null || it.id in ids }
+                val fresh = withContext(Dispatchers.IO) {
+                    Orbit.refreshAll(targetList, s.orbitTokens(), now(), !s.stableOnly && s.orbitIncludePre)
+                }.associateBy { it.id }
+                val updatedEntries = mutableMapOf<String, OrbitApp>()
+                upd { st ->
+                    st.copy(orbit = st.orbit.map { cur ->
+                        fresh[cur.id]?.takeIf { f ->
+                            cur.url == f.url && cur.apkFilter == f.apkFilter && cur.versionRegex == f.versionRegex &&
+                                cur.releaseFilter == f.releaseFilter && cur.includePre == f.includePre && cur.verifyLatestTag == f.verifyLatestTag
+                        }?.let { f ->
+                            cur.copy(versions = f.versions, downloads = maxOf(cur.downloads, f.downloads), checkedAt = f.checkedAt, error = f.error)
+                                .also { updatedEntries[it.id] = it }
+                        } ?: cur
+                    })
                 }
+                Store.flush()
+                orbitResolvedInSession.addAll(updatedEntries.values.filter { it.error == null }.map { it.id })
+                selectedApp?.let { sel ->
+                    updatedEntries[sel.id]?.let { entry ->
+                        val st = s
+                        selectedApp = entry.toItem(st.daysFor(entry), st.orbitStreamOf(entry), allowPre = !st.stableOnly && (entry.includePre || st.orbitIncludePre))
+                    }
+                }
+            } finally {
+                if (orbitRefreshGen == gen) orbitRefreshing = false
             }
-        } finally {
-            orbitRefreshing = false
         }
+        orbitRefreshJob = job
+        return job
     }
 
     /** Imported entries land at once, then fill in their details and releases in the background. */

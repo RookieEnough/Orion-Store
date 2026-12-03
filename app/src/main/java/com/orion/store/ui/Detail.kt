@@ -85,9 +85,15 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
     val emailFallbackMsg = stringResource(R.string.detail_no_email_copied)
     val hideToast = stringResource(R.string.detail_hidden_from_store, base.name)
     val unhideToast = stringResource(R.string.detail_shown_in_store, base.name)
+    val liveBase = remember(base, d.orbit, s.orbitMinAgeDays, s.stableOnly, s.orbitIncludePre, s.appStreams, s.installedVersions) {
+        if (!Orbit.owns(base.id)) base
+        else d.orbit.firstOrNull { it.id == base.id }?.let { o ->
+            o.toItem(s.daysFor(o), s.orbitStreamOf(o), allowPre = !s.stableOnly && (o.includePre || s.orbitIncludePre))
+        } ?: base
+    }
     // Stable releases only: the version picker and Download see just the stable build. Apps with no stable release keep theirs.
-    val app = remember(base, s.resolvedPackageNames, s.stableOnly) { base.copy(packageName = s.resolvedPackageNames[base.id] ?: base.packageName,
-        availableVersions = if (s.stableOnly) base.availableVersions.filter { it.type == "Stable" }.ifEmpty { base.availableVersions } else base.availableVersions) }
+    val app = remember(liveBase, s.resolvedPackageNames, s.stableOnly) { liveBase.copy(packageName = s.resolvedPackageNames[liveBase.id] ?: liveBase.packageName,
+        availableVersions = if (s.stableOnly) liveBase.availableVersions.filter { it.type == "Stable" }.ifEmpty { liveBase.availableVersions } else liveBase.availableVersions) }
     val isRelay = app.id.startsWith("shizu:")
     val isMagisk = app.id.startsWith("magisk:")
     val isExternalCatalog = isRelay || isMagisk
@@ -233,7 +239,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                                 if (orbitMatch != null) {
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_view_in_orbit)) }, {
                                         more = false; vm.haptic(H.SELECTION)
-                                        vm.selectApp(orbitMatch.toItem(s.daysFor(orbitMatch), s.streamOf(orbitMatch.id), allowPre = !s.stableOnly && (orbitMatch.includePre || s.orbitIncludePre)))
+                                        vm.selectApp(orbitMatch.toItem(s.daysFor(orbitMatch), s.orbitStreamOf(orbitMatch), allowPre = !s.stableOnly && (orbitMatch.includePre || s.orbitIncludePre)))
                                     }, leadingIcon = { Icon(Sym.CheckCircle, null, tint = cs.primary) })
                                 } else if (catalogSourceUrl(app) != null) {
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_add_to_orbit)) }, { more = false; vm.addCatalogToOrbit(app) }, leadingIcon = { Icon(Sym.Orbit, null) })
@@ -344,7 +350,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                                 unavailable -> Sym.Block to stringResource(R.string.detail_currently_unavailable)
                                 fallback -> Sym.Code to stringResource(R.string.detail_view_on_github)
                                 external -> Sym.OpenInNew to stringResource(R.string.detail_get_from_source)
-                                needsUpdate -> Sym.SystemUpdate to "v${local.orEmpty().removePrefix("v")} → v${preferredVersion(app, activeStream).removePrefix("v")}"
+                                needsUpdate -> Sym.SystemUpdate to "v${local.orEmpty().removePrefix("v")} → v${(preferredVersionOption(app, activeStream)?.displayVersion() ?: preferredVersion(app, activeStream)).removePrefix("v")}"
                                 isMagisk -> Sym.Download to stringResource(R.string.detail_download_zip)
                                 app.platform == Platform.PC -> Sym.DesktopWindows to stringResource(R.string.detail_get_on_pc)
                                 else -> Sym.Download to stringResource(R.string.detail_download)
@@ -405,7 +411,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                         }
                     val divider = @Composable { VerticalDivider(Modifier.padding(vertical = 8.dp), color = cs.outlineVariant) }
                     val resolvingMeta = !isExternalCatalog && app.availableVersions.isEmpty() && vm.resolvingVersionId == app.id
-                    val rawVer = (shown?.version ?: app.latestVersion.takeIf { !it.equals("Latest", ignoreCase = true) && it.isNotBlank() } ?: app.version).removePrefix("v")
+                    val rawVer = (shown?.displayVersion() ?: app.latestVersion.takeIf { !it.equals("Latest", ignoreCase = true) && it.isNotBlank() } ?: app.version).removePrefix("v")
                     // Tier 0 bakes version and size at build time and tier 3 is the live truth, so while the
                     // fetch is in flight the value is withheld rather than shown and swapped a second later.
                     val shownVer = if (resolvingMeta) "\u2026" else rawVer
@@ -592,18 +598,18 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         SheetTitle(stringResource(R.string.detail_select_version), Sym.History, stringResource(R.string.detail_choose_your_release_channel))
         val versionCap = (app.availableVersions.size * 76).coerceAtMost((LocalConfiguration.current.screenHeightDp * 0.62f).toInt()).coerceAtLeast(88).dp
         LazyColumn(Modifier.fillMaxWidth().height(versionCap).navigationBarsPadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-            items(app.availableVersions.size, key = { app.availableVersions[it].version + it }) { i ->
+            items(app.availableVersions.size, key = { app.availableVersions[it].let { v -> "${v.tag}|${v.version}|$it" } }) { i ->
                 val v = app.availableVersions[i]
                 SegmentedListItem({ versions = false; target = v; proceed(v) }, ListItemDefaults.segmentedShapes(i, app.availableVersions.size), colors = ListItemDefaults.segmentedColors(containerColor = cs.surfaceContainerHigh),
                     leadingContent = { IconBox(Sym.Layers, streamColor(v.type)) }, trailingContent = { Icon(Sym.ChevronRight, null) },
                     supportingContent = { Text(v.date) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) { Text(v.version, fontWeight = FontWeight.Bold); Spacer(Modifier.width(8.dp)); StreamBadge(v.type) }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text(v.displayVersion(), fontWeight = FontWeight.Bold); Spacer(Modifier.width(8.dp)); StreamBadge(v.type) }
                 }
             }
         }
     }
 
-    if (variants) OrionSheet({ variants = false }) {
+    if (variants) OrionSheet({ variants = false; target = null }) {
         val (raw, abis) = remember { vm.tracker.deviceArch() }
         val list2 = remember(target, app.variants) {
             (target?.variants ?: app.variants)
@@ -701,7 +707,7 @@ private fun WhatsNew(vm: MainViewModel, v: VersionOption?, notes: String?, updat
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.about_what_s_new), style = MaterialTheme.typography.titleMedium)
-                    Text(listOfNotNull(v?.version?.let { if (update) stringResource(R.string.detail_update_to, it.removePrefix("v")) else stringResource(R.string.detail_version_label, it.removePrefix("v")) }, v?.date?.ifBlank { null }).joinToString(" · "),
+                    Text(listOfNotNull(v?.displayVersion()?.let { if (update) stringResource(R.string.detail_update_to, it.removePrefix("v")) else stringResource(R.string.detail_version_label, it.removePrefix("v")) }, v?.date?.ifBlank { null }).joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium, color = if (update) fg.copy(.8f) else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Icon(Sym.ExpandMore, if (open) stringResource(R.string.detail_hide_changelog) else stringResource(R.string.detail_show_changelog), Modifier.graphicsLayer { rotationZ = turn })
