@@ -970,6 +970,18 @@ fun sourceRepoUrl(app: AppItem): String? {
     return when (src.provider) { "github" -> "https://github.com/${src.repoPath}"; "codeberg" -> "https://codeberg.org/${src.repoPath}"; else -> "https://${src.domain}/${src.repoPath}" }
 }
 
+/** External app store links (F-Droid, IzzyOnDroid, Google Play) for Android/TV packages with a valid packageName. */
+fun otherAppStoreLinks(app: AppItem): List<Pair<String, String>> {
+    if (app.platform != Platform.ANDROID && app.platform != Platform.TV) return emptyList()
+    val pkg = normalizePackageName(app.packageName)
+    if (pkg.isEmpty() || '.' !in pkg) return emptyList()
+    return listOf(
+        "F-Droid" to "https://f-droid.org/packages/$pkg",
+        "IzzyOnDroid" to "https://apt.izzysoft.de/fdroid/index/apk/$pkg",
+        "Google Play" to "https://play.google.com/store/apps/details?id=$pkg"
+    )
+}
+
 /** Source URL suitable for tracking a Store catalog entry inside Orbit. */
 fun catalogSourceUrl(app: AppItem): String? {
     sourceRepoUrl(app)?.takeIf { it.isNotBlank() && it != "#" }?.let { return it }

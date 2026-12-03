@@ -1133,4 +1133,14 @@ class LogicTest {
         assertEquals("2.10.2", preferredVersionOption(stableItem, preOff.streamFor(stableItem))?.displayVersion())
         assertTrue(hasAvailableUpdate(stableItem, "2.9.1-dev2", preOff.streamFor(stableItem), preOff.installedBuilds[entry.id]))
     }
+
+    @Test fun otherAppStoreLinksBuildPackageUrlsForAndroid() {
+        val links = otherAppStoreLinks(AppItem(id = "a", name = "Demo", packageName = "org.example.app", platform = Platform.ANDROID))
+        assertEquals(3, links.size)
+        assertEquals("https://f-droid.org/packages/org.example.app", links[0].second)
+        assertEquals("https://apt.izzysoft.de/fdroid/index/apk/org.example.app", links[1].second)
+        assertEquals("https://play.google.com/store/apps/details?id=org.example.app", links[2].second)
+        assertTrue(otherAppStoreLinks(AppItem(id = "pc", name = "PC", packageName = "org.example.pc", platform = Platform.PC)).isEmpty())
+        assertTrue(otherAppStoreLinks(AppItem(id = "nopkg", name = "NoPkg", packageName = null)).isEmpty())
+    }
 }
