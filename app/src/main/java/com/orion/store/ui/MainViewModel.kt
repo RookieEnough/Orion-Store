@@ -292,6 +292,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var flashingId by mutableStateOf<String?>(null)
     var orbitQuery by mutableStateOf("")
     var orbitRefreshing by mutableStateOf(false)
+    var newAppIds by mutableStateOf<Set<String>>(emptySet())
+        private set
     /** An add request from outside (an obtainium:// link): the Orbit tab opens its add sheet with these entries. */
     var orbitIncoming by mutableStateOf<List<OrbitApp>?>(null)
     var orbitShareAsk by mutableStateOf(false)
@@ -1079,6 +1081,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } else a0 to i0
         }
         if (apps.isEmpty() && d.apps.isNotEmpty()) { loading = false; refreshing = false; scheduleInstalledSync(); return }
+        val added = CatalogProcessor.newlyAddedIds(apps, d.apps)
+        if (added.isNotEmpty()) newAppIds = added
         if (apps != d.apps || imp != d.importedApps) upd { it.copy(apps = apps, importedApps = imp) }
         loading = false; refreshing = false; scheduleInstalledSync()
     }
@@ -2602,6 +2606,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var shizuQuery by mutableStateOf("")
     var magiskQuery by mutableStateOf("")
     fun selectApp(app: AppItem, from: String? = null) {
+        if (app.id in newAppIds) newAppIds = newAppIds - app.id
         if (app.id.startsWith("shizu:") && app.variants.isEmpty() && resolvingExternalId != app.id) {
             shizuCache?.apps?.firstOrNull { "shizu:${it.slug}" == app.id }?.let {
                 openRelayApp(it, from ?: "list"); return
