@@ -43,7 +43,7 @@ internal fun tvKeywordFromAssetNames(names: List<String>): String? = names
 /** The repo's file list in one call (GitHub and Codeberg), for projects whose manifest is not at a well known path. Null when the host refuses or the list is cut short. */
 private suspend fun repoFiles(src: RepoSource, branch: String, h: Map<String, String>): List<String>? = runCatching {
     val api = if (src.provider == "github") "https://api.github.com/repos/${src.owner}/${src.repo}/git/trees/${enc(branch)}?recursive=1"
-        else "https://codeberg.org/api/v1/repos/${src.owner}/${src.repo}/git/trees/${enc(branch)}?recursive=true&per_page=1000"
+        else "https://${src.domain}/api/v1/repos/${src.owner}/${src.repo}/git/trees/${enc(branch)}?recursive=true&per_page=1000"
     val tree = json.parseToJsonElement(Net.text(api, h)).jsonObject
     (tree["tree"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.get("path")?.jsonPrimitive?.contentOrNull }
 }.getOrNull()
@@ -72,7 +72,7 @@ private suspend fun packageFromModules(src: RepoSource, raw: String, branch: Str
 /** A word in the release's APK names that marks the TV build, to suggest as the release keyword. */
 private suspend fun tvKeyword(src: RepoSource, h: Map<String, String>): String? = runCatching {
     val api = if (src.provider == "github") "https://api.github.com/repos/${src.owner}/${src.repo}/releases?per_page=5"
-        else "https://codeberg.org/api/v1/repos/${src.owner}/${src.repo}/releases?limit=5"
+        else "https://${src.domain}/api/v1/repos/${src.owner}/${src.repo}/releases?limit=5"
     val names = (json.parseToJsonElement(Net.text(api, h)) as? JsonArray).orEmpty().flatMap { r ->
         ((r as? JsonObject)?.get("assets") as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull }
     }
@@ -86,7 +86,7 @@ private suspend fun metadataShots(src: RepoSource, raw: String, branch: String, 
             val api = when (src.provider) {
                 "github" -> "https://api.github.com/repos/${src.owner}/${src.repo}/contents/$dir?ref=${enc(branch)}"
                 "gitlab" -> "https://${src.domain}/api/v4/projects/${enc(src.repoPath)}/repository/tree?path=${enc(dir)}&ref=${enc(branch)}&per_page=50"
-                else -> "https://codeberg.org/api/v1/repos/${src.owner}/${src.repo}/contents/$dir?ref=${enc(branch)}"
+                else -> "https://${src.domain}/api/v1/repos/${src.owner}/${src.repo}/contents/$dir?ref=${enc(branch)}"
             }
             (json.parseToJsonElement(Net.text(api, h)) as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull }
         }.getOrNull().orEmpty().filter { n -> IMAGE_EXT.any { n.lowercase().endsWith(it) } }.sortedWith(compareBy({ it.takeWhile(Char::isDigit).toIntOrNull() ?: Int.MAX_VALUE }, { it }))
@@ -135,7 +135,7 @@ suspend fun detectRepo(src: RepoSource, tokens: HostTokens, preferTv: Boolean = 
     val api = when (src.provider) {
         "github" -> "https://api.github.com/repos/${src.owner}/${src.repo}"
         "gitlab" -> "https://${src.domain}/api/v4/projects/${enc(src.repoPath)}"
-        else -> "https://codeberg.org/api/v1/repos/${src.owner}/${src.repo}"
+        else -> "https://${src.domain}/api/v1/repos/${src.owner}/${src.repo}"
     }
     // GitLab: the project call already has the name, description and avatar. Walking the tree, README and icon paths is what trips the rate limit.
     if (src.provider == "gitlab") {
@@ -149,7 +149,7 @@ suspend fun detectRepo(src: RepoSource, tokens: HostTokens, preferTv: Boolean = 
     val raw = when (src.provider) {
         "github" -> "https://raw.githubusercontent.com/${src.owner}/${src.repo}/$branch"
         "gitlab" -> "https://${src.domain}/${src.repoPath}/-/raw/$branch"
-        else -> "https://codeberg.org/${src.owner}/${src.repo}/raw/branch/$branch"
+        else -> "https://${src.domain}/${src.owner}/${src.repo}/raw/branch/$branch"
     }
     // Check modules first on TV so phone-first root manifests do not mask the Leanback module
     val tvModule = if (preferTv) packageFromModules(src, raw, branch, h, true) else null

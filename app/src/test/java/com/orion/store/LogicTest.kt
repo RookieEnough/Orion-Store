@@ -967,4 +967,16 @@ class LogicTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test fun selfHostedForgejoAndGiteaSourceDetection() {
+        val forgejo = parseRepoSource("https://forgejo.example.org/alice/demo")
+        assertNotNull(forgejo)
+        assertEquals("forgejo", forgejo!!.provider)
+        assertEquals("forgejo.example.org", forgejo.domain)
+        assertEquals("alice/demo", forgejo.repoPath)
+        assertEquals(OrbitSource.FORGEJO, Orbit.sourceOf("https://forgejo.example.org/alice/demo"))
+        assertEquals(OrbitSource.FORGEJO, Orbit.sourceOf("https://gitea.example.org/alice/demo"))
+        assertEquals(OrbitSource.FORGEJO, Orbit.sourceOf("https://git.disroot.org/alice/demo"))
+        assertEquals(OrbitSource.CODEBERG, Orbit.sourceOf("https://codeberg.org/alice/demo"))
+    }
 }

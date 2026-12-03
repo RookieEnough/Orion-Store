@@ -904,7 +904,8 @@ fun parseRepoSource(repoUrl: String): RepoSource? = runCatching {
     when {
         host.endsWith("github.com") -> RepoSource("github", path, owner, repo)
         gitlab -> RepoSource("gitlab", path, owner, repo, host)
-        host.endsWith("codeberg.org") -> RepoSource("codeberg", path, owner, repo)
+        host.endsWith("codeberg.org") -> RepoSource("codeberg", path, owner, repo, host)
+        "forgejo" in host.lowercase() || "gitea" in host.lowercase() || host.lowercase().startsWith("git.") -> RepoSource("forgejo", path, owner, repo, host)
         else -> null
     }
 }.getOrNull()

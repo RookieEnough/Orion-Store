@@ -110,6 +110,7 @@ object Orbit {
             host.endsWith("github.com") && repoPath(url) != null -> OrbitSource.GITHUB
             "gitlab" in host && repoPath(url) != null -> OrbitSource.GITLAB
             host == "codeberg.org" && repoPath(url) != null -> OrbitSource.CODEBERG
+            ("forgejo" in host || "gitea" in host || host.startsWith("git.")) && repoPath(url) != null -> OrbitSource.FORGEJO
             ANY_PKG.containsMatchIn(u) -> OrbitSource.FDROID
             else -> OrbitSource.WEB
         }
@@ -169,7 +170,7 @@ object Orbit {
                 githubWebReleases(p.repoPath, allowZip).ifEmpty { throw e }
             }
         }
-        OrbitSource.CODEBERG, OrbitSource.FORGEJO -> repoPath(o.url)!!.let { gitReleases(json.parseToJsonElement(Net.text("https://codeberg.org/api/v1/repos/${it.repoPath}/releases?limit=30", codebergAuth(tokens.codeberg), noStore = true)), releases(o)) }
+        OrbitSource.CODEBERG, OrbitSource.FORGEJO -> repoPath(o.url)!!.let { gitReleases(json.parseToJsonElement(Net.text("https://${it.domain}/api/v1/repos/${it.repoPath}/releases?limit=30", codebergAuth(tokens.codeberg), noStore = true)), releases(o)) }
         OrbitSource.GITLAB -> repoPath(o.url)!!.let { r -> gitlab(json.parseToJsonElement(GitlabPace.text("https://${r.domain}/api/v4/projects/${enc(r.repoPath)}/releases?per_page=10", gitlabAuth(tokens.gitlab))), releases(o)) }
         OrbitSource.FDROID -> {
             val official = FDROID.find(o.url)
