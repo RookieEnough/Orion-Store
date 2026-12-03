@@ -698,7 +698,7 @@ object Orbit {
         val filter = o.apkFilter.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it, RegexOption.IGNORE_CASE) }.getOrNull() }
         val vre = o.versionRegex.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.getOrNull() }
         val rFilter = o.releaseFilter.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it, RegexOption.IGNORE_CASE) }.getOrNull() }
-        return rel.filter { r ->
+        return CatalogProcessor.filterByPackage(rel, o.packageName).filter { r ->
             if (rFilter != null && !rFilter.containsMatchIn(r.name) && !rFilter.containsMatchIn(r.tag)) return@filter false
             if (o.verifyLatestTag && !allowPre) {
                 val stream = r.channel ?: CatalogProcessor.detectStream(r.assets.firstOrNull()?.first.orEmpty(), r.tag, r.prerelease, r.name)

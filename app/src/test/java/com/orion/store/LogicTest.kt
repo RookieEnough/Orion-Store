@@ -967,4 +967,19 @@ class LogicTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test fun multiAppRepoScopesReleasesByPackageName() {
+        val docScanner = AppItem(id = "oss-documentscanner", name = "OSS DocumentScanner", githubRepo = "ossappscollective/OSS-DocumentScanner", packageName = "com.akylas.documentscanner", releaseKeyword = "release")
+        val mirror = mapOf(
+            "ossappscollective/oss-documentscanner" to listOf(
+                CatalogProcessor.Release("com.akylas.cardwallet/android/github/2.00.2/91", "OSS Card Wallet(android): v2.00.2 Build 91", false, "2026-12-03T00:00:00Z",
+                    listOf(Triple("app-arm64-v8a-release.apk", "https://github.com/ossappscollective/OSS-DocumentScanner/releases/download/com.akylas.cardwallet%2Fandroid%2Fgithub%2F2.00.2%2F91/app-arm64-v8a-release.apk", 100L))),
+                CatalogProcessor.Release("com.akylas.documentscanner/android/github/2.00.1/167", "OSS Document Scanner(android): v2.00.1 Build 167", false, "2026-12-02T00:00:00Z",
+                    listOf(Triple("app-arm64-v8a-release.apk", "https://github.com/ossappscollective/OSS-DocumentScanner/releases/download/com.akylas.documentscanner%2Fandroid%2Fgithub%2F2.00.1%2F167/app-arm64-v8a-release.apk", 100L))),
+            )
+        )
+        val processed = CatalogProcessor.processItem(docScanner, mirror)
+        assertEquals("2.00.1", processed.latestVersion)
+        assertTrue(processed.downloadUrl.contains("com.akylas.documentscanner"))
+    }
 }

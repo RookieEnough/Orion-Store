@@ -243,13 +243,26 @@ object CatalogProcessor {
     private fun dateMillis(d: String) = runCatching { Instant.parse(d).toEpochMilli() }.getOrElse { runCatching { LocalDate.parse(d.take(10)).toEpochDay() * 86_400_000 }.getOrDefault(0) }
     private val ARCH_ORDER = mapOf("Universal" to 1, "ARM64" to 2, "ARMv8a" to 2, "ARMv7" to 3, "ARMv7a" to 3, "TV" to 4)
 
+    private val PKG_ID_IN_RELEASE = Regex("""(?:^|[^a-z0-9_])([a-z][a-z0-9_]*(?:\.[a-z0-9_]+){2,})(?:$|[^a-z0-9_])""")
+
+    /** Scopes multi-app repository releases (e.g. `com.akylas.documentscanner/...` vs `com.akylas.cardwallet/...`)
+     *  to [packageName] when releases carry package IDs and at least one matches [packageName]. */
+    fun filterByPackage(releases: List<Release>, packageName: String?): List<Release> {
+        val pkg = normalizePackageName(packageName)
+        if (pkg.isEmpty() || releases.none { pkg in "${it.tag} ${it.name}".lowercase() }) return releases
+        return releases.filter { r ->
+            val hay = "${r.tag} ${r.name}".lowercase()
+            pkg in hay || !PKG_ID_IN_RELEASE.containsMatchIn(hay)
+        }
+    }
+
     fun processItem(app: AppItem, mirror: Map<String, List<Release>>): AppItem {
         val url = app.repoUrl.orEmpty()
         val gh = !app.githubRepo.isNullOrEmpty() || "github.com" in url
         val gl = !app.gitlabRepo.isNullOrEmpty() || "gitlab" in url
         val cb = !app.codebergRepo.isNullOrEmpty() || "codeberg.org" in url
         if (!gh && !gl && !cb) return app
-        val releases = mirrorKeys(app).firstNotNullOfOrNull { mirror[it] } ?: return app
+        val releases = filterByPackage(mirrorKeys(app).firstNotNullOfOrNull { mirror[it] } ?: return app, app.packageName)
         val kw = app.releaseKeyword?.lowercase()?.ifEmpty { null }
         val now = Instant.now().toString()
         val versions = releases.mapNotNull { r ->
