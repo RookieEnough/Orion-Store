@@ -967,4 +967,12 @@ class LogicTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test fun versionCodeDowngradeDetection() {
+        assertTrue(isVersionCodeDowngrade(100L, 120L))
+        assertFalse(isVersionCodeDowngrade(120L, 120L))
+        assertFalse(isVersionCodeDowngrade(130L, 120L))
+        assertFalse(isVersionCodeDowngrade(0L, 120L))
+        assertFalse(isVersionCodeDowngrade(100L, null))
+    }
 }

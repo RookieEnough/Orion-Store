@@ -26,6 +26,7 @@ import com.orion.store.R
 import com.orion.store.data.Clash
 import com.orion.store.data.Net
 import com.orion.store.data.installArgs
+import com.orion.store.data.isVersionCodeDowngrade
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -156,6 +157,15 @@ class AppTracker(val ctx: Context) {
     }.getOrNull()
 
     fun archivePackage(f: File): String? = (if (isValidApk(f)) f else Bundles.parts(ctx, f).firstOrNull())?.let { runCatching { pm.getPackageArchiveInfo(it.absolutePath, 0)?.packageName }.getOrNull() }
+
+    /** Returns `(packageName, archiveVersionCode to installedVersionCode)` when [f] has a lower versionCode than the installed package. */
+    fun downgradeOf(f: File): Pair<String, Pair<Long, Long>>? = runCatching {
+        val apkFile = if (isValidApk(f)) f else Bundles.parts(ctx, f).firstOrNull() ?: return null
+        val apk = pm.getPackageArchiveInfo(apkFile.absolutePath, 0) ?: return null
+        val cur = runCatching { pm.getPackageInfo(apk.packageName, 0) }.getOrNull() ?: return null
+        val ac = PackageInfoCompat.getLongVersionCode(apk); val ic = PackageInfoCompat.getLongVersionCode(cur)
+        if (isVersionCodeDowngrade(ac, ic)) apk.packageName to (ac to ic) else null
+    }.getOrNull()
 
     private fun isSys(ai: ApplicationInfo) = ai.flags and ApplicationInfo.FLAG_SYSTEM != 0
 

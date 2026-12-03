@@ -173,6 +173,9 @@ enum class Clash { INSTALLED, HIDDEN, SYSTEM }
 private const val HIDDEN_SPOTS = "Secure Folder, a Work profile, Dual apps or Second space"
 private fun hiddenSpots(ctx: Context) = ctx.getString(R.string.logic_hidden_spots)
 
+fun isVersionCodeDowngrade(archiveCode: Long, installedCode: Long?): Boolean =
+    installedCode != null && archiveCode > 0L && archiveCode < installedCode
+
 fun clashText(ctx: Context, c: Clash, name: String): Pair<String, String> = when (c) {
     Clash.INSTALLED -> ctx.getString(R.string.logic_clash_installed_title, name) to
         ctx.getString(R.string.logic_clash_installed_body, name)

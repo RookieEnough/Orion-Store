@@ -1343,6 +1343,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val (t, x) = clashText(ctx, c, app.name); haptic(H.WARNING); sound(SoundEvent.INSTALL_BLOCKED)
             installIssue = InstallIssue(app, t, x, pkg.takeIf { c == Clash.INSTALLED }, file); return@launch
         }
+        if (!force) withContext(Dispatchers.IO) { runCatching { tracker.downgradeOf(tracker.resolve(file)) }.getOrNull() }?.let { (pkg, codes) ->
+            haptic(H.WARNING); sound(SoundEvent.INSTALL_BLOCKED)
+            installIssue = InstallIssue(app, "${app.name} is older than the installed build",
+                "The downloaded APK (version code ${codes.first}) is older than the version on your phone (${codes.second}). Android blocks downgrades unless you uninstall the existing app first.",
+                pkg, file); return@launch
+        }
         haptic(H.HEAVY); installingId = app.id
         if (k.isNotEmpty()) expectations[k] = InstallExpectation(app.id, meta.first)
         if (meta.second.isNotEmpty()) set { it.copy(appStreams = it.appStreams + (app.id to meta.second)) }
