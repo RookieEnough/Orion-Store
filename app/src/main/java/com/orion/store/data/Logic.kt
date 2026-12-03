@@ -970,6 +970,13 @@ fun sourceRepoUrl(app: AppItem): String? {
     return when (src.provider) { "github" -> "https://github.com/${src.repoPath}"; "codeberg" -> "https://codeberg.org/${src.repoPath}"; else -> "https://${src.domain}/${src.repoPath}" }
 }
 
+/** Other catalog or Orbit entries targeting the same Android packageName, letting users switch patch/build sources (#228). */
+fun alternativePackageSources(app: AppItem, allApps: List<AppItem>): List<AppItem> {
+    val pkg = normalizePackageName(app.packageName)
+    if (pkg.isEmpty()) return emptyList()
+    return allApps.filter { it.id != app.id && normalizePackageName(it.packageName) == pkg }
+}
+
 /** Source URL suitable for tracking a Store catalog entry inside Orbit. */
 fun catalogSourceUrl(app: AppItem): String? {
     sourceRepoUrl(app)?.takeIf { it.isNotBlank() && it != "#" }?.let { return it }

@@ -545,6 +545,22 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                         leadingContent = { IconBox(Sym.Shield) }, trailingContent = { Icon(Sym.ChevronRight, null) },
                         supportingContent = { Text(stringResource(R.string.detail_check_the_download_against_70_antivirus), maxLines = 1, overflow = TextOverflow.Ellipsis) }) { Text(stringResource(R.string.detail_scan_with_virustotal), style = MaterialTheme.typography.titleMedium) }
                 }
+                val alternatives = remember(app.id, d.apps, d.orbit) { alternativePackageSources(app, vm.allApps()) }
+                if (alternatives.isNotEmpty()) {
+                    SectionTitle("Other sources", Modifier.padding(top = 20.dp))
+                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                        alternatives.forEachIndexed { idx, alt ->
+                            val sub = listOfNotNull(alt.author.takeIf { it.isNotBlank() }, sourceRepoUrl(alt)?.substringAfter("://")?.substringAfter('/')?.trimEnd('/')).joinToString(" · ")
+                            SegmentedListItem({ vm.haptic(H.SELECTION); vm.selectApp(alt, "alternative") }, ListItemDefaults.segmentedShapes(idx, alternatives.size),
+                                colors = ListItemDefaults.segmentedColors(containerColor = cs.surfaceContainer),
+                                leadingContent = { AppIcon(alt, 40.dp) },
+                                trailingContent = { Icon(Sym.ChevronRight, null) },
+                                supportingContent = sub.takeIf { it.isNotEmpty() }?.let { sText -> { Text(sText, maxLines = 1, overflow = TextOverflow.Ellipsis) } }) {
+                                Text(alt.name, style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                    }
+                }
             } }
             item("info") { Column(Modifier.reveal(5)) {
                 var open by rememberSaveable { mutableStateOf(false) }

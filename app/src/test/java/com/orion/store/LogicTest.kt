@@ -1133,4 +1133,13 @@ class LogicTest {
         assertEquals("2.10.2", preferredVersionOption(stableItem, preOff.streamFor(stableItem))?.displayVersion())
         assertTrue(hasAvailableUpdate(stableItem, "2.9.1-dev2", preOff.streamFor(stableItem), preOff.installedBuilds[entry.id]))
     }
+
+    @Test fun alternativePackageSourcesMatchSamePackageExcludingSelf() {
+        val piko = AppItem(id = "ig-piko", name = "Instagram Piko", packageName = "com.instagram.android", author = "Piko")
+        val hush = AppItem(id = "ig-hush", name = "HushGram", packageName = "com.instagram.android", author = "SysAdminDoc")
+        val other = AppItem(id = "yt", name = "YouTube", packageName = "com.google.android.youtube")
+        val alts = alternativePackageSources(piko, listOf(piko, hush, other))
+        assertEquals(listOf("ig-hush"), alts.map { it.id })
+        assertTrue(alternativePackageSources(AppItem(id = "nopkg", name = "NoPkg"), listOf(piko, hush)).isEmpty())
+    }
 }
