@@ -545,6 +545,14 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                         leadingContent = { IconBox(Sym.Shield) }, trailingContent = { Icon(Sym.ChevronRight, null) },
                         supportingContent = { Text(stringResource(R.string.detail_check_the_download_against_70_antivirus), maxLines = 1, overflow = TextOverflow.Ellipsis) }) { Text(stringResource(R.string.detail_scan_with_virustotal), style = MaterialTheme.typography.titleMedium) }
                 }
+                val otherStores = remember(app) { otherAppStoreLinks(app) }
+                if (otherStores.isNotEmpty()) {
+                    FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        otherStores.forEach { (storeName, storeUrl) ->
+                            AssistChip({ vm.haptic(H.SELECTION); vm.tracker.open(storeUrl) }, label = { Text(storeName) }, leadingIcon = { Icon(Sym.OpenInNew, null, Modifier.size(16.dp)) })
+                        }
+                    }
+                }
             } }
             item("info") { Column(Modifier.reveal(5)) {
                 var open by rememberSaveable { mutableStateOf(false) }
