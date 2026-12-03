@@ -967,4 +967,19 @@ class LogicTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test fun multiWordReleaseKeywordMatchesAcrossAssetAndTitle() {
+        val braveNightly = AppItem(id = "brave", name = "Brave nightly", githubRepo = "brave/brave-browser", releaseKeyword = "brave nightly")
+        val mirror = mapOf(
+            "brave/brave-browser" to listOf(
+                CatalogProcessor.Release("v1.102.60", "Nightly v1.102.60", false, "2026-12-02T00:00:00Z",
+                    listOf(Triple("BraveMonoarm64.apk", "https://github.com/brave/brave-browser/releases/download/v1.102.60/BraveMonoarm64.apk", 100L))),
+                CatalogProcessor.Release("v1.102.61", "Beta v1.102.61", false, "2026-12-03T00:00:00Z",
+                    listOf(Triple("BraveMonoarm64.apk", "https://github.com/brave/brave-browser/releases/download/v1.102.61/BraveMonoarm64.apk", 100L))),
+            )
+        )
+        val processed = CatalogProcessor.processItem(braveNightly, mirror)
+        assertEquals("1.102.60", processed.latestVersion)
+        assertTrue(processed.downloadUrl.contains("v1.102.60"))
+    }
 }

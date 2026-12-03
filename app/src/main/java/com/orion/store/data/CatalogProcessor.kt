@@ -243,6 +243,16 @@ object CatalogProcessor {
     private fun dateMillis(d: String) = runCatching { Instant.parse(d).toEpochMilli() }.getOrElse { runCatching { LocalDate.parse(d.take(10)).toEpochDay() * 86_400_000 }.getOrDefault(0) }
     private val ARCH_ORDER = mapOf("Universal" to 1, "ARM64" to 2, "ARMv8a" to 2, "ARMv7" to 3, "ARMv7a" to 3, "TV" to 4)
 
+    private fun matchKeyword(kw: String, cands: List<Triple<String, String, Long?>>, r: Release): List<Triple<String, String, Long?>> {
+        val direct = cands.filter { (n, u) -> kw in n.lowercase() || kw in u.lowercase() }
+        if (direct.isNotEmpty()) return direct
+        if (kw in r.name.lowercase() || kw in r.tag.lowercase()) return cands
+        val words = kw.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.size <= 1) return emptyList()
+        val rel = "${r.name} ${r.tag}".lowercase()
+        return cands.filter { (n, u) -> val hay = "${n.lowercase()} ${u.lowercase()} $rel"; words.all { it in hay } }
+    }
+
     fun processItem(app: AppItem, mirror: Map<String, List<Release>>): AppItem {
         val url = app.repoUrl.orEmpty()
         val gh = !app.githubRepo.isNullOrEmpty() || "github.com" in url
@@ -250,12 +260,11 @@ object CatalogProcessor {
         val cb = !app.codebergRepo.isNullOrEmpty() || "codeberg.org" in url
         if (!gh && !gl && !cb) return app
         val releases = mirrorKeys(app).firstNotNullOfOrNull { mirror[it] } ?: return app
-        val kw = app.releaseKeyword?.lowercase()?.ifEmpty { null }
+        val kw = app.releaseKeyword?.lowercase()?.trim()?.ifEmpty { null }
         val now = Instant.now().toString()
         val versions = releases.mapNotNull { r ->
             val cands = r.assets.filter { (n, u) -> n.lowercase().endsWith(".apk") || ".apk" in u.lowercase() || n.lowercase() == "apk" || "apk" in n.lowercase() }
-            val assets = if (kw == null) cands else cands.filter { (n, u) -> kw in n.lowercase() || kw in u.lowercase() }
-                .ifEmpty { if (kw in r.name.lowercase() || kw in r.tag.lowercase()) cands else emptyList() }
+            val assets = if (kw == null) cands else matchKeyword(kw, cands, r)
             if (assets.isEmpty()) return@mapNotNull null
             val stream = detectStream(assets[0].first, r.tag, r.prerelease, r.name)
             val tagV = r.tag.takeIf { it.lowercase() !in setOf("latest", "all") }?.let(::extractVersion)
