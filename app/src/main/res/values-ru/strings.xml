@@ -2964,4 +2964,6 @@
     <string name="guide_sweep_desc">Built-in storage cleaner with Reclaim and Junk modes. Scans app caches, orphaned folders, old installers, temp files, thumbnails and system traces with item-by-item review.</string>
     <string name="guide_auto_clean_cache">Automated cache cleaning</string>
     <string name="guide_auto_clean_cache_desc">Clear an app\'s cache automatically when its page opens via Shizuku or root, or run whole-device accessibility cleaning with a live progress overlay.</string>
+    <string name="vm_downgrade_title">%1$s is older than the installed build</string>
+    <string name="vm_downgrade_body">The downloaded APK with version code %1$d is older than the version on your phone, %2$d. Android blocks downgrades unless you uninstall the existing app first.</string>
 </resources>
