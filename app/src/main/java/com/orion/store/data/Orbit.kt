@@ -285,7 +285,7 @@ object Orbit {
     }
 
     /** Direct GitHub Atom + expanded_assets scraper used when unauthenticated API quota (403/429) is hit, keeping Orbit direct without batch mirrors. */
-    private suspend fun githubWebReleases(repoPath: String, allowZip: Boolean, allowEmptyAssets: Boolean = false): List<CatalogProcessor.Release> = withContext(Dispatchers.IO) {
+    internal suspend fun githubWebReleases(repoPath: String, allowZip: Boolean = false, allowEmptyAssets: Boolean = false): List<CatalogProcessor.Release> = withContext(Dispatchers.IO) {
         val atom = runCatching { Net.text("https://github.com/$repoPath/releases.atom", noStore = true, c = Net.browser) }.getOrNull().orEmpty()
         if (atom.isBlank()) return@withContext emptyList()
         val entryRegex = Regex("""<entry>([\s\S]*?)</entry>""")

@@ -319,6 +319,15 @@ object CatalogProcessor {
     fun process(rawApps: JsonElement?, mirror: Map<String, List<Release>>): List<AppItem> =
         (rawApps as? JsonArray).orEmpty().mapNotNull(::sanitizeApp).map { processItem(it, mirror) }
 
+    /** Prepends any direct-upstream releases whose tag is missing from the mirror list, preserving mirror entries when tags match. */
+    fun mergeReleases(primary: List<Release>, direct: List<Release>): List<Release> {
+        if (direct.isEmpty()) return primary
+        if (primary.isEmpty()) return direct
+        val seen = primary.mapTo(HashSet(primary.size)) { it.tag.lowercase() }
+        val fresh = direct.filter { it.tag.lowercase() !in seen }
+        return if (fresh.isEmpty()) primary else fresh + primary
+    }
+
     fun search(q: String, category: String, sort: SortOption, apps: List<AppItem>): List<AppItem> {
         val t = q.trim()
         var out = if (t.isEmpty()) apps else apps.mapNotNull { a ->
