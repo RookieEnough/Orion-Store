@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Orion Store</string>
+    <string name="common_cancel">Cancelar</string>
+    <string name="common_refresh">Atualizar</string>
+    <string name="common_save">Salvar</string>
+    <string name="store_submit_app">Enviar app</string>
+    <string name="store_no_favorites_found">Nenhum favorito encontrado</string>
+    <string name="store_no_apps_found">Nenhum app encontrado para %1$s</string>
+    <string name="store_search_results">Resultados da busca</string>
+    <string name="store_new_updated">Novidades e atualizações</string>
+    <string name="store_view_more_apps">Ver mais apps</string>
+    <string name="store_updates_available_title">Atualizações disponíveis</string>
+    <string name="store_scroll_to_top">Voltar ao topo</string>
+    <string name="detail_installed">Instalado</string>
+    <string name="detail_uninstall">Desinstalar</string>
+    <string name="detail_package">Pacote</string>
+    <string name="detail_size">Tamanho</string>
+    <string name="detail_source_safety">Fonte e segurança</string>
+    <string name="detail_app_info">Informações do app</string>
+    <string name="detail_select_download_option">Escolher opção de download</string>
+    <string name="detail_compatible">Compatível</string>
+    <string name="detail_may_not_compatible">Pode não ser compatível</string>
+    <string name="detail_recommended">Recomendado</string>
+    <string name="detail_copied">Copiado</string>
+    <string name="detail_copy">Copiar</string>
+    <string name="myapps_queue">Fila</string>
+    <string name="myapps_uninstall">Desinstalar</string>
+    <string name="myapps_select_all">Selecionar tudo</string>
+    <string name="settings_developer">Desenvolvedor</string>
+    <string name="settings_language">Idioma</string>
+</resources>
