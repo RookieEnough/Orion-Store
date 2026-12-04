@@ -215,6 +215,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val expectations = mutableMapOf<String, InstallExpectation>()
     private val initializing = mutableSetOf<String>()
     private val resolvedInSession = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    var newAppIds by mutableStateOf<Set<String>>(emptySet())
+        private set
     private val orbitResolvedInSession = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var saveCacheJob: Job? = null
     private var warmJob: Job? = null
@@ -791,6 +793,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             apps0 to imp0
         }
+        val added = CatalogProcessor.newlyAddedAppIds(d.apps, apps)
+        if (added.isNotEmpty()) newAppIds = newAppIds + added
         upd { it.copy(apps = apps, importedApps = imp) }
         loading = false; refreshing = false; scheduleInstalledSync()
     }
