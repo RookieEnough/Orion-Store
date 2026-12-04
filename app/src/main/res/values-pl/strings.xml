@@ -107,8 +107,10 @@
     <string name="apptracker_hash_failed">Hash się nie powiódł</string>
     <string name="apptracker_install_failed_code">Instalacja się nie powiodła (Kod %1$s): %2$s</string>
     <string name="apptracker_missing_args">Brakujące argumenty</string>
+    <string name="apptracker_missing_package_name">This app has no valid package name, so it cannot be changed.</string>
     <string name="apptracker_no_apk_path">Brak ścieżki do APK</string>
     <string name="apptracker_operation_failed_code">Operacja się nie powiodła (Kod %1$s): %2$s</string>
+    <string name="apptracker_restore_blocked_shizuku">Android blocked restoring %1$s through Shizuku. Re-enable it in system Settings, or use Root mode.</string>
     <string name="apptracker_revoke_failed_app_might_crash_or">Unieważnienie nie powiodło się. Aplikacja może się zawiesić lub zrestartować.</string>
     <string name="apptracker_shizuku_error_check_manifest_provider">Błąd Shizuku (Sprawdź Manifest/Dostawcę): %1$s</string>
     <string name="apptracker_shizuku_is_not_running_start_shizuku">Shizuku NIE jest uruchomiony. Najpierw uruchom aplikację Shizuku.</string>
@@ -474,6 +476,7 @@
     <string name="detail_hidden_from_store">Hidden %1$s from Store</string>
     <string name="detail_shown_in_store">Showing %1$s in Store again</string>
     <string name="detail_no_email_copied">No email app found. Support email copied.</string>
+    <string name="detail_other_sources">Other sources</string>
     <string name="detail_scan_with_virustotal">Skanuj używając VirusTotal</string>
     <string name="detail_scrubbing_bits">Czyszczenie bitów...</string>
     <string name="detail_select_architecture">Wybierz architekturę</string>
@@ -1640,6 +1643,7 @@
     <string name="ai_pick_on_device_model">Wybierz model na urządzenie w ustawieniach AI.</string>
     <string name="ai_progress_background">%1$d%% · działa dalej w tle</string>
     <string name="ai_provider">Dostawca</string>
+    <string name="ai_provider_note_aimlapi">Chat models from many labs, one key</string>
     <string name="ai_provider_note_claude">Modele Claude</string>
     <string name="ai_provider_note_custom">Dowolny serwer zgodny z OpenAI</string>
     <string name="ai_provider_note_deepseek">Niski koszt</string>
@@ -2815,6 +2819,7 @@
     <string name="cat_all">Wszystkie</string>
     <string name="cat_anime">Anime</string>
     <string name="cat_automation">Automatyzacja</string>
+    <string name="cat_browsers">Browsers</string>
     <string name="cat_communication">Komunikacja</string>
     <string name="cat_customization">Personalizacja</string>
     <string name="cat_developer">Dla deweloperów</string>
