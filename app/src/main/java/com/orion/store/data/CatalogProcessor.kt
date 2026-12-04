@@ -316,6 +316,9 @@ object CatalogProcessor {
         return apps.map { a -> a.copy(stars = if (stars != null) githubKey(a)?.let(stars::get) else prev[a.id]) }
     }
 
+    fun shouldKeepExistingCatalog(raw: JsonElement?, existingCount: Int): Boolean =
+        existingCount > 0 && (raw !is JsonArray || raw.isEmpty())
+
     fun process(rawApps: JsonElement?, mirror: Map<String, List<Release>>): List<AppItem> =
         (rawApps as? JsonArray).orEmpty().mapNotNull(::sanitizeApp).map { processItem(it, mirror) }
 
