@@ -38,16 +38,21 @@ object CatalogProcessor {
     private val ARM_WORD = Regex("""(?:^|[^a-z])arm(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
     /** "ARM 64", "ARM-64", "arm_64": a spaced name that the plain "arm64" check misses and ARM_WORD would read as 32-bit. */
     private val ARM_64_WORD = Regex("""(?:^|[^a-z])arm[ _-]64(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
-    private val X86_NAME = Regex("""(?:^|[^a-z0-9])(?:x86|x64|i[36]86|amd64)(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
+    private val X64_NAME = Regex("""(?:^|[^a-z0-9])(?:x86[_-]64|x64|amd64)(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
+    private val X86_NAME = Regex("""(?:^|[^a-z0-9])(?:x86|i[36]86)(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
 
     fun determineArch(name: String): String = name.lowercase().let {
         val hasTv = TV_WORD.containsMatchIn(it)
         val isArm64 = "arm64" in it || "aarch64" in it || "v8a" in it || "armv8" in it || "arm-v8" in it || "arm_v8" in it || "arm8" in it || ARM_64_WORD.containsMatchIn(it)
         val isArmv7 = "armeabi" in it || "armv7" in it || "arm-v7" in it || "arm_v7" in it || "arm7" in it || "v7a" in it || ARM_WORD.containsMatchIn(it)
+        val isX64 = X64_NAME.containsMatchIn(it)
+        val isX86 = !isX64 && X86_NAME.containsMatchIn(it)
         when {
             hasTv -> "TV"
             isArm64 -> "ARMv8a"
             isArmv7 -> "ARMv7a"
+            isX64 -> "x86_64"
+            isX86 -> "x86"
             else -> "Universal"
         }
     }
@@ -247,7 +252,7 @@ object CatalogProcessor {
     }
 
     private fun dateMillis(d: String) = runCatching { Instant.parse(d).toEpochMilli() }.getOrElse { runCatching { LocalDate.parse(d.take(10)).toEpochDay() * 86_400_000 }.getOrDefault(0) }
-    private val ARCH_ORDER = mapOf("Universal" to 1, "ARM64" to 2, "ARMv8a" to 2, "ARMv7" to 3, "ARMv7a" to 3, "TV" to 4)
+    private val ARCH_ORDER = mapOf("Universal" to 1, "ARM64" to 2, "ARMv8a" to 2, "ARMv7" to 3, "ARMv7a" to 3, "x86_64" to 4, "x86" to 5, "TV" to 6)
     private val PKG_ID_IN_RELEASE = Regex("""(?:^|[^a-z0-9_])([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){2,})(?:$|[^a-z0-9_])""")
 
     /** Scopes multi-app repository releases (e.g. `com.akylas.documentscanner/...` vs `com.akylas.cardwallet/...`)

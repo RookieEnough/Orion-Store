@@ -666,6 +666,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
             list2.forEachIndexed { i, (v, c) ->
                 val (compat, rec) = c
                 val displayName = variantLabel(v, allVariants)
+                val rawFileName = v.name.ifBlank { v.url.substringBefore('?').substringBefore('#').substringAfterLast('/') }
                 val sizeStr = v.size?.let(CatalogProcessor::formatSize)
                 val subText = listOfNotNull(
                     if (compat) stringResource(R.string.detail_compatible) else stringResource(R.string.detail_may_not_compatible),
@@ -698,25 +699,30 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                         }
                     },
                     supportingContent = {
-                        if (rec) {
-                            FlowRow(
-                                Modifier.padding(top = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                itemVerticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Surface(shape = Pill, color = cs.primary, contentColor = cs.onPrimary) {
-                                    Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Icon(Sym.AutoAwesome, null, Modifier.size(12.dp))
-                                        Text(stringResource(R.string.detail_recommended), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (rec) {
+                                FlowRow(
+                                    Modifier.padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    itemVerticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Surface(shape = Pill, color = cs.primary, contentColor = cs.onPrimary) {
+                                        Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Icon(Sym.AutoAwesome, null, Modifier.size(12.dp))
+                                            Text(stringResource(R.string.detail_recommended), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    if (sizeStr != null) {
+                                        Text(sizeStr, style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer.copy(alpha = 0.85f))
                                     }
                                 }
-                                if (sizeStr != null) {
-                                    Text(sizeStr, style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer.copy(alpha = 0.85f))
-                                }
+                            } else {
+                                Text(subText)
                             }
-                        } else {
-                            Text(subText)
+                            if (rawFileName.isNotBlank() && "." in rawFileName) {
+                                Text(rawFileName, style = MaterialTheme.typography.labelSmall, color = (if (rec) cs.onPrimaryContainer else cs.onSurfaceVariant).copy(alpha = 0.85f))
+                            }
                         }
                     },
                 ) {

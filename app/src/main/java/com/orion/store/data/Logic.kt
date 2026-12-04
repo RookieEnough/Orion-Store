@@ -578,11 +578,13 @@ private fun baseVariantArchLabel(v: AppVariant): String {
     } else {
         v.arch
     }
-    val chosen = if (v.name.isBlank() && arch == "Universal" && v.arch in setOf("ARM64", "ARMv8a", "ARMv7", "ARMv7a", "TV")) v.arch else arch
+    val chosen = if (v.name.isBlank() && arch == "Universal" && v.arch in setOf("ARM64", "ARMv8a", "ARMv7", "ARMv7a", "x86_64", "x64", "x86", "TV")) v.arch else arch
     return when {
         "tv" in chosen.lowercase() -> "TV"
         normalizeArch(chosen) == Arch.ARM64 -> "ARMv8a"
         normalizeArch(chosen) == Arch.ARMv7 -> "ARMv7a"
+        normalizeArch(chosen) == Arch.x64 -> "x86_64"
+        normalizeArch(chosen) == Arch.x86 -> "x86"
         else -> "Universal"
     }
 }
