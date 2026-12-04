@@ -1364,7 +1364,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (k.isNotEmpty()) expectations[k] = InstallExpectation(app.id, meta.first)
         if (meta.second.isNotEmpty()) set { it.copy(appStreams = it.appStreams + (app.id to meta.second)) }
         // The APK names its own package: a channel build (com.lagradost.cloudstream3.prerelease) is tracked under that name, not the catalog's
-        if (k.isNotEmpty()) withContext(Dispatchers.IO) { runCatching { tracker.archivePackage(tracker.resolve(file)) }.getOrNull() }
+        val actualPkg = if (k.isNotEmpty()) withContext(Dispatchers.IO) { runCatching { tracker.archivePackage(tracker.resolve(file)) }.getOrNull() } else null
+        if (!force && k.isNotEmpty() && actualPkg != null && !isExpectedPackageMatch(k, actualPkg)) {
+            haptic(H.WARNING); sound(SoundEvent.INSTALL_BLOCKED)
+            installIssue = InstallIssue(app, "Unexpected package in downloaded APK",
+                "Expected $k for ${app.name}, but the downloaded APK contains $actualPkg. Install only if you trust this source.",
+                null, file); return@launch
+        }
+        if (k.isNotEmpty()) actualPkg
             ?.takeIf { it.isNotBlank() && normalizePackageName(it) != k }?.let { p -> set { it.copy(resolvedPackageNames = it.resolvedPackageNames + (app.id to p)) } }
         try {
             when {
