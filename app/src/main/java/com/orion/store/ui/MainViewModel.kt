@@ -73,7 +73,7 @@ private val HAPTICS = mapOf(
     H.SUCCESS to (longArrayOf(0, 35, 65, 21) to intArrayOf(0, 250, 0, 180)), H.WARNING to (longArrayOf(0, 30, 40, 30) to intArrayOf(0, 255, 0, 255)),
     H.ERROR to (longArrayOf(0, 27, 45, 50) to intArrayOf(0, 120, 0, 250)),
 )
-enum class Overlay { SETTINGS, RELEASE_NOTES, FAQ, SUBMISSION, AD_DONATION, CUSTOM_BUNDLE, PROFILE_STATS, NOTICE, TUTORIAL, GUIDE, AI, DOWNLOADS }
+enum class Overlay { SETTINGS, RELEASE_NOTES, FAQ, SUBMISSION, AD_DONATION, CUSTOM_BUNDLE, PROFILE_STATS, NOTICE, TUTORIAL, GUIDE, AI, DOWNLOADS, ON_DEMAND }
 
 val FORCED_GUARD = setOf("mobile_data_confirm", "scanning", "scan_complete", "installing", "install_failed", "export_ready", "byok_required", "ready_to_scan_or_install")
 val FORCED_TEST_PROGRESS = mapOf("checking" to 8, "downloading" to 64, "download_failed" to 32, "scanning" to 72, "installing" to 96)
@@ -244,6 +244,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var flashingId by mutableStateOf<String?>(null)
     var orbitQuery by mutableStateOf("")
     var orbitRefreshing by mutableStateOf(false)
+    var onDemandPrefill by mutableStateOf("")
     /** An add request from outside (an obtainium:// link): the Orbit tab opens its add sheet with these entries. */
     var orbitIncoming by mutableStateOf<List<OrbitApp>?>(null)
     var orbitShareAsk by mutableStateOf(false)
@@ -792,8 +793,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             apps0 to imp0
         }
         upd { it.copy(apps = apps, importedApps = imp) }
+        val fulfilled = matchFulfilledDemands(s.requestedApps, apps + imp)
+        if (fulfilled.isNotEmpty()) {
+            val doneIds = fulfilled.map { it.first.id }.toSet()
+            set { it.copy(requestedApps = it.requestedApps.filterNot { d -> d.id in doneIds }) }
+            val first = fulfilled.first().second
+            toast("${first.name} is now in Orion Store!", action = "Open") { selectApp(first, "ondemand") }
+        }
         loading = false; refreshing = false; scheduleInstalledSync()
     }
+
+    fun openOnDemand(prefill: String = "") {
+        onDemandPrefill = prefill.trim()
+        open(Overlay.ON_DEMAND)
+    }
+
+    fun addAppDemand(name: String, packageName: String, repoUrl: String, notes: String): AppDemand {
+        val d = AppDemand("demand-${now()}", name.trim(), packageName.trim(), repoUrl.trim(), notes.trim(), now())
+        set { st -> st.copy(requestedApps = (st.requestedApps + d).distinctBy { it.name.lowercase() to it.packageName.lowercase() }) }
+        return d
+    }
+
+    fun removeAppDemand(id: String) = set { it.copy(requestedApps = it.requestedApps.filterNot { d -> d.id == id }) }
 
     private fun scheduleCacheSave() {
         val cfg = config ?: return

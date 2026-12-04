@@ -22,6 +22,7 @@ import kotlin.math.max
 @Serializable data class TabViewState(val query: String = "", val category: String = "All", val sort: SortOption = SortOption.NEWEST, val filterFavorites: Boolean = false)
 /** What Orion installed: the app's own versionName and the catalog version it was offered as, so later checks compare like with like. */
 @Serializable data class InstalledBuild(val versionName: String, val offered: String, val releaseDate: String = "")
+@Serializable data class AppDemand(val id: String, val name: String, val packageName: String = "", val repoUrl: String = "", val notes: String = "", val requestedAt: Long = 0L)
 @Serializable data class IgnoredUpdate(val type: String, val timestamp: Long? = null, val version: String? = null)
 @Serializable data class UserProfile(val name: String, val avatarId: String? = null, val avatarUrl: String? = null, val createdAt: Long = 0)
 @Serializable data class CustomBundle(val id: String, val title: String, val description: String, val icon: String, val appIds: List<String>, val createdAt: Long = 0, val submittedAt: Long? = null)
@@ -142,6 +143,7 @@ import kotlin.math.max
     val lastRemoteVersions: Map<String, String> = emptyMap(),
     val appStreams: Map<String, String> = emptyMap(),
     val installedBuilds: Map<String, InstalledBuild> = emptyMap(),
+    val requestedApps: List<AppDemand> = emptyList(),
     val resolvedPackageNames: Map<String, String> = emptyMap(),
     val packageOwners: Map<String, String> = emptyMap(),
     val ignoredUpdates: Map<String, IgnoredUpdate> = emptyMap(),

@@ -3,9 +3,12 @@ package com.orion.store.data
 import android.content.Context
 import com.orion.store.R
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import java.net.URI
@@ -1427,4 +1430,67 @@ fun installArgs(opts: Collection<String>, sdk: Int, owner: String): String {
         INSTALL_OPTIONS.filter { it.id in on }.forEach { o -> o.flag?.let { append(" $it") } }
     }
 }
+// endregion
+
+// region OnDemand Market
+data class OnDemandListing(
+    val number: Int,
+    val name: String,
+    val packageName: String,
+    val repoUrl: String,
+    val notes: String,
+    val issueUrl: String,
+    val votes: Int,
+    val createdAt: String,
+)
+
+/** Matches watched [demands] against the live catalog by package name, repository path, or exact app name. */
+fun matchFulfilledDemands(demands: List<AppDemand>, apps: List<AppItem>): List<Pair<AppDemand, AppItem>> {
+    if (demands.isEmpty() || apps.isEmpty()) return emptyList()
+    return demands.mapNotNull { d ->
+        val reqPkg = normalizePackageName(d.packageName)
+        val reqRepo = d.repoUrl.trim().takeIf { it.isNotEmpty() }?.let { parseRepoSource(it)?.repoPath?.lowercase() }
+        val reqName = d.name.trim()
+        val hit = apps.firstOrNull { a ->
+            val appRepoPath = parseRepoSource(sourceRepoUrl(a).orEmpty())?.repoPath ?: a.githubRepo?.takeIf { it.isNotBlank() } ?: a.gitlabRepo?.takeIf { it.isNotBlank() } ?: a.codebergRepo?.takeIf { it.isNotBlank() }
+            (reqPkg.isNotEmpty() && normalizePackageName(a.packageName) == reqPkg) ||
+                (reqRepo != null && appRepoPath?.equals(reqRepo, true) == true) ||
+                (reqName.isNotEmpty() && a.name.trim().equals(reqName, ignoreCase = true))
+        }
+        hit?.let { d to it }
+    }
+}
+
+/** Pre-filled GitHub issue URL so a user's OnDemand Market request is visible to developers. */
+fun onDemandIssueUrl(d: AppDemand): String {
+    val title = "[OnDemand] ${d.name.trim()}"
+    val body = buildString {
+        appendLine("**App Name:** ${d.name.trim()}")
+        if (d.packageName.isNotBlank()) appendLine("**Package Name:** `${d.packageName.trim()}`")
+        if (d.repoUrl.isNotBlank()) appendLine("**Source / Repo:** ${d.repoUrl.trim()}")
+        if (d.notes.isNotBlank()) appendLine("\n**Notes:**\n${d.notes.trim()}")
+    }
+    return "https://github.com/RookieEnough/Orion-Store/issues/new?labels=on-demand&title=${enc(title)}&body=${enc(body)}"
+}
+
+/** Parses open `on-demand` GitHub issues into [OnDemandListing] cards sorted by community votes. */
+fun parseOnDemandIssues(rawJson: String): List<OnDemandListing> = runCatching {
+    val arr = json.parseToJsonElement(rawJson) as? JsonArray ?: return emptyList()
+    arr.mapNotNull { el ->
+        val o = el as? JsonObject ?: return@mapNotNull null
+        if (o.containsKey("pull_request")) return@mapNotNull null
+        val rawTitle = (o["title"] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
+        val name = rawTitle.replace(Regex("""^\[(?:on-?demand|app\s*request)\]\s*""", RegexOption.IGNORE_CASE), "").trim()
+        if (name.isEmpty()) return@mapNotNull null
+        val body = (o["body"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val pkg = Regex("""\*\*Package Name:\*\*\s*`?([a-zA-Z0-9_.]+)`?""").find(body)?.groupValues?.get(1).orEmpty()
+        val repo = Regex("""\*\*Source / Repo:\*\*\s*(\S+)""").find(body)?.groupValues?.get(1).orEmpty()
+        val notes = Regex("""\*\*Notes:\*\*\s*\n([\s\S]+)""").find(body)?.groupValues?.get(1)?.trim().orEmpty()
+        val votes = ((o["reactions"] as? JsonObject)?.get("total_count") as? JsonPrimitive)?.intOrNull ?: 0
+        val num = (o["number"] as? JsonPrimitive)?.intOrNull ?: 0
+        val url = (o["html_url"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val created = (o["created_at"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(10)
+        OnDemandListing(num, name, pkg, repo, notes, url, votes, created)
+    }.sortedWith(compareByDescending<OnDemandListing> { it.votes }.thenByDescending { it.number })
+}.getOrDefault(emptyList())
 // endregion

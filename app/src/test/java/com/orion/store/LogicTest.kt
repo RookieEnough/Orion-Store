@@ -1324,4 +1324,30 @@ class LogicTest {
         assertEquals("pm enable com.miui.analytics", cmds[2])
         assertEquals("cmd package install-existing --user 0 com.miui.analytics", cmds[3])
     }
+
+    @Test fun onDemandMarketMatchesFulfilledRequestsAndParsesIssues() {
+        val demandPkg = AppDemand("d1", "LocalSend", packageName = "org.localsend.localsend_app")
+        val demandRepo = AppDemand("d2", "Custom Name", repoUrl = "https://github.com/alice/my-app")
+        val demandName = AppDemand("d3", "Breeze")
+        val catalog = listOf(
+            AppItem(id = "ls", name = "LocalSend", packageName = "org.localsend.localsend_app"),
+            AppItem(id = "ma", name = "My App", githubRepo = "alice/my-app"),
+        )
+        val matched = matchFulfilledDemands(listOf(demandPkg, demandRepo, demandName), catalog)
+        assertEquals(listOf("d1" to "ls", "d2" to "ma"), matched.map { it.first.id to it.second.id })
+
+        val issueUrl = onDemandIssueUrl(demandPkg)
+        assertTrue(issueUrl.startsWith("https://github.com/RookieEnough/Orion-Store/issues/new?labels=on-demand&title="))
+
+        val raw = """[
+            {"number":10,"title":"[OnDemand] Cool App","body":"**App Name:** Cool App\n**Package Name:** `com.cool.app`\n**Source / Repo:** https://github.com/a/cool\n\n**Notes:**\nNeed offline mode","html_url":"https://github.com/RookieEnough/Orion-Store/issues/10","reactions":{"total_count":5},"created_at":"2026-12-04T10:00:00Z"},
+            {"number":11,"title":"[OnDemand] Top App","body":"**App Name:** Top App","html_url":"https://github.com/RookieEnough/Orion-Store/issues/11","reactions":{"total_count":12},"created_at":"2026-12-04T11:00:00Z"}
+        ]"""
+        val parsed = parseOnDemandIssues(raw)
+        assertEquals(2, parsed.size)
+        assertEquals("Top App", parsed[0].name)
+        assertEquals(12, parsed[0].votes)
+        assertEquals("com.cool.app", parsed[1].packageName)
+        assertEquals("Need offline mode", parsed[1].notes)
+    }
 }
