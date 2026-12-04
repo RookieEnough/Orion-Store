@@ -290,6 +290,14 @@ private fun hiddenSpots(ctx: Context) = ctx.getString(R.string.logic_hidden_spot
 fun isVersionCodeDowngrade(archiveCode: Long, installedCode: Long?): Boolean =
     installedCode != null && archiveCode > 0L && archiveCode < installedCode
 
+/** Verifies an archive's package ID matches the catalog listing (allowing channel suffixes like `.prerelease`). */
+fun isExpectedPackageMatch(expectedPkg: String?, actualPkg: String?): Boolean {
+    val exp = normalizePackageName(expectedPkg)
+    val act = normalizePackageName(actualPkg)
+    if (exp.isEmpty() || act.isEmpty()) return true
+    return act == exp || act.startsWith("$exp.")
+}
+
 fun clashText(ctx: Context, c: Clash, name: String): Pair<String, String> = when (c) {
     Clash.INSTALLED -> ctx.getString(R.string.logic_clash_installed_title, name) to
         ctx.getString(R.string.logic_clash_installed_body, name)

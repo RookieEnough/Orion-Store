@@ -1324,4 +1324,11 @@ class LogicTest {
         assertEquals("pm enable com.miui.analytics", cmds[2])
         assertEquals("cmd package install-existing --user 0 com.miui.analytics", cmds[3])
     }
+
+    @Test fun expectedPackageMatchGuardsSupplyChainMismatch() {
+        assertTrue(isExpectedPackageMatch("com.example.app", "com.example.app"))
+        assertTrue(isExpectedPackageMatch("com.lagradost.cloudstream3", "com.lagradost.cloudstream3.prerelease"))
+        assertFalse(isExpectedPackageMatch("com.example.app", "com.evil.spoof"))
+        assertTrue(isExpectedPackageMatch("", "com.anything.app"))
+    }
 }
