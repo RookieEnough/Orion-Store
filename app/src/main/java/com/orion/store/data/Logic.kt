@@ -1427,4 +1427,10 @@ fun installArgs(opts: Collection<String>, sdk: Int, owner: String): String {
         INSTALL_OPTIONS.filter { it.id in on }.forEach { o -> o.flag?.let { append(" $it") } }
     }
 }
+
+/** Limits non-critical onboarding/promotional popups to at most [maxPerSession] per launch so they never stack back-to-back. */
+class SessionPopupBudget(private val maxPerSession: Int = 1) {
+    private var shown = 0
+    fun tryConsume(): Boolean = if (shown < maxPerSession) { shown++; true } else false
+}
 // endregion

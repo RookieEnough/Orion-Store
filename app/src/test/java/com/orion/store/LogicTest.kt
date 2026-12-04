@@ -1324,4 +1324,12 @@ class LogicTest {
         assertEquals("pm enable com.miui.analytics", cmds[2])
         assertEquals("cmd package install-existing --user 0 com.miui.analytics", cmds[3])
     }
+
+    @Test
+    fun `session popup budget allows only one onboarding prompt per launch`() {
+        val budget = SessionPopupBudget()
+        assertTrue(budget.tryConsume())
+        assertFalse(budget.tryConsume())
+        assertFalse(budget.tryConsume())
+    }
 }

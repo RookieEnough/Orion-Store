@@ -571,20 +571,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun popups() = viewModelScope.launch {
         while (!startupReady) delay(200)
-        if (!s.seenNativeWelcome) takeTurn { welcomeOpen = true }
-        if (shouldShowDoubleDockGuide(s)) takeTurn { doubleDockPrompt = true }
+        val onboarding = SessionPopupBudget()
+        if (!s.seenNativeWelcome && onboarding.tryConsume()) takeTurn { welcomeOpen = true }
+        if (shouldShowDoubleDockGuide(s) && onboarding.tryConsume()) takeTurn { doubleDockPrompt = true }
         autoReportTurn()
         // Offered once by itself; after that the header shield opens it
         refreshVerifier()
-        if (flag("verifier") == null && verifierState == Verifier.State.ACTIVE) takeTurn { openVerifier() }
+        if (flag("verifier") == null && verifierState == Verifier.State.ACTIVE && onboarding.tryConsume()) takeTurn { openVerifier() }
         withTimeoutOrNull(15_000) { while (loading || config == null) delay(300) }
         config?.notice?.takeIf { it.show && it.id != flag("notice") }?.let { takeTurn { open(Overlay.NOTICE) } }
-        if (d.apps.isNotEmpty() && !s.hasSeenModernUITutorial && s.storeLayout == "classic") takeTurn { tour = false; open(Overlay.TUTORIAL) }
-        if (d.apps.isNotEmpty() && flag("tour") == null) takeTurn { tour = true; open(Overlay.TUTORIAL) }
+        if (d.apps.isNotEmpty() && !s.hasSeenModernUITutorial && s.storeLayout == "classic" && onboarding.tryConsume()) takeTurn { tour = false; open(Overlay.TUTORIAL) }
+        if (d.apps.isNotEmpty() && flag("tour") == null && onboarding.tryConsume()) takeTurn { tour = true; open(Overlay.TUTORIAL) }
         // 2.2.0 brought Know Orion: every pilot hears about it once
-        if (flag("guide") == null) takeTurn { guidePrompt = true }
+        if (flag("guide") == null && onboarding.tryConsume()) takeTurn { guidePrompt = true }
         // The megaphone lives in the store tabs' search bar, so wait for one of those to be on screen
-        if (config?.announcement?.isNotBlank() == true && !announcementDismissed()) { while (tab.platform == null) delay(400); takeTurn { announceNow = true } }
+        if (config?.announcement?.isNotBlank() == true && !announcementDismissed() && onboarding.tryConsume()) { while (tab.platform == null) delay(400); takeTurn { announceNow = true } }
     }
 
     fun finishWelcome() { set { it.copy(seenNativeWelcome = true) }; welcomeOpen = false }
