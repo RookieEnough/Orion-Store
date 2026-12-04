@@ -243,6 +243,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val libraryUpstreamResolved = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val upstreamRepoResults = java.util.concurrent.ConcurrentHashMap<String, List<CatalogProcessor.Release>>()
     private val upstreamRepoChecked = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    var newAppIds by mutableStateOf<Set<String>>(emptySet())
+        private set
     private val orbitResolvedInSession = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val orbitPreCheckedInSession = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile private var forceWarmAfterManualRefresh = false
@@ -1079,6 +1081,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } else a0 to i0
         }
         if (apps.isEmpty() && d.apps.isNotEmpty()) { loading = false; refreshing = false; scheduleInstalledSync(); return }
+        val added = CatalogProcessor.newlyAddedAppIds(d.apps, apps)
+        if (added.isNotEmpty()) newAppIds = newAppIds + added
         if (apps != d.apps || imp != d.importedApps) upd { it.copy(apps = apps, importedApps = imp) }
         loading = false; refreshing = false; scheduleInstalledSync()
     }

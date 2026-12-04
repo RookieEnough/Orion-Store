@@ -3399,4 +3399,12 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test
+    fun `newlyAddedAppIds returns only newly added app ids after initial load`() {
+        val old = listOf(AppItem(id = "a", name = "A"), AppItem(id = "b", name = "B"))
+        val fresh = listOf(AppItem(id = "a", name = "A"), AppItem(id = "b", name = "B"), AppItem(id = "c", name = "C"))
+        assertTrue(CatalogProcessor.newlyAddedAppIds(emptyList(), fresh).isEmpty())
+        assertEquals(setOf("c"), CatalogProcessor.newlyAddedAppIds(old, fresh))
+    }
 }
