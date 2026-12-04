@@ -107,8 +107,10 @@
     <string name="apptracker_hash_failed">हैश नहीं बन पाया</string>
     <string name="apptracker_install_failed_code">इंस्टॉल नहीं हो पाया (कोड %1$s): %2$s</string>
     <string name="apptracker_missing_args">आर्ग्यूमेंट नहीं मिले</string>
+    <string name="apptracker_missing_package_name">This app has no valid package name, so it cannot be changed.</string>
     <string name="apptracker_no_apk_path">APK का पाथ नहीं मिला</string>
     <string name="apptracker_operation_failed_code">ऑपरेशन नहीं हो पाया (कोड %1$s): %2$s</string>
+    <string name="apptracker_restore_blocked_shizuku">Android blocked restoring %1$s through Shizuku. Re-enable it in system Settings, or use Root mode.</string>
     <string name="apptracker_revoke_failed_app_might_crash_or">रिवोक नहीं हो पाया। ऐप क्रैश या रीस्टार्ट हो सकता है।</string>
     <string name="apptracker_shizuku_error_check_manifest_provider">Shizuku एरर (Manifest/Provider चेक करें): %1$s</string>
     <string name="apptracker_shizuku_is_not_running_start_shizuku">Shizuku चल नहीं रहा है। पहले Shizuku ऐप शुरू करें।</string>
@@ -474,6 +476,7 @@
     <string name="detail_hidden_from_store">Hidden %1$s from Store</string>
     <string name="detail_shown_in_store">Showing %1$s in Store again</string>
     <string name="detail_no_email_copied">No email app found. Support email copied.</string>
+    <string name="detail_other_sources">Other sources</string>
     <string name="detail_scan_with_virustotal">VirusTotal से स्कैन करें</string>
     <string name="detail_scrubbing_bits">बिट्स साफ़ हो रहे हैं...</string>
     <string name="detail_select_architecture">आर्किटेक्चर चुनें</string>
@@ -1640,6 +1643,7 @@
     <string name="ai_pick_on_device_model">AI सेटिंग में फ़ोन पर चलने वाला मॉडल चुनें.</string>
     <string name="ai_progress_background">%1$d%% · बैकग्राउंड में चलता रहेगा</string>
     <string name="ai_provider">प्रोवाइडर</string>
+    <string name="ai_provider_note_aimlapi">Chat models from many labs, one key</string>
     <string name="ai_provider_note_claude">Claude मॉडल</string>
     <string name="ai_provider_note_custom">कोई भी OpenAI-कम्पैटिबल सर्वर</string>
     <string name="ai_provider_note_deepseek">कम खर्च</string>
@@ -2815,6 +2819,7 @@
     <string name="cat_all">सभी</string>
     <string name="cat_anime">एनिमे</string>
     <string name="cat_automation">ऑटोमेशन</string>
+    <string name="cat_browsers">Browsers</string>
     <string name="cat_communication">कम्युनिकेशन</string>
     <string name="cat_customization">कस्टमाइज़ेशन</string>
     <string name="cat_developer">डेवलपर</string>
