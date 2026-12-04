@@ -107,8 +107,10 @@
     <string name="apptracker_hash_failed">哈希计算失败</string>
     <string name="apptracker_install_failed_code">安装失败（代码 %1$s）：%2$s</string>
     <string name="apptracker_missing_args">缺少参数</string>
+    <string name="apptracker_missing_package_name">This app has no valid package name, so it cannot be changed.</string>
     <string name="apptracker_no_apk_path">没有 APK 路径</string>
     <string name="apptracker_operation_failed_code">操作失败（代码 %1$s）：%2$s</string>
+    <string name="apptracker_restore_blocked_shizuku">Android blocked restoring %1$s through Shizuku. Re-enable it in system Settings, or use Root mode.</string>
     <string name="apptracker_revoke_failed_app_might_crash_or">撤销失败，应用可能崩溃或重启。</string>
     <string name="apptracker_shizuku_error_check_manifest_provider">Shizuku 错误（请检查清单/Provider）：%1$s</string>
     <string name="apptracker_shizuku_is_not_running_start_shizuku">Shizuku 未运行，请先启动 Shizuku 应用。</string>
@@ -474,6 +476,7 @@
     <string name="detail_hidden_from_store">Hidden %1$s from Store</string>
     <string name="detail_shown_in_store">Showing %1$s in Store again</string>
     <string name="detail_no_email_copied">No email app found. Support email copied.</string>
+    <string name="detail_other_sources">Other sources</string>
     <string name="detail_scan_with_virustotal">用 VirusTotal 扫描</string>
     <string name="detail_scrubbing_bits">正在清理…</string>
     <string name="detail_select_architecture">选择架构</string>
@@ -1640,6 +1643,7 @@
     <string name="ai_pick_on_device_model">在 AI 设置里选一个端侧模型。</string>
     <string name="ai_progress_background">%1$d%% · 在后台继续</string>
     <string name="ai_provider">服务商</string>
+    <string name="ai_provider_note_aimlapi">Chat models from many labs, one key</string>
     <string name="ai_provider_note_claude">Claude 模型</string>
     <string name="ai_provider_note_custom">任何兼容 OpenAI 的服务器</string>
     <string name="ai_provider_note_deepseek">价格低</string>
@@ -2815,6 +2819,7 @@
     <string name="cat_all">全部</string>
     <string name="cat_anime">动漫</string>
     <string name="cat_automation">自动化</string>
+    <string name="cat_browsers">Browsers</string>
     <string name="cat_communication">社交通讯</string>
     <string name="cat_customization">个性定制</string>
     <string name="cat_developer">开发者</string>
