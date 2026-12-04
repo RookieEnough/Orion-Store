@@ -107,8 +107,10 @@
     <string name="apptracker_hash_failed">Hash failed</string>
     <string name="apptracker_install_failed_code">Install failed (Code %1$s): %2$s</string>
     <string name="apptracker_missing_args">Missing args</string>
+    <string name="apptracker_missing_package_name">This app has no valid package name, so it cannot be changed.</string>
     <string name="apptracker_no_apk_path">No APK path</string>
     <string name="apptracker_operation_failed_code">Operation failed (Code %1$s): %2$s</string>
+    <string name="apptracker_restore_blocked_shizuku">Android blocked restoring %1$s through Shizuku. Re-enable it in system Settings, or use Root mode.</string>
     <string name="apptracker_revoke_failed_app_might_crash_or">Revoke failed. App might crash or restart.</string>
     <string name="apptracker_shizuku_error_check_manifest_provider">Shizuku Error (Check Manifest/Provider): %1$s</string>
     <string name="apptracker_shizuku_is_not_running_start_shizuku">Shizuku is NOT running. Start Shizuku app first.</string>
@@ -474,6 +476,7 @@
     <string name="detail_hidden_from_store">Hidden %1$s from Store</string>
     <string name="detail_shown_in_store">Showing %1$s in Store again</string>
     <string name="detail_no_email_copied">No email app found. Support email copied.</string>
+    <string name="detail_other_sources">Other sources</string>
     <string name="detail_scan_with_virustotal">Scan with VirusTotal</string>
     <string name="detail_scrubbing_bits">Scrubbing bits...</string>
     <string name="detail_select_architecture">Select architecture</string>
@@ -1640,6 +1643,7 @@
     <string name="ai_pick_on_device_model">Pick an on-device model in AI settings.</string>
     <string name="ai_progress_background">%1$d%% · keeps going in the background</string>
     <string name="ai_provider">Provider</string>
+    <string name="ai_provider_note_aimlapi">Chat models from many labs, one key</string>
     <string name="ai_provider_note_claude">Claude models</string>
     <string name="ai_provider_note_custom">Any OpenAI-compatible server</string>
     <string name="ai_provider_note_deepseek">Low cost</string>
@@ -2815,6 +2819,7 @@
     <string name="cat_all">All</string>
     <string name="cat_anime">Anime</string>
     <string name="cat_automation">Automation</string>
+    <string name="cat_browsers">Browsers</string>
     <string name="cat_communication">Communication</string>
     <string name="cat_customization">Customization</string>
     <string name="cat_developer">Developer</string>
