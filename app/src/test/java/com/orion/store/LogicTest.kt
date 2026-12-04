@@ -420,7 +420,7 @@ class LogicTest {
         assertEquals("Universal", CatalogProcessor.determineArch("Revera-1.0.8-universal.apk"))
         assertEquals("Universal", CatalogProcessor.determineArch("Brave.apk"))
         assertEquals("Universal", CatalogProcessor.determineArch("Alarm-2.0.apk"))
-        assertEquals("Universal", CatalogProcessor.determineArch("App-x86_64.apk"))
+        assertEquals("x86_64", CatalogProcessor.determineArch("App-x86_64.apk"))
         assertEquals("ARMv7a", CatalogProcessor.determineArch("App-arm-release.apk"))
         assertEquals("TV", CatalogProcessor.determineArch("SmartTube-arm64-tv.apk"))
         assertEquals("ARMv8a", CatalogProcessor.determineArch("MJ PDF v3.2.1 APK (ARM 64, supports 99% of phones)"))
@@ -1323,5 +1323,20 @@ class LogicTest {
         assertEquals("pm default-state --user 0 com.miui.analytics", cmds[1])
         assertEquals("pm enable com.miui.analytics", cmds[2])
         assertEquals("cmd package install-existing --user 0 com.miui.analytics", cmds[3])
+    }
+
+    @Test fun x86AndX64VariantsAreClassifiedAndNotMarkedCompatibleOnArm() {
+        assertEquals("x86_64", CatalogProcessor.determineArch("app-x86_64-release.apk"))
+        assertEquals("x86_64", CatalogProcessor.determineArch("x64_ChromePublic.apk"))
+        assertEquals("x86", CatalogProcessor.determineArch("app-x86-release.apk"))
+        assertEquals("ARMv8a", CatalogProcessor.determineArch("arm64_ChromePublic.apk"))
+        assertEquals("Universal", CatalogProcessor.determineArch("app-release.apk"))
+
+        val x64 = AppVariant("Universal", "https://example.com/x64_ChromePublic.apk", 334_000_000L, "x64_ChromePublic.apk")
+        val arm64 = AppVariant("ARMv8a", "https://example.com/arm64_ChromePublic.apk", 309_000_000L, "arm64_ChromePublic.apk")
+        val univ = AppVariant("Universal", "https://example.com/app-release.apk", 88_000_000L, "app-release.apk")
+        assertEquals("x86_64", variantLabel(x64, listOf(x64, arm64)))
+        assertEquals("Universal", variantLabel(univ, listOf(univ, x64)))
+        assertFalse(archCompat(CatalogProcessor.determineArch(x64.name), "arm64-v8a", listOf("arm64-v8a", "armeabi-v7a")).first)
     }
 }
