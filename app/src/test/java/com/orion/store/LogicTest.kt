@@ -1324,4 +1324,24 @@ class LogicTest {
         assertEquals("pm enable com.miui.analytics", cmds[2])
         assertEquals("cmd package install-existing --user 0 com.miui.analytics", cmds[3])
     }
+
+    @Test fun qaArenaParsesBuildsAndFormatsReports() {
+        val submitUrl = qaArenaSubmitUrl("Demo", "v0.9-beta", "com.demo.app", "https://github.com/a/b/releases/tag/v0.9", "Test dark mode")
+        assertTrue(submitUrl.startsWith("https://github.com/RookieEnough/Orion-Store/issues/new?labels=qa-arena&title="))
+
+        val raw = """[
+            {"number":42,"title":"[QA Arena] Demo v0.9-beta","body":"**App Name:** Demo\n**Build Version:** v0.9-beta\n**Package Name:** `com.demo.app`\n**Test Build URL:** https://github.com/a/b/releases/tag/v0.9\n\n**What to Test:**\nTest dark mode","html_url":"https://github.com/RookieEnough/Orion-Store/issues/42","comments":3}
+        ]"""
+        val builds = parseQaArenaIssues(raw)
+        assertEquals(1, builds.size)
+        assertEquals("Demo", builds[0].name)
+        assertEquals("v0.9-beta", builds[0].version)
+        assertEquals("com.demo.app", builds[0].packageName)
+        assertEquals(3, builds[0].reports)
+
+        val report = qaArenaReportBody("Demo", "v0.9-beta", "Bug", "Android 15", "Button overlaps")
+        assertTrue("### QA Report: Demo v0.9-beta" in report)
+        assertTrue("- **Result:** Bug" in report)
+        assertTrue("Button overlaps" in report)
+    }
 }

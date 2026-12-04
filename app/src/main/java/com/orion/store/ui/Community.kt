@@ -1319,3 +1319,126 @@ private fun ModeCard(title: String, desc: String, icon: ImageVector, shape: Roun
 private fun iconPreview(url: String): (@Composable () -> Unit)? = url.trim().takeIf { it.startsWith("http") }?.let { u ->
     { AsyncImage(sanitizeGitHubImageUrl(u), stringResource(R.string.community_icon_preview), Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop) }
 }
+
+@Composable
+fun QaArenaSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismiss) {
+    val cs = MaterialTheme.colorScheme; val clip = LocalClipboardManager.current; val d = LocalD.current
+    var tab by remember { mutableIntStateOf(0) }
+    var builds by remember { mutableStateOf<List<QaArenaBuild>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var loaded by remember { mutableStateOf(false) }
+    var reportingKey by remember { mutableStateOf<String?>(null) }
+    var outcome by remember { mutableStateOf("Bug") }
+    val defaultDevice = remember { "Android ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT}) · ${android.os.Build.MODEL}" }
+    var device by remember { mutableStateOf(defaultDevice) }
+    var feedback by remember { mutableStateOf("") }
+
+    var devName by remember { mutableStateOf("") }
+    var devVersion by remember { mutableStateOf("") }
+    var devPkg by remember { mutableStateOf("") }
+    var devUrl by remember { mutableStateOf("") }
+    var devFocus by remember { mutableStateOf("") }
+
+    LaunchedEffect(tab) {
+        if (tab == 0 && !loaded) {
+            loading = true
+            val remote = withContext(Dispatchers.IO) {
+                runCatching { parseQaArenaIssues(Net.text("https://api.github.com/repos/RookieEnough/Orion-Store/issues?labels=qa-arena&state=open&per_page=30", noStore = true)) }
+                    .getOrDefault(emptyList())
+            }
+            val prereleases = d.apps.mapNotNull { a ->
+                val pre = a.availableVersions.firstOrNull { it.type != "Stable" } ?: return@mapNotNull null
+                QaArenaBuild(0, a.name, "${pre.type} ${pre.version}", a.packageName.orEmpty(), pre.variants.firstOrNull()?.url ?: a.downloadUrl,
+                    "Early ${pre.type} build in Orion catalog", sourceRepoUrl(a)?.trimEnd('/')?.let { "$it/issues/new" }.orEmpty(), 0)
+            }.take(8)
+            builds = remote.ifEmpty { prereleases }
+            loading = false; loaded = true
+        }
+    }
+
+    SheetTitle("QA Arena", Sym.Science)
+    Text("Test early developer builds and write structured QA reports right from inside Orion Store.",
+        Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+        SegmentedButton(tab == 0, { tab = 0; vm.haptic(H.SELECTION) }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Arena Builds") }
+        SegmentedButton(tab == 1, { tab = 1; vm.haptic(H.SELECTION) }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Post Build") }
+    }
+    Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (tab == 0) {
+            if (loading) {
+                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(32.dp)) }
+            } else if (builds.isEmpty()) {
+                EmptyState(Sym.Science, "No early builds in QA Arena yet", "Developers can post pre-release builds from the Post Build tab.")
+            } else {
+                builds.forEachIndexed { i, b ->
+                    val key = "${b.number}-${b.name}-${b.version}"
+                    val writing = reportingKey == key
+                    Surface(shape = ListItemDefaults.segmentedShapes(i, builds.size).shape, color = cs.surfaceContainerHigh) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(listOf(b.name, b.version).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                    val sub = listOfNotNull(b.packageName.takeIf { it.isNotBlank() }, "${b.reports} reports".takeIf { b.number > 0 }).joinToString(" · ")
+                                    if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            if (b.focus.isNotEmpty()) Text(b.focus, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (b.buildUrl.startsWith("http")) {
+                                    FilledTonalButton({ vm.haptic(H.SELECTION); vm.tracker.open(b.buildUrl) }, shapes = ButtonDefaults.shapes()) {
+                                        Icon(Sym.OpenInNew, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Test Build")
+                                    }
+                                }
+                                OutlinedButton({
+                                    vm.haptic(H.SELECTION)
+                                    reportingKey = if (writing) null else key
+                                }, shapes = ButtonDefaults.shapes()) {
+                                    Icon(Sym.BugReport, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(if (writing) "Close" else "Write Report")
+                                }
+                            }
+                            AnimatedVisibility(writing) {
+                                Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                                        listOf("Pass", "Bug", "Crash").forEachIndexed { idx, opt ->
+                                            SegmentedButton(outcome == opt, { outcome = opt; vm.haptic(H.SELECTION) }, SegmentedButtonDefaults.itemShape(idx, 3)) { Text(opt) }
+                                        }
+                                    }
+                                    OutlinedTextField(device, { device = it }, Modifier.fillMaxWidth(), label = { Text("Device") }, singleLine = true, shape = RoundedCornerShape(14.dp))
+                                    OutlinedTextField(feedback, { feedback = it }, Modifier.fillMaxWidth(), label = { Text("Steps / observations") },
+                                        placeholder = { Text("What worked or broke during testing?") }, minLines = 2, maxLines = 4, shape = RoundedCornerShape(14.dp))
+                                    Button({
+                                        val md = qaArenaReportBody(b.name, b.version, outcome, device, feedback)
+                                        clip.setText(AnnotatedString(md))
+                                        vm.haptic(H.SUCCESS)
+                                        val target = b.issueUrl.ifEmpty { "https://github.com/RookieEnough/Orion-Store/issues/new?labels=qa-arena&title=${enc("[QA Report] ${b.name}")}&body=${enc(md)}" }
+                                        vm.tracker.open(target)
+                                        vm.toast("QA report copied — paste to post on the build thread")
+                                        feedback = ""; reportingKey = null
+                                    }, modifier = Modifier.fillMaxWidth(), enabled = feedback.isNotBlank(), shapes = ButtonDefaults.shapes()) {
+                                        Text("Submit QA Report")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            OutlinedTextField(devName, { devName = it }, Modifier.fillMaxWidth(), label = { Text("App name") }, placeholder = { Text("My App") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+            OutlinedTextField(devVersion, { devVersion = it }, Modifier.fillMaxWidth(), label = { Text("Early version / tag") }, placeholder = { Text("v0.9.0-beta1") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+            OutlinedTextField(devPkg, { devPkg = it }, Modifier.fillMaxWidth(), label = { Text("Package ID (optional)") }, placeholder = { Text("com.example.app") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+            OutlinedTextField(devUrl, { devUrl = it }, Modifier.fillMaxWidth(), label = { Text("Pre-release / APK URL") }, placeholder = { Text("https://github.com/.../releases/...") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+            OutlinedTextField(devFocus, { devFocus = it }, Modifier.fillMaxWidth(), label = { Text("What should testers focus on?") }, placeholder = { Text("Test offline sync, Android 15 UI...") }, minLines = 2, maxLines = 4, shape = RoundedCornerShape(16.dp))
+            Button({
+                if (devName.isBlank() || devUrl.isBlank()) return@Button
+                vm.haptic(H.SUCCESS)
+                vm.tracker.open(qaArenaSubmitUrl(devName, devVersion, devPkg, devUrl, devFocus))
+                devName = ""; devVersion = ""; devPkg = ""; devUrl = ""; devFocus = ""
+            }, modifier = Modifier.fillMaxWidth().height(50.dp), enabled = devName.isNotBlank() && devUrl.isNotBlank(), shapes = ButtonDefaults.shapes()) {
+                Icon(Sym.Science, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                Text("Post to QA Arena")
+            }
+        }
+    }
+}
