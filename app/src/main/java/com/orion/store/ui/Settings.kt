@@ -595,7 +595,14 @@ fun SettingsScreen(vm: MainViewModel) {
                                 shizukuError = null
                                 if (!vm.s.useShizuku) scope.launch {
                                     try { vm.tracker.requestElevated(); vm.set { it.copy(useShizuku = !it.useShizuku) } }
-                                    catch (e: Exception) { shizukuError = if ((e.message ?: "").contains("Shizuku is NOT running")) ctx.getString(R.string.settings_shizuku_service_is_not_running) else ctx.getString(R.string.settings_permission_was_denied_by_user) }
+                                    catch (e: Exception) {
+                                        val msg = e.message ?: ""
+                                        shizukuError = when {
+                                            "not installed" in msg.lowercase() -> "Shizuku is not installed on this device. Install Shizuku first to use this feature."
+                                            "not running" in msg.lowercase() -> ctx.getString(R.string.settings_shizuku_service_is_not_running)
+                                            else -> ctx.getString(R.string.settings_permission_was_denied_by_user)
+                                        }
+                                    }
                                 } else vm.set { it.copy(useShizuku = !it.useShizuku) }
                             }
                             if (android.os.Build.VERSION.SDK_INT >= 26) Toggle(Sym.AdminPanelSettings, "Dhizuku", stringResource(R.string.settings_dhizuku_desc), s.useDhizuku) {
@@ -610,14 +617,35 @@ fun SettingsScreen(vm: MainViewModel) {
                                 shizukuError = null
                                 if (!vm.s.installOptions && !vm.s.rootMode) scope.launch {
                                     try { vm.tracker.requestElevated(); vm.set { it.copy(installOptions = true) } }
-                                    catch (e: Exception) { shizukuError = if ((e.message ?: "").contains("Shizuku is NOT running")) ctx.getString(R.string.settings_shizuku_service_is_not_running) else ctx.getString(R.string.settings_permission_was_denied_by_user) }
+                                    catch (e: Exception) {
+                                        val msg = e.message ?: ""
+                                        shizukuError = when {
+                                            "not installed" in msg.lowercase() -> "Shizuku is not installed on this device. Install Shizuku first to use this feature."
+                                            "not running" in msg.lowercase() -> ctx.getString(R.string.settings_shizuku_service_is_not_running)
+                                            else -> ctx.getString(R.string.settings_permission_was_denied_by_user)
+                                        }
+                                    }
                                 } else vm.set { it.copy(installOptions = !it.installOptions) }
                             }
                             Toggle(Sym.Person, stringResource(R.string.settings_current_user_only), stringResource(R.string.settings_current_user_only_desc), s.installCurrentUserOnly) {
                                 vm.set { it.copy(installCurrentUserOnly = !it.installCurrentUserOnly) }
                             }
-                            shizukuError?.let { Text(it, Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.errorContainer).padding(16.dp),
-                                color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.Bold) }
+                            shizukuError?.let { err ->
+                                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.errorContainer).padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(err, color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.Bold)
+                                    if (!vm.tracker.shizukuInstalled()) {
+                                        FilledTonalButton({
+                                            vm.haptic(H.SELECTION)
+                                            val inStore = vm.allApps().firstOrNull { it.packageName == "moe.shizuku.privileged.api" }
+                                            if (inStore != null) { vm.close(Overlay.SETTINGS); vm.selectApp(inStore, "shizuku") }
+                                            else vm.tracker.open("https://github.com/RikkaApps/Shizuku/releases")
+                                        }, shapes = ButtonDefaults.shapes()) {
+                                            Text("Get Shizuku")
+                                        }
+                                    }
+                                }
+                            }
                             InfoCard(stringResource(R.string.settings_shizuku_info_30)) {
                                 Row {
                                     TextButton({ vm.navigateFromSettings("shizuku") }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.settings_get_shizuku)) }
