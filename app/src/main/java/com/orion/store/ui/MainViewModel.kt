@@ -771,8 +771,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun process(raw: JsonElement?, mirror: Map<String, List<CatalogProcessor.Release>>?, stars: Map<String, Int>? = null) {
-        // A load that brought no catalog at all keeps what is on screen rather than emptying the store
-        if (raw !is JsonArray && d.apps.isNotEmpty()) { loading = false; refreshing = false; scheduleInstalledSync(); return }
+        // A load that brought no catalog (null or empty array) keeps what is on screen rather than emptying the store
+        if (CatalogProcessor.shouldKeepExistingCatalog(raw, d.apps.size)) { loading = false; refreshing = false; scheduleInstalledSync(); return }
         val m = mirror.orEmpty(); val imported = d.importedApps; val old = allApps()
         // Without a mirror, apps keep their last known releases: marking every app unavailable would also poison the disk cache
         val (apps0, imp0) = withContext(Dispatchers.Default) {
@@ -780,6 +780,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             (if (m.isEmpty()) CatalogProcessor.carryVersions(a, old) to CatalogProcessor.carryVersions(i, old) else a to i)
                 .let { (x, y) -> CatalogProcessor.withStars(x, stars, old) to CatalogProcessor.withStars(y, stars, old) }
         }
+        if (apps0.isEmpty() && d.apps.isNotEmpty()) { loading = false; refreshing = false; scheduleInstalledSync(); return }
         val (apps, imp) = if (m.isEmpty()) {
             val installed = s.installedVersions.keys
             val oldMap = old.filter { it.availableVersions.isNotEmpty() }.associateBy { it.id }

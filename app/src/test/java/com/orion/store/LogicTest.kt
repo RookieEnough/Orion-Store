@@ -1324,4 +1324,10 @@ class LogicTest {
         assertEquals("pm enable com.miui.analytics", cmds[2])
         assertEquals("cmd package install-existing --user 0 com.miui.analytics", cmds[3])
     }
+
+    @Test fun emptyCatalogArrayDoesNotWipeExistingStore() {
+        assertTrue(CatalogProcessor.shouldKeepExistingCatalog(null, 10))
+        assertTrue(CatalogProcessor.shouldKeepExistingCatalog(kotlinx.serialization.json.JsonArray(emptyList()), 10))
+        assertFalse(CatalogProcessor.shouldKeepExistingCatalog(kotlinx.serialization.json.JsonArray(emptyList()), 0))
+    }
 }
