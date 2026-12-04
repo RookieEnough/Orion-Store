@@ -319,6 +319,13 @@ object CatalogProcessor {
     fun process(rawApps: JsonElement?, mirror: Map<String, List<Release>>): List<AppItem> =
         (rawApps as? JsonArray).orEmpty().mapNotNull(::sanitizeApp).map { processItem(it, mirror) }
 
+    /** Returns IDs of apps in [fresh] that were not present in [previous] (empty on initial load). */
+    fun newlyAddedAppIds(previous: List<AppItem>, fresh: List<AppItem>): Set<String> {
+        if (previous.isEmpty()) return emptySet()
+        val prevIds = previous.mapTo(HashSet(previous.size)) { it.id }
+        return fresh.mapNotNull { it.id.takeIf { id -> id !in prevIds } }.toSet()
+    }
+
     fun search(q: String, category: String, sort: SortOption, apps: List<AppItem>): List<AppItem> {
         val t = q.trim()
         var out = if (t.isEmpty()) apps else apps.mapNotNull { a ->

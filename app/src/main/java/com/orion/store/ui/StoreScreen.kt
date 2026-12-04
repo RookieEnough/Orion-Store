@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -340,8 +341,9 @@ fun AppRow(vm: MainViewModel, app: AppItem, index: Int = 0, count: Int = 1, modi
     val src = remember { MutableInteractionSource() }
     val shapes = ListItemDefaults.segmentedShapes(index, count)
     val about = if (!compact && s.showAppAbout) remember(app.description) { app.description.replace(SPACES, " ").trim() } else ""
+    val isNew = app.id in vm.newAppIds
     // Swipe left to favorite (or unfavorite); the row springs back once the heart has filled.
-    SwipeRow(shapes.shape, modifier.padding(horizontal = inset).focusRing(src, shapes.shape), left = SwipeAction(if (fav) Sym.HeartBroken else Sym.Favorite, if (fav) stringResource(R.string.store_remove_from_favorites) else stringResource(R.string.store_add_to_favorites),
+    SwipeRow(shapes.shape, modifier.padding(horizontal = inset).focusRing(src, shapes.shape).then(if (isNew) Modifier.border(1.5.dp, NewAppGold, shapes.shape) else Modifier), left = SwipeAction(if (fav) Sym.HeartBroken else Sym.Favorite, if (fav) stringResource(R.string.store_remove_from_favorites) else stringResource(R.string.store_add_to_favorites),
         cs.tertiaryContainer, cs.onTertiaryContainer, removes = false) { vm.toggleFavorite(app.id) }) {
     SegmentedListItem({ vm.haptic(H.SELECTION); vm.selectApp(app, "list") }, shapes, if (compact) CompactRowHeight else Modifier,
         leadingContent = { AppIcon(app, if (compact) 44.dp else 52.dp, from = "list") },
@@ -384,6 +386,7 @@ fun AppRow(vm: MainViewModel, app: AppItem, index: Int = 0, count: Int = 1, modi
 }
 
 private val SPACES = Regex("\\s+")
+private val NewAppGold = Color(0xFFD4AF37)
 
 /** "About this app" in a classic row: two lines, then See more opens the rest in place. */
 @Composable
@@ -403,9 +406,11 @@ private fun AboutPreview(text: String) {
 fun AppTile(vm: MainViewModel, app: AppItem, from: String, modifier: Modifier = Modifier, width: Dp? = null) {
     val featured = app.tags.any { it == "Featured" || it == "Editor's Choice" }; val cs = MaterialTheme.colorScheme; val compact = LocalS.current.compactMode
     val lctx = LocalContext.current
+    val isNew = app.id in vm.newAppIds
+    val tileShape = RoundedCornerShape(20.dp)
     BoxWithConstraints(modifier.then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())) {
         val w = maxWidth
-        Column(Modifier.fillMaxWidth().springClick(onLongClick = { vm.toggleFavorite(app.id) }) { vm.selectApp(app, from) }.padding(if (compact) 6.dp else 8.dp)) {
+        Column(Modifier.fillMaxWidth().clip(tileShape).then(if (isNew) Modifier.border(1.5.dp, NewAppGold, tileShape) else Modifier).springClick(onLongClick = { vm.toggleFavorite(app.id) }) { vm.selectApp(app, from) }.padding(if (compact) 6.dp else 8.dp)) {
             AppIcon(app, (w - if (compact) 12.dp else 16.dp).coerceAtMost(if (compact) 72.dp else 96.dp), Modifier.align(Alignment.CenterHorizontally), state = true, from = from)
             Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
             // minLines keeps every tile the same height, so a two-line name scrolling into a lane never changes the lane height and shoves the page.

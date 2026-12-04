@@ -1324,4 +1324,12 @@ class LogicTest {
         assertEquals("pm enable com.miui.analytics", cmds[2])
         assertEquals("cmd package install-existing --user 0 com.miui.analytics", cmds[3])
     }
+
+    @Test
+    fun `newlyAddedAppIds returns only newly added app ids after initial load`() {
+        val old = listOf(AppItem(id = "a", name = "A"), AppItem(id = "b", name = "B"))
+        val fresh = listOf(AppItem(id = "a", name = "A"), AppItem(id = "b", name = "B"), AppItem(id = "c", name = "C"))
+        assertTrue(CatalogProcessor.newlyAddedAppIds(emptyList(), fresh).isEmpty())
+        assertEquals(setOf("c"), CatalogProcessor.newlyAddedAppIds(old, fresh))
+    }
 }
