@@ -3,9 +3,12 @@ package com.orion.store.data
 import android.content.Context
 import com.orion.store.R
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import java.net.URI
@@ -1427,4 +1430,60 @@ fun installArgs(opts: Collection<String>, sdk: Int, owner: String): String {
         INSTALL_OPTIONS.filter { it.id in on }.forEach { o -> o.flag?.let { append(" $it") } }
     }
 }
+// endregion
+
+// region QA Arena
+data class QaArenaBuild(
+    val number: Int,
+    val name: String,
+    val version: String,
+    val packageName: String,
+    val buildUrl: String,
+    val focus: String,
+    val issueUrl: String,
+    val reports: Int,
+)
+
+/** Pre-filled GitHub issue URL so a developer can publish an early test build to the QA Arena. */
+fun qaArenaSubmitUrl(name: String, version: String, packageName: String, buildUrl: String, focus: String): String {
+    val title = "[QA Arena] ${name.trim()} ${version.trim()}".trim()
+    val body = buildString {
+        appendLine("**App Name:** ${name.trim()}")
+        if (version.isNotBlank()) appendLine("**Build Version:** ${version.trim()}")
+        if (packageName.isNotBlank()) appendLine("**Package Name:** `${packageName.trim()}`")
+        if (buildUrl.isNotBlank()) appendLine("**Test Build URL:** ${buildUrl.trim()}")
+        if (focus.isNotBlank()) appendLine("\n**What to Test:**\n${focus.trim()}")
+    }
+    return "https://github.com/RookieEnough/Orion-Store/issues/new?labels=qa-arena&title=${enc(title)}&body=${enc(body)}"
+}
+
+/** Structured Markdown QA report written from within QA Arena. */
+fun qaArenaReportBody(buildName: String, version: String, outcome: String, device: String, feedback: String): String = buildString {
+    appendLine("### QA Report: $buildName ${version.trim()}".trim())
+    appendLine("- **Result:** $outcome")
+    if (device.isNotBlank()) appendLine("- **Device:** ${device.trim()}")
+    if (feedback.isNotBlank()) appendLine("\n${feedback.trim()}")
+}
+
+/** Parses open `qa-arena` GitHub issues into [QaArenaBuild] cards sorted by most recent / active reports. */
+fun parseQaArenaIssues(rawJson: String): List<QaArenaBuild> = runCatching {
+    val arr = json.parseToJsonElement(rawJson) as? JsonArray ?: return emptyList()
+    arr.mapNotNull { el ->
+        val o = el as? JsonObject ?: return@mapNotNull null
+        if (o.containsKey("pull_request")) return@mapNotNull null
+        val rawTitle = (o["title"] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
+        val cleanTitle = rawTitle.replace(Regex("""^\[qa\s*arena\]\s*""", RegexOption.IGNORE_CASE), "").trim()
+        if (cleanTitle.isEmpty()) return@mapNotNull null
+        val body = (o["body"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val name = Regex("""\*\*App Name:\*\*\s*(.+)""").find(body)?.groupValues?.get(1)?.trim().orEmpty().ifEmpty { cleanTitle }
+        val ver = Regex("""\*\*Build Version:\*\*\s*(.+)""").find(body)?.groupValues?.get(1)?.trim().orEmpty()
+        val pkg = Regex("""\*\*Package Name:\*\*\s*`?([a-zA-Z0-9_.]+)`?""").find(body)?.groupValues?.get(1).orEmpty()
+        val buildUrl = Regex("""\*\*Test Build URL:\*\*\s*(\S+)""").find(body)?.groupValues?.get(1).orEmpty()
+        val focus = Regex("""\*\*What to Test:\*\*\s*\n([\s\S]+)""").find(body)?.groupValues?.get(1)?.trim().orEmpty()
+        val num = (o["number"] as? JsonPrimitive)?.intOrNull ?: 0
+        val reports = (o["comments"] as? JsonPrimitive)?.intOrNull ?: 0
+        val issueUrl = (o["html_url"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        QaArenaBuild(num, name, ver, pkg, buildUrl, focus, issueUrl, reports)
+    }
+}.getOrDefault(emptyList())
 // endregion

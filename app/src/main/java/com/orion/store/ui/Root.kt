@@ -639,6 +639,7 @@ private fun Overlays(vm: MainViewModel) {
     if (o(Overlay.RELEASE_NOTES)) ReleaseNotesSheet(vm) { vm.close(Overlay.RELEASE_NOTES) }
     if (o(Overlay.FAQ)) FaqSheet(vm) { vm.close(Overlay.FAQ) }
     if (o(Overlay.SUBMISSION)) SubmissionSheet(vm) { vm.close(Overlay.SUBMISSION) }
+    if (o(Overlay.QA_ARENA)) QaArenaSheet(vm) { vm.close(Overlay.QA_ARENA) }
     if (o(Overlay.AD_DONATION)) AdDonationSheet(vm) { vm.close(Overlay.AD_DONATION) }
     if (vm.welcomeOpen) WelcomeSheet(vm)
     if (o(Overlay.CUSTOM_BUNDLE)) CustomBundleSheet(vm) { vm.close(Overlay.CUSTOM_BUNDLE) }

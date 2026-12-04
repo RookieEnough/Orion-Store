@@ -197,6 +197,9 @@ private fun Filters(vm: MainViewModel, ts: TabViewState, cats: List<String>, cou
             }
             // TV remotes cannot pull to refresh, so the button shows on modern too
             if (!modern || Device.isTv) IconButton(vm::reload, enabled = !vm.refreshing) { if (vm.refreshing) LoadingIndicator(Modifier.size(24.dp)) else Icon(Sym.Refresh, stringResource(R.string.common_refresh)) }
+            TextButton({ vm.haptic(H.SELECTION); vm.open(Overlay.QA_ARENA) }, shapes = ButtonDefaults.shapes()) {
+                Icon(Sym.Science, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("QA")
+            }
             vm.submissionCooldown?.let { AssistChip({}, { Text(it) }, leadingIcon = { Icon(Sym.Schedule, null, Modifier.size(16.dp)) }, enabled = false) }
                 ?: TextButton({ vm.open(Overlay.SUBMISSION) }, shapes = ButtonDefaults.shapes()) {
                     Icon(Sym.AddCircleOutline, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.store_submit_app))
