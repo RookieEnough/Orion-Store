@@ -1618,6 +1618,7 @@ private val LANG_CHOICES = listOf(
     LangChoice("en", "EN", "English", "English"),
     LangChoice("fil", "FIL", "Tagalog · Filipino", "Pilipinas"),
     LangChoice("es", "ES", "Español", "España · Latinoamérica"),
+    LangChoice("pt-BR", "BR", "Português (Brasil)", "Brasil · Portuguese"),
     LangChoice("fr", "FR", "Français", "France · International"),
     LangChoice("hi", "हि", "हिन्दी", "भारत · Hindi"),
     LangChoice("ja", "あ", "日本語", "日本 · Japanese"),
