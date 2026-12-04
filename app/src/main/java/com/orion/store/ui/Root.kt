@@ -696,7 +696,18 @@ private fun Overlays(vm: MainViewModel) {
     vm.installIssue?.let { i ->
         fun close() { vm.installIssue = null }
         AlertDialog(::close, icon = { Icon(Sym.ErrorOutline, null) }, title = { Text(i.title) },
-            text = { Text(i.text, Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) },
+            text = {
+                Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(i.text)
+                    if (i.uninstall != null && i.retry != null) {
+                        TextButton({ close(); vm.exportApk(i.app, i.retry) }) {
+                            Icon(Sym.SaveAlt, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.detail_export_apk_to_downloads))
+                        }
+                    }
+                }
+            },
             confirmButton = {
                 if (i.uninstall != null) TextButton({ close(); vm.tracker.uninstall(i.uninstall) }) { Text(stringResource(R.string.root_uninstall_current)) }
                 else TextButton(::close) { Text(stringResource(R.string.root_got_it)) }
