@@ -1319,3 +1319,104 @@ private fun ModeCard(title: String, desc: String, icon: ImageVector, shape: Roun
 private fun iconPreview(url: String): (@Composable () -> Unit)? = url.trim().takeIf { it.startsWith("http") }?.let { u ->
     { AsyncImage(sanitizeGitHubImageUrl(u), stringResource(R.string.community_icon_preview), Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop) }
 }
+
+@Composable
+fun OnDemandMarketSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismiss) {
+    val cs = MaterialTheme.colorScheme; val s = LocalS.current
+    var tab by remember { mutableIntStateOf(0) }
+    var name by remember(vm.onDemandPrefill) { mutableStateOf(vm.onDemandPrefill) }
+    var pkg by remember { mutableStateOf("") }
+    var repo by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var listings by remember { mutableStateOf<List<OnDemandListing>>(emptyList()) }
+    var boardLoading by remember { mutableStateOf(false) }
+    var boardLoaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(tab) {
+        if (tab == 1 && !boardLoaded) {
+            boardLoading = true
+            listings = withContext(Dispatchers.IO) {
+                runCatching { parseOnDemandIssues(Net.text("https://api.github.com/repos/RookieEnough/Orion-Store/issues?labels=on-demand&state=open&per_page=30", noStore = true)) }
+                    .getOrDefault(emptyList())
+            }
+            boardLoading = false; boardLoaded = true
+        }
+    }
+
+    SheetTitle("OnDemand Market", Sym.AutoAwesome)
+    Text("Request apps you want to see in Orion Store, or browse community requests as a developer.",
+        Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+        SegmentedButton(tab == 0, { tab = 0; vm.haptic(H.SELECTION) }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Request App") }
+        SegmentedButton(tab == 1, { tab = 1; vm.haptic(H.SELECTION) }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Dev Board") }
+    }
+    Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (tab == 0) {
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("App name") },
+                placeholder = { Text("e.g. LocalSend") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+            OutlinedTextField(pkg, { pkg = it }, Modifier.fillMaxWidth(), label = { Text("Package ID (optional)") },
+                placeholder = { Text("org.localsend.localsend_app") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+            OutlinedTextField(repo, { repo = it }, Modifier.fillMaxWidth(), label = { Text("GitHub / Source URL (optional)") },
+                placeholder = { Text("https://github.com/...") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+            OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Notes (optional)") },
+                placeholder = { Text("Why this app would be useful...") }, minLines = 2, maxLines = 4, shape = RoundedCornerShape(16.dp))
+            Button({
+                val clean = name.trim()
+                if (clean.isEmpty()) return@Button
+                vm.haptic(H.SUCCESS)
+                val demand = vm.addAppDemand(clean, pkg, repo, notes)
+                vm.tracker.open(onDemandIssueUrl(demand))
+                vm.toast("Watching for ${demand.name} in catalog updates")
+                name = ""; pkg = ""; repo = ""; notes = ""
+            }, modifier = Modifier.fillMaxWidth().height(50.dp), enabled = name.isNotBlank(), shapes = ButtonDefaults.shapes()) {
+                Icon(Sym.AddCircleOutline, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                Text("Watch & Post Request")
+            }
+            if (s.requestedApps.isNotEmpty()) {
+                Text("Watching (${s.requestedApps.size})", Modifier.padding(top = 8.dp, start = 4.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                s.requestedApps.forEachIndexed { i, d ->
+                    val sub = listOfNotNull(d.packageName.takeIf { it.isNotBlank() }, d.repoUrl.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { "Notifies you when added" }
+                    SegmentedListItem(ListItemDefaults.segmentedShapes(i, s.requestedApps.size), colors = ListItemDefaults.segmentedColors(containerColor = cs.surfaceContainerHigh),
+                        leadingContent = { IconBox(Sym.Notifications, cs.primary) },
+                        trailingContent = { IconButton({ vm.haptic(H.LIGHT); vm.removeAppDemand(d.id) }) { Icon(Sym.Close, "Remove") } },
+                        supportingContent = { Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis) }) {
+                        Text(d.name, style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+        } else {
+            if (boardLoading) {
+                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(32.dp)) }
+            } else if (listings.isEmpty()) {
+                EmptyState(Sym.TravelExplore, "No open OnDemand requests yet", "Requests posted with the on-demand label appear here for developers.")
+            } else {
+                listings.forEachIndexed { i, item ->
+                    val sub = listOfNotNull(item.packageName.takeIf { it.isNotBlank() }, item.repoUrl.takeIf { it.isNotBlank() }, "+${item.votes} votes").joinToString(" · ")
+                    Surface(shape = ListItemDefaults.segmentedShapes(i, listings.size).shape, color = cs.surfaceContainerHigh) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                    if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (item.issueUrl.isNotEmpty()) IconButton({ vm.haptic(H.SELECTION); vm.tracker.open(item.issueUrl) }) {
+                                    Icon(Sym.OpenInNew, "Open request")
+                                }
+                            }
+                            if (item.notes.isNotEmpty()) Text(item.notes, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            FilledTonalButton({
+                                vm.haptic(H.SELECTION)
+                                onDismiss()
+                                vm.open(Overlay.SUBMISSION)
+                            }, shapes = ButtonDefaults.shapes()) {
+                                Icon(Sym.AddCircleOutline, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
+                                Text("Build & Submit to Orion")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

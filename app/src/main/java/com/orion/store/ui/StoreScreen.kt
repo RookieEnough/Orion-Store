@@ -109,8 +109,16 @@ fun StoreTab(vm: MainViewModel, platform: String, contentPadding: PaddingValues)
                 when {
                     vm.loading || !vm.tabReady -> item("loading", span = full) { StoreSkeleton(modern) }
                     list.isEmpty() -> item("empty", span = full) {
-                        EmptyState(if (ts.filterFavorites) Sym.HeartBroken else Sym.SearchOff, if (ts.filterFavorites) stringResource(R.string.store_no_favorites_found) else stringResource(R.string.store_no_apps_found, platform),
-                            if (ts.filterFavorites) stringResource(R.string.store_long_press_any_app_card_or) else null)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            EmptyState(if (ts.filterFavorites) Sym.HeartBroken else Sym.SearchOff, if (ts.filterFavorites) stringResource(R.string.store_no_favorites_found) else stringResource(R.string.store_no_apps_found, platform),
+                                if (ts.filterFavorites) stringResource(R.string.store_long_press_any_app_card_or) else null)
+                            if (!ts.filterFavorites && ts.query.isNotBlank()) {
+                                FilledTonalButton({ vm.haptic(H.SELECTION); vm.openOnDemand(ts.query) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(top = 4.dp)) {
+                                    Icon(Sym.AutoAwesome, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                                    Text("Request \"${ts.query.trim()}\" in OnDemand")
+                                }
+                            }
+                        }
                     }
                     modern && modernHome.isNotEmpty() && vm.showModernHome() && !vm.showAllSorted && vm.expandedView == null ->
                         modernHome.forEachIndexed { i, c -> storeCollection(vm, c, i) }
@@ -197,6 +205,9 @@ private fun Filters(vm: MainViewModel, ts: TabViewState, cats: List<String>, cou
             }
             // TV remotes cannot pull to refresh, so the button shows on modern too
             if (!modern || Device.isTv) IconButton(vm::reload, enabled = !vm.refreshing) { if (vm.refreshing) LoadingIndicator(Modifier.size(24.dp)) else Icon(Sym.Refresh, stringResource(R.string.common_refresh)) }
+            TextButton({ vm.haptic(H.SELECTION); vm.openOnDemand() }, shapes = ButtonDefaults.shapes()) {
+                Icon(Sym.AutoAwesome, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("OnDemand")
+            }
             vm.submissionCooldown?.let { AssistChip({}, { Text(it) }, leadingIcon = { Icon(Sym.Schedule, null, Modifier.size(16.dp)) }, enabled = false) }
                 ?: TextButton({ vm.open(Overlay.SUBMISSION) }, shapes = ButtonDefaults.shapes()) {
                     Icon(Sym.AddCircleOutline, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.store_submit_app))
