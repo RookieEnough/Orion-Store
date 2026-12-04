@@ -1324,4 +1324,16 @@ class LogicTest {
         assertEquals("pm enable com.miui.analytics", cmds[2])
         assertEquals("cmd package install-existing --user 0 com.miui.analytics", cmds[3])
     }
+
+    @Test
+    fun `mergeReleases prepends newer direct tags without duplicating mirror entries`() {
+        val mirror = listOf(CatalogProcessor.Release(tag = "v0.1.2", name = "0.1.2", prerelease = false, date = "2026-01-01", assets = emptyList()))
+        val direct = listOf(
+            CatalogProcessor.Release(tag = "v0.1.3", name = "0.1.3", prerelease = false, date = "2026-01-02", assets = emptyList()),
+            CatalogProcessor.Release(tag = "V0.1.2", name = "0.1.2-direct", prerelease = false, date = "2026-01-01", assets = emptyList()),
+        )
+        val merged = CatalogProcessor.mergeReleases(mirror, direct)
+        assertEquals(listOf("v0.1.3", "v0.1.2"), merged.map { it.tag })
+        assertEquals("0.1.2", merged[1].name)
+    }
 }

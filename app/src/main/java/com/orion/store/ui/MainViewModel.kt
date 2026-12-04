@@ -873,7 +873,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return inspectUrl(refreshed)
         }
         if (app.id.startsWith("shizu:") || app.id.startsWith("magisk:") || appRepo(app) == null) return null
-        val resolved = resolveReleases(app) ?: return null
+        val resolved = resolveReleases(app, allowDirectFallback = true) ?: return null
         applyResolved(mapOf(resolved.id to resolved))
         return inspectUrl(resolved)
     }
@@ -883,9 +883,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * so all the version / architecture / stream logic stays in one place. Null when the repo has
      * no releases or the tier could not be reached.
      */
-    private suspend fun resolveReleases(app: AppItem): AppItem? {
-        val repoPath = appRepo(app)?.repoPath ?: return null
-        val releases = runCatching { repo.releasesFor(repoPath) }.getOrDefault(emptyList())
+    private suspend fun resolveReleases(app: AppItem, allowDirectFallback: Boolean = false): AppItem? {
+        val src = appRepo(app) ?: return null
+        val repoPath = src.repoPath
+        val mirrorReleases = runCatching { repo.releasesFor(repoPath) }.getOrDefault(emptyList())
+        val releases = if (src.provider == "github" && (mirrorReleases.isEmpty() || allowDirectFallback)) {
+            val direct = runCatching { Orbit.githubWebReleases(repoPath, allowZip = false) }.getOrDefault(emptyList())
+            CatalogProcessor.mergeReleases(mirrorReleases, direct)
+        } else {
+            mirrorReleases
+        }
         if (releases.isEmpty()) return null
         val keyed = (CatalogProcessor.mirrorKeys(app) + repoPath.lowercase()).distinct().associateWith { releases }
         val resolved = withContext(Dispatchers.Default) { CatalogProcessor.processItem(app, keyed) }
@@ -1702,7 +1709,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } else if (!current.id.startsWith("shizu:") && !current.id.startsWith("magisk:") && appRepo(current) != null && (current.availableVersions.isEmpty() || current.id !in resolvedInSession)) viewModelScope.launch {
             resolvingVersionId = current.id
             try {
-                val resolved = resolveReleases(current) ?: return@launch
+                val resolved = resolveReleases(current, allowDirectFallback = true) ?: return@launch
                 applyResolved(mapOf(resolved.id to resolved))
                 scheduleCacheSave()
             } finally {
