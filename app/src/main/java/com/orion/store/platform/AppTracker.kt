@@ -238,10 +238,15 @@ class AppTracker(val ctx: Context) {
         }.getOrDefault(false)
     }
 
+    fun shizukuInstalled(): Boolean = appInfo("moe.shizuku.privileged.api").installed || appInfo("moe.shizuku.privileged.api.sui").installed
+
     suspend fun requestElevated() {
         if (root) return
         try {
-            if (!Shizuku.pingBinder()) throw NativeError(ctx.getString(R.string.apptracker_shizuku_is_not_running_start_shizuku))
+            if (!Shizuku.pingBinder()) {
+                if (!shizukuInstalled()) throw NativeError("Shizuku is not installed. Install Shizuku first to use silent installs and privileged tools.")
+                throw NativeError(ctx.getString(R.string.apptracker_shizuku_is_not_running_start_shizuku))
+            }
             if (Shizuku.checkSelfPermission() == GRANTED) return
             val ok = suspendCancellableCoroutine { c ->
                 val l = object : Shizuku.OnRequestPermissionResultListener {
