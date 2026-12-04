@@ -34,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -325,37 +326,48 @@ private fun OrbitBar(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box {
-                FilledTonalIconButton({ sortMenu = true }, Modifier.size(40.dp)) { Icon(Sym.SwapVert, stringResource(R.string.orbit_sort_by_arg, stringResource(sort.labelRes))) }
-                DropdownMenu(sortMenu, { sortMenu = false }, shape = RoundedCornerShape(20.dp)) {
-                    Text(stringResource(R.string.orbit_sort_by), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-                    OrbitSort.entries.forEach { o ->
-                        val on = sort == o
-                        DropdownMenuItem({ Text(stringResource(o.labelRes), fontWeight = if (on) FontWeight.Bold else null) }, { onSort(o); sortMenu = false }, leadingIcon = { RadioButton(on, null) })
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box {
+                    FilledTonalIconButton({ sortMenu = true }, Modifier.size(40.dp)) { Icon(Sym.SwapVert, stringResource(R.string.orbit_sort_by_arg, stringResource(sort.labelRes))) }
+                    DropdownMenu(sortMenu, { sortMenu = false }, shape = RoundedCornerShape(20.dp)) {
+                        Text(stringResource(R.string.orbit_sort_by), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                        OrbitSort.entries.forEach { o ->
+                            val on = sort == o
+                            DropdownMenuItem({ Text(stringResource(o.labelRes), fontWeight = if (on) FontWeight.Bold else null) }, { onSort(o); sortMenu = false }, leadingIcon = { RadioButton(on, null) })
+                        }
                     }
                 }
+                FilledTonalIconButton({ vm.haptic(H.SELECTION); onSources() }, Modifier.size(40.dp)) { Icon(Sym.Info, stringResource(R.string.orbit_sources_orion_can_read)) }
+                VerticalDivider(Modifier.padding(start = 4.dp).height(26.dp), color = cs.outlineVariant)
             }
-            FitPill(stringResource(R.string.myapps_select_all), allOn) { vm.haptic(H.SELECTION); onAll() }
-            if (updates > 0) FitPill(if (updates == 1) stringResource(R.string.orbit_one_up) else stringResource(R.string.orbit_updates_up, updates), updatesOnly) { vm.haptic(H.SELECTION); onToggleUpdates() }
-            FitPill(if (pickedSources.isEmpty()) stringResource(R.string.xtra_sources) else stringResource(R.string.orbit_sources_count, pickedSources.size), pickedSources.isNotEmpty(), sources.isNotEmpty()) { vm.haptic(H.SELECTION); box = "src" }
-            FitPill(if (pickedTags.isEmpty()) stringResource(R.string.guide_tags) else stringResource(R.string.orbit_tags_count, pickedTags.size), pickedTags.isNotEmpty(), tags.isNotEmpty()) { vm.haptic(H.SELECTION); box = "tag" }
-            FilledTonalIconButton({ vm.haptic(H.SELECTION); onSources() }, Modifier.size(40.dp)) { Icon(Sym.Info, stringResource(R.string.orbit_sources_orion_can_read)) }
+            Row(
+                Modifier.weight(1f).clipToBounds().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Spacer(Modifier.width(2.dp))
+                OrbitPill(stringResource(R.string.myapps_select_all), allOn) { vm.haptic(H.SELECTION); onAll() }
+                if (updates > 0) OrbitPill(if (updates == 1) stringResource(R.string.orbit_one_up) else stringResource(R.string.orbit_updates_up, updates), updatesOnly) { vm.haptic(H.SELECTION); onToggleUpdates() }
+                OrbitPill(if (pickedSources.isEmpty()) stringResource(R.string.xtra_sources) else stringResource(R.string.orbit_sources_count, pickedSources.size), pickedSources.isNotEmpty(), sources.isNotEmpty()) { vm.haptic(H.SELECTION); box = "src" }
+                OrbitPill(if (pickedTags.isEmpty()) stringResource(R.string.guide_tags) else stringResource(R.string.orbit_tags_count, pickedTags.size), pickedTags.isNotEmpty(), tags.isNotEmpty()) { vm.haptic(H.SELECTION); box = "tag" }
+                Spacer(Modifier.width(8.dp))
+            }
         }
     }
     if (box == "src") PickBox(stringResource(R.string.xtra_sources), sources.map { it.label to sourceIcon(it) }, pickedSources, { box = "" }, { onSourcesPicked(it); box = "" })
     if (box == "tag") PickBox(stringResource(R.string.guide_tags), tags.map { it to Sym.Sell }, pickedTags, { box = "" }, { onTagsPicked(it); box = "" })
 }
 
-/** One equal slice of the filter row so Sort, pills, and Sources help fill the bar cleanly without horizontal scrolling. */
+/** Intrinsic-width filter pill so every Orbit filter renders its full label inside the edge-to-edge scroller without ellipsis. */
 @Composable
-private fun RowScope.FitPill(label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+private fun OrbitPill(label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Surface(Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(20.dp), color = when {
+    Surface(Modifier.height(40.dp), shape = Pill, color = when {
         !enabled -> cs.surfaceContainer; on -> cs.secondaryContainer; else -> cs.surfaceContainerHigh
     }) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)).clickable(enabled) { onClick() }.padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, color = if (enabled) if (on) cs.onSecondaryContainer else cs.onSurface else cs.onSurface.copy(alpha = .38f))
+        Box(Modifier.fillMaxHeight().clip(Pill).clickable(enabled) { onClick() }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+            Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge, color = if (enabled) if (on) cs.onSecondaryContainer else cs.onSurface else cs.onSurface.copy(alpha = .38f))
         }
     }
 }

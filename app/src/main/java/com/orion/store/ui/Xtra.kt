@@ -167,11 +167,20 @@ fun GuardianSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismi
     val loadDbFailMsg = stringResource(R.string.xtra_failed_to_load_debloat_database)
     val copyFailMsg = stringResource(R.string.xtra_failed_to_copy)
     val shizukuDeniedMsg = stringResource(R.string.xtra_shizuku_permission_denied)
+    val missingPkgMsg = stringResource(R.string.apptracker_missing_package_name)
     var tab by rememberSaveable { mutableStateOf("permissions") }
     var apps by remember { mutableStateOf(emptyList<RiskyApp>()) }; var sysApps by remember { mutableStateOf(emptyList<SysApp>()) }
     var dCache by remember { mutableStateOf<List<RiskyApp>?>(null) }; var sCache by remember { mutableStateOf<List<SysApp>?>(null) }
-    var accepted by remember { mutableStateOf(vm.flag("debloat") != null) }; var loading by remember { mutableStateOf(true) }; var msgIdx by remember { mutableIntStateOf(0) }
-    var error by remember { mutableStateOf("") }; var processing by remember { mutableStateOf<String?>(null) }
+    var accepted by remember { mutableStateOf(vm.flag("debloat") != null) }
+    var loadingApps by remember { mutableStateOf(true) }; var loadingSys by remember { mutableStateOf(false) }
+    var msgIdx by remember { mutableIntStateOf(0) }
+    var appsError by remember { mutableStateOf("") }; var sysError by remember { mutableStateOf("") }
+    val loading = if (tab == "debloater") loadingSys else loadingApps
+    val error = if (tab == "debloater") sysError else appsError
+    var appsJob by remember { mutableStateOf<Job?>(null) }
+    var sysJob by remember { mutableStateOf<Job?>(null) }
+    var uadJob by remember { mutableStateOf<Job?>(null) }
+    var processing by remember { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }; var filter by rememberSaveable { mutableStateOf("all") }
     var uad by remember { mutableStateOf<Map<String, Uad>>(emptyMap()) }; var info by remember { mutableStateOf<SysApp?>(null) }
     var permApp by remember { mutableStateOf<String?>(null) }; var surgeApp by remember { mutableStateOf<RiskyApp?>(null) }
@@ -179,21 +188,41 @@ fun GuardianSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismi
     fun ask(msg: String, action: suspend () -> Unit) { confirm = msg to action }
 
     suspend fun fetchApps() {
-        loading = true
+        loadingApps = true; appsError = ""
         try { tracker.riskyApps().sortedByDescending { it.permissions.size }.let { apps = it; dCache = it } }
-        catch (e: Exception) { error = e.message ?: ctx.getString(R.string.xtra_failed_to_scan_packages) } finally { loading = false }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { appsError = e.message ?: ctx.getString(R.string.xtra_failed_to_scan_packages) } finally { loadingApps = false }
     }
     suspend fun fetchSystemApps() {
-        loading = true
+        loadingSys = true; sysError = ""
         try { tracker.systemApps().sortedWith(compareBy<SysApp> { it.isInstalled }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }).let { sysApps = it; sCache = it } }
-        catch (e: Exception) { error = e.message ?: ctx.getString(R.string.xtra_failed_to_fetch_system_apps) } finally { loading = false }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { sysError = e.message ?: ctx.getString(R.string.xtra_failed_to_fetch_system_apps) } finally { loadingSys = false }
     }
 
-    LaunchedEffect(tab, accepted) {
+    LaunchedEffect(tab) {
         if (tab == "debloater") {
-            if (uad.isEmpty()) launch { runCatching { parseUad(Net.text(UAD_URL)) }.onSuccess { uad = it }.onFailure { toast.show(loadDbFailMsg, true) } }
-            sCache?.let { sysApps = it; loading = false } ?: fetchSystemApps()
-        } else dCache?.let { apps = it; loading = false } ?: fetchApps()
+            if (uad.isEmpty() && uadJob?.isActive != true) {
+                uadJob = scope.launch {
+                    try { uad = withContext(Dispatchers.IO) { parseUad(Net.text(UAD_URL)) } }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { toast.show(loadDbFailMsg, true) }
+                }
+            }
+            val cached = sCache
+            if (cached != null) {
+                sysApps = cached; sysError = ""; loadingSys = false
+            } else if (sysJob?.isActive != true) {
+                sysJob = scope.launch { fetchSystemApps() }
+            }
+        } else {
+            val cached = dCache
+            if (cached != null) {
+                apps = cached; appsError = ""; loadingApps = false
+            } else if (appsJob?.isActive != true) {
+                appsJob = scope.launch { fetchApps() }
+            }
+        }
     }
     LaunchedEffect(loading) { while (loading) { delay(1500); msgIdx = (msgIdx + 1) % LOADING_TEXTS.size } }
 
@@ -202,21 +231,28 @@ fun GuardianSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismi
     fun revoke(pkg: String, perm: String) = ask(ctx.getString(R.string.xtra_revoke_app_might_crash, cleanPermName(perm))) {
         processing = pkg
         try { tracker.requestElevated(); tracker.revokePermission(pkg, perm); vm.haptic(H.SUCCESS); toast.show(ctx.getString(R.string.xtra_permission_revoked)); dCache = null; delay(500); fetchApps() }
+        catch (e: CancellationException) { throw e }
         catch (e: Exception) { toast.show(e.message ?: ctx.getString(R.string.xtra_revoke_failed), true) } finally { processing = null }
     }
 
     fun extract(pkg: String) = scope.launch {
         processing = pkg
         try { toast.show(ctx.getString(R.string.xtra_extracted, tracker.extractApk(pkg).substringAfterLast('/'))) }
+        catch (e: CancellationException) { throw e }
         catch (e: Exception) { toast.show(e.message ?: ctx.getString(R.string.xtra_extraction_failed), true) } finally { processing = null }
     }
 
     // The info dialog is the confirmation: it shows what the app does and how risky removing it is
     fun toggle(a: SysApp) = scope.launch {
-        processing = a.packageName
+        val pkg = AppTracker.validateDebloatPackage(a.packageName)
+        if (pkg == null) {
+            vm.haptic(H.ERROR); toast.show(missingPkgMsg, true)
+            return@launch
+        }
+        processing = pkg
         try {
             tracker.requestElevated()
-            val uninstalled = tracker.toggleSystemApp(a.packageName, !a.isInstalled)
+            val uninstalled = tracker.toggleSystemApp(pkg, !a.isInstalled)
             vm.haptic(H.SUCCESS)
             toast.show(
                 when {
@@ -266,7 +302,7 @@ fun GuardianSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismi
             // Connected button group: the three tools are one exclusive choice
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
                 modes.forEachIndexed { i, m ->
-                    ToggleButton(tab == m.id, { vm.haptic(H.SELECTION); tab = m.id; error = "" }, Modifier.weight(1f).semantics { role = Role.RadioButton },
+                    ToggleButton(tab == m.id, { vm.haptic(H.SELECTION); tab = m.id; if (m.id == "debloater") sysError = "" else appsError = "" }, Modifier.weight(1f).semantics { role = Role.RadioButton },
                         shapes = when (i) { 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes(); modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes(); else -> ButtonGroupDefaults.connectedMiddleButtonShapes() }) {
                         Icon(m.icon, null, Modifier.size(ToggleButtonDefaults.IconSize)); Spacer(Modifier.width(8.dp)); Text(m.label, maxLines = 1)
                     }

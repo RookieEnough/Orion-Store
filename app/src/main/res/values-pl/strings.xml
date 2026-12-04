@@ -2965,4 +2965,9 @@
     <string name="guide_auto_clean_cache_desc">Automatycznie czyść pamięć podręczną aplikacji po otwarciu jej strony przez Shizuku lub root albo uruchom czyszczenie całego urządzenia przez ułatwienia dostępu z podglądem postępu na żywo.</string>
     <string name="vm_downgrade_title">Aplikacja %1$s jest starsza niż zainstalowana wersja</string>
     <string name="vm_downgrade_body">Pobrany plik APK o kodzie wersji %1$d jest starszy niż wersja na telefonie, %2$d. Android blokuje instalację starszej wersji, dopóki nie odinstalujesz obecnej aplikacji.</string>
+    <string name="ai_provider_note_aimlapi">Modele czatu z wielu laboratoriów, jeden klucz</string>
+    <string name="apptracker_missing_package_name">Ta aplikacja nie ma prawidłowej nazwy pakietu, więc nie można jej zmienić.</string>
+    <string name="apptracker_restore_blocked_shizuku">Android zablokował przywrócenie %1$s przez Shizuku. Włącz aplikację ponownie w Ustawieniach systemu lub użyj trybu Root.</string>
+    <string name="detail_other_sources">Inne źródła</string>
+    <string name="cat_browsers">Przeglądarki</string>
 </resources>

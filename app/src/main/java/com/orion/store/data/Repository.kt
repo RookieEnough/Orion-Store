@@ -445,14 +445,17 @@ private val NOT_A_FORK = ForkInfo("", "", null)
  *  session, a "not a fork" answer too, so reopening a page costs nothing. Null when it isn't a fork or the host didn't answer. */
 suspend fun fetchForkOf(app: AppItem, githubToken: String): ForkInfo? {
     val r = appRepo(app) ?: return null
+    val dom = r.domain?.ifBlank { null } ?: "codeberg.org"
     val (url, host) = when (r.provider) {
         "github" -> "https://api.github.com/repos/${r.repoPath}" to "https://github.com"
         "gitlab" -> "https://${r.domain}/api/v4/projects/${java.net.URLEncoder.encode(r.repoPath, "UTF-8")}" to "https://${r.domain}"
-        else -> "https://codeberg.org/api/v1/repos/${r.repoPath}" to "https://codeberg.org"
+        else -> "https://$dom/api/v1/repos/${r.repoPath}" to "https://$dom"
     }
     forkCache[url]?.let { return it.takeIf { it !== NOT_A_FORK } }
     val h = if (r.provider == "github" && githubToken.isNotEmpty()) mapOf("Authorization" to "Bearer $githubToken") else emptyMap()
-    val body = runCatching { if (r.provider == "gitlab") GitlabPace.text(url, h) else Net.text(url, h) }.getOrNull() ?: return null
+    val body = runCatching { if (r.provider == "gitlab") GitlabPace.text(url, h) else Net.text(url, h) }
+        .recoverCatching { e -> if (e is HttpError && (e.code == 401 || e.code == 403) && h.isNotEmpty()) Net.text(url) else throw e }
+        .getOrNull() ?: return null
     val o = runCatching { json.parseToJsonElement(body) as kotlinx.serialization.json.JsonObject }.getOrNull() ?: return null
     fun kotlinx.serialization.json.JsonObject.s(k: String) = (get(k) as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
     fun kotlinx.serialization.json.JsonObject.n(k: String) = (get(k) as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
@@ -465,11 +468,75 @@ suspend fun fetchForkOf(app: AppItem, githubToken: String): ForkInfo? {
     return info
 }
 
+private fun extractDivByClass(html: String, className: String): String? {
+    val bodyIdx = Regex("""class=["'][^"']*\b${Regex.escape(className)}\b[^"']*["'][^>]*>""", RegexOption.IGNORE_CASE).find(html)
+        ?.let { m -> html.indexOf('>', m.range.first).takeIf { it >= 0 }?.plus(1) } ?: return null
+    val openDiv = Regex("""<div\b[^>]*>""", RegexOption.IGNORE_CASE)
+    val closeDiv = Regex("""</div>""", RegexOption.IGNORE_CASE)
+    var depth = 1
+    var pos = bodyIdx
+    while (pos < html.length && depth > 0) {
+        val nextOpen = openDiv.find(html, pos)
+        val nextClose = closeDiv.find(html, pos) ?: break
+        if (nextOpen != null && nextOpen.range.first < nextClose.range.first) {
+            depth++
+            pos = nextOpen.range.last + 1
+        } else {
+            depth--
+            if (depth == 0) {
+                val inner = html.substring(bodyIdx, nextClose.range.first)
+                return cleanNotes(inner).takeIf { it.isNotEmpty() }
+            }
+            pos = nextClose.range.last + 1
+        }
+    }
+    return null
+}
+
+/** Extracts the release body HTML block from a public GitHub release web page when API calls hit rate limits. */
+internal fun extractGithubWebReleaseNotes(html: String): String? = extractDivByClass(html, "markdown-body")
+
 suspend fun fetchReleaseNotes(app: AppItem, tag: String, githubToken: String): String? {
-    val (url, field) = releaseNotesApi(app, tag) ?: return null
+    val api = releaseNotesApi(app, tag)
+    if (api == null) {
+        val repoUrl = app.repoUrl?.trim()?.substringBefore('#').orEmpty()
+        if (repoUrl.startsWith("http", true) && Orbit.sourceOf(repoUrl) == OrbitSource.FDROID) {
+            notesCache[repoUrl]?.let { return it }
+            val html = runCatching { Net.open(repoUrl) }.getOrNull()?.takeIf { it.code in 200..299 && it.body.isNotEmpty() }?.body
+            val fdNotes = html?.let { extractDivByClass(it, "package-whats-new") }
+            if (fdNotes != null) notesCache[repoUrl] = fdNotes
+            return fdNotes
+        }
+        return null
+    }
+    val (url, field) = api
     notesCache[url]?.let { return it }
+    val r = appRepo(app)
     val h = if ("api.github.com" in url && githubToken.isNotEmpty()) mapOf("Authorization" to "Bearer $githubToken") else emptyMap()
-    val raw = if ("gitlab" in url) runCatching { GitlabPace.text(url, h) }.getOrNull() else runCatching { Net.text(url, h) }.getOrNull()
-    return raw?.let { runCatching { cleanNotes(CatalogProcessor.str((json.parseToJsonElement(it) as kotlinx.serialization.json.JsonObject)[field]).orEmpty()) }.getOrNull() }
-        ?.also { notesCache[url] = it }
+    suspend fun fetchApi(apiUrl: String): String? {
+        val raw = runCatching { if ("gitlab" in apiUrl) GitlabPace.text(apiUrl, h) else Net.text(apiUrl, h) }
+            .recoverCatching { e ->
+                if (e is HttpError && (e.code == 401 || e.code == 403) && h.isNotEmpty()) Net.text(apiUrl) else throw e
+            }.getOrNull() ?: return null
+        return runCatching {
+            cleanNotes(CatalogProcessor.str((json.parseToJsonElement(raw) as kotlinx.serialization.json.JsonObject)[field]).orEmpty())
+        }.getOrNull()
+    }
+    fetchApi(url)?.let { notesCache[url] = it; return it }
+    val altTag = if (tag.startsWith("v", ignoreCase = true)) tag.drop(1) else "v$tag"
+    releaseNotesApi(app, altTag)?.first?.let { altUrl ->
+        fetchApi(altUrl)?.let { notesCache[url] = it; return it }
+    }
+    if (r?.provider == "github") {
+        for (tryTag in listOf(tag, altTag).distinct()) {
+            val webUrl = "https://github.com/${r.repoPath}/releases/tag/${enc(tryTag).replace("%2F", "/")}"
+            val html = runCatching { Net.open(webUrl) }.getOrNull()?.takeIf { it.code in 200..299 && it.body.isNotEmpty() }?.body
+            val parsed = html?.let(::extractGithubWebReleaseNotes)
+            if (parsed != null) {
+                notesCache[url] = parsed
+                return parsed
+            }
+        }
+    }
+    return null
 }

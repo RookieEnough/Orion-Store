@@ -31,8 +31,8 @@ val STREAMS = listOf("Stable", "Beta", "Alpha", "Nightly")
 
 @Serializable data class AppVariant(val arch: String = "", val url: String = "", val size: Long? = null, val name: String = "")
 
-/** [tag]: the release tag it came from, used to fetch its release notes. */
-@Serializable data class VersionOption(val type: String = "Stable", val version: String = "", val date: String = "", val variants: List<AppVariant> = emptyList(), val tag: String = "")
+/** [tag]: the release tag it came from, used to fetch its release notes. [notes]: cleaned release notes when already bundled with the feed. */
+@Serializable data class VersionOption(val type: String = "Stable", val version: String = "", val date: String = "", val variants: List<AppVariant> = emptyList(), val tag: String = "", val notes: String = "")
 
 @Serializable data class AppItem(
     val id: String = "",

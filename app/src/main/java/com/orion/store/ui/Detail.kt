@@ -10,6 +10,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -196,14 +197,14 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
     }
 
     val shown = target ?: app.availableVersions.firstOrNull { it.type == activeStream } ?: app.availableVersions.firstOrNull()
-    // Morphe and other patched builds: their release notes describe the build bot, not the app
-    val notesTag = if (app.patches.isNotEmpty() || listOf(app.name, app.author, app.repoUrl, app.githubRepo, app.gitlabRepo).any { "morphe" in it.orEmpty().lowercase() }) "" else shown?.tag.orEmpty()
+    val directNotes = shown?.notes?.takeIf { it.isNotBlank() } ?: app.releaseNotes?.takeIf { it.isNotBlank() }
+    val notesTag = (shown?.tag?.takeIf { it.isNotBlank() } ?: shown?.version?.takeIf { it.isNotBlank() && !it.equals("Latest", true) }).orEmpty()
     // Fetched as the page opens, not when the row scrolls in; null while loading, NOTES_FAILED when the call failed.
-    // Relay / Magisk items may supply direct releaseNotes already.
-    val fetchedNotes by produceState<String?>(null, app.id, notesTag) {
-        value = if (!app.releaseNotes.isNullOrBlank() || notesTag.isEmpty()) null else fetchReleaseNotes(app, notesTag, s.githubToken) ?: NOTES_FAILED
+    // Catalog patches (explicit patch recipes) skip generic build-bot tag lookups unless notes are already bundled.
+    val fetchedNotes by produceState<String?>(null, app.id, notesTag, directNotes) {
+        value = if (directNotes != null || notesTag.isEmpty() || app.patches.isNotEmpty()) null else fetchReleaseNotes(app, notesTag, s.githubToken) ?: NOTES_FAILED
     }
-    val notes = app.releaseNotes?.takeIf { it.isNotBlank() } ?: fetchedNotes
+    val notes = directNotes ?: fetchedNotes
     // Asked of the repo's host once per session: a fork shows where it came from
     val fork by produceState<ForkInfo?>(null, app.id, sourceRepoUrl(app)) { value = fetchForkOf(app, s.githubToken) }
     // Anything that ends up as an APK on this phone can be read first: a downloaded file, the installed copy, or the direct link
@@ -346,11 +347,17 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                         }
                         TRACK_ONLY_TAG in app.tags && ready == null -> Main(Sym.Visibility, stringResource(R.string.guide_track_only)) { app.repoUrl?.let { vm.tracker.open(it) } }
                         else -> {
+                            val offerOpt = preferredVersionOption(app, activeStream)
                             val (icon, label) = when {
                                 unavailable -> Sym.Block to stringResource(R.string.detail_currently_unavailable)
                                 fallback -> Sym.Code to stringResource(R.string.detail_view_on_github)
                                 external -> Sym.OpenInNew to stringResource(R.string.detail_get_from_source)
-                                needsUpdate -> Sym.SystemUpdate to "v${local.orEmpty().removePrefix("v")} → v${(preferredVersionOption(app, activeStream)?.displayVersion() ?: preferredVersion(app, activeStream)).removePrefix("v")}"
+                                needsUpdate -> Sym.SystemUpdate to formatUpdateTransition(
+                                    local,
+                                    offerOpt?.displayVersion() ?: preferredVersion(app, activeStream),
+                                    s.installedBuilds[app.id],
+                                    offerOpt?.date.orEmpty(),
+                                )
                                 isMagisk -> Sym.Download to stringResource(R.string.detail_download_zip)
                                 app.platform == Platform.PC -> Sym.DesktopWindows to stringResource(R.string.detail_get_on_pc)
                                 else -> Sym.Download to stringResource(R.string.detail_download)
@@ -363,7 +370,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                                 DropdownMenu(ignoreMenu, { ignoreMenu = false }, shape = RoundedCornerShape(20.dp)) {
                                     Text(stringResource(R.string.detail_ignore_update), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_ignore_for_1_week)) }, { ignore("week") }, leadingIcon = { Icon(Sym.Schedule, null) })
-                                    DropdownMenuItem({ Text(stringResource(R.string.detail_until_next_version)) }, { ignore("version", preferredVersion(app, activeStream)) }, leadingIcon = { Icon(Sym.SkipNext, null) })
+                                    DropdownMenuItem({ Text(stringResource(R.string.detail_until_next_version)) }, { ignore("version", offerOpt?.displayVersion() ?: preferredVersion(app, activeStream)) }, leadingIcon = { Icon(Sym.SkipNext, null) })
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_stay_on_v, local.orEmpty().removePrefix("v"))) }, { ignore("cap", local) }, leadingIcon = { Icon(Sym.Lock, null) })
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_never_show_again)) }, { ignore("never") }, leadingIcon = { Icon(Sym.Block, null) })
                                 }
@@ -545,6 +552,23 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                         leadingContent = { IconBox(Sym.Shield) }, trailingContent = { Icon(Sym.ChevronRight, null) },
                         supportingContent = { Text(stringResource(R.string.detail_check_the_download_against_70_antivirus), maxLines = 1, overflow = TextOverflow.Ellipsis) }) { Text(stringResource(R.string.detail_scan_with_virustotal), style = MaterialTheme.typography.titleMedium) }
                 }
+                val alternatives = remember(app.id, d.apps, d.importedApps, d.orbit) { alternativePackageSources(app, vm.allApps()) }
+                if (alternatives.isNotEmpty()) {
+                    SectionTitle(stringResource(R.string.detail_other_sources), Modifier.padding(top = 20.dp))
+                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                        alternatives.forEachIndexed { idx, alt ->
+                            val altVer = alt.latestVersion.takeIf { it.isNotBlank() && !it.equals("Latest", ignoreCase = true) }?.let { "v${it.removePrefix("v")}" }
+                            val sub = listOfNotNull(alt.author.takeIf { it.isNotBlank() }, sourceRepoUrl(alt)?.substringAfter("://")?.substringAfter('/')?.trimEnd('/'), altVer).joinToString(" · ")
+                            SegmentedListItem({ vm.haptic(H.SELECTION); vm.selectApp(alt, "alternative") }, ListItemDefaults.segmentedShapes(idx, alternatives.size),
+                                colors = ListItemDefaults.segmentedColors(containerColor = cs.surfaceContainer),
+                                leadingContent = { AppIcon(alt, 40.dp) },
+                                trailingContent = { Icon(Sym.ChevronRight, null) },
+                                supportingContent = sub.takeIf { it.isNotEmpty() }?.let { sText -> { Text(sText, maxLines = 1, overflow = TextOverflow.Ellipsis) } }) {
+                                Text(alt.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
             } }
             item("info") { Column(Modifier.reveal(5)) {
                 var open by rememberSaveable { mutableStateOf(false) }
@@ -623,7 +647,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                 Text(stringResource(R.string.detail_select_download_option), style = MaterialTheme.typography.headlineSmallEmphasized)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.detail_target), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant); Spacer(Modifier.width(6.dp))
-                    Text(target?.version ?: app.latestVersion, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold); Spacer(Modifier.width(6.dp))
+                    Text(target?.displayVersion() ?: app.latestVersion.removePrefix("v"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold); Spacer(Modifier.width(6.dp))
                     StreamBadge(target?.type ?: activeStream)
                 }
             }
@@ -638,29 +662,65 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                 if (normalizeArch(raw) != Arch.Unknown) Tag(stringResource(R.string.detail_your_phone), cs.primary)
             }
         }
-        Column(Modifier.weight(1f, false).heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.5f).dp).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        Column(Modifier.weight(1f, false).heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.55f).dp).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
             list2.forEachIndexed { i, (v, c) ->
                 val (compat, rec) = c
                 val displayName = variantLabel(v, allVariants)
                 val sizeStr = v.size?.let(CatalogProcessor::formatSize)
                 val subText = listOfNotNull(
-                    if (rec) stringResource(R.string.detail_recommended_phone) else if (compat) stringResource(R.string.detail_compatible) else stringResource(R.string.detail_may_not_compatible),
+                    if (compat) stringResource(R.string.detail_compatible) else stringResource(R.string.detail_may_not_compatible),
                     sizeStr
                 ).joinToString(" · ")
-                SegmentedListItem({ if (s.lockVariant && s.preferredVariant.isEmpty()) vm.set { it.copy(preferredVariant = v.arch) }; variants = false; action(v.url) }, ListItemDefaults.segmentedShapes(i, list2.size),
+                val shapes = ListItemDefaults.segmentedShapes(i, list2.size)
+                val isTv = "tv" in v.arch.lowercase() || "tv" in displayName.lowercase()
+                SegmentedListItem(
+                    onClick = { if (s.lockVariant && s.preferredVariant.isEmpty()) vm.set { it.copy(preferredVariant = v.arch) }; variants = false; action(v.url) },
+                    shapes = shapes,
+                    modifier = if (rec) Modifier.border(1.5.dp, cs.primary.copy(alpha = 0.45f), shapes.shape) else Modifier,
                     colors = if (rec) ListItemDefaults.segmentedColors(containerColor = cs.primaryContainer, contentColor = cs.onPrimaryContainer) else ListItemDefaults.segmentedColors(containerColor = cs.surfaceContainerHigh),
                     leadingContent = {
-                        val isTv = "tv" in v.arch.lowercase() || "tv" in displayName.lowercase()
-                        Box(Modifier.size(40.dp).clip(if (rec) MaterialShapes.Cookie6Sided.toShape() else CircleShape).background(cs.primary.copy(if (rec) .2f else .1f)), contentAlignment = Alignment.Center) {
-                            Icon(if (isTv) Sym.Tv else Sym.DeveloperBoard, null, tint = cs.primary)
+                        Box(
+                            Modifier.size(42.dp)
+                                .clip(if (rec) MaterialShapes.Cookie6Sided.toShape() else CircleShape)
+                                .background(if (rec) cs.primary else cs.primary.copy(alpha = 0.1f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(if (isTv) Sym.Tv else Sym.DeveloperBoard, null, tint = if (rec) cs.onPrimary else cs.primary)
                         }
                     },
-                    trailingContent = { Icon(Sym.Download, null) },
-                    supportingContent = { Text(subText, maxLines = 1, overflow = TextOverflow.Ellipsis) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(displayName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
-                        if (rec) { Spacer(Modifier.width(6.dp)); Tag(stringResource(R.string.detail_recommended), cs.primary) }
-                    }
+                    trailingContent = {
+                        if (rec) {
+                            Box(Modifier.size(34.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
+                                Icon(Sym.Download, null, Modifier.size(18.dp), tint = cs.onPrimary)
+                            }
+                        } else {
+                            Icon(Sym.Download, null)
+                        }
+                    },
+                    supportingContent = {
+                        if (rec) {
+                            FlowRow(
+                                Modifier.padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Surface(shape = Pill, color = cs.primary, contentColor = cs.onPrimary) {
+                                    Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(Sym.AutoAwesome, null, Modifier.size(12.dp))
+                                        Text(stringResource(R.string.detail_recommended), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                if (sizeStr != null) {
+                                    Text(sizeStr, style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer.copy(alpha = 0.85f))
+                                }
+                            }
+                        } else {
+                            Text(subText)
+                        }
+                    },
+                ) {
+                    Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
             }
         }

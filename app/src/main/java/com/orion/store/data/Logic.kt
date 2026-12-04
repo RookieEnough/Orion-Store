@@ -43,30 +43,48 @@ fun normalizeVersion(v: String?): String {
 fun isComparableVersion(v: String?) = normalizeVersion(v).isNotEmpty()
 
 private val PRERELEASE_TOKEN = Regex("""[-._ ](alpha|a|dev|pre|preview|beta|b|rc|canary|nightly|snapshot|debug)(?:[-._]?(\d+(?:\.\d+)*))?(?:$|[+]|[^a-z])""", RegexOption.IGNORE_CASE)
-private val VERSION_DISPLAY_TOKEN = Regex("""v?(\d+(?:\.\d+)+(?:[-._ ](?:alpha|a|dev|pre|preview|beta|b|rc|canary|nightly|snapshot|debug)(?:[-._]?\d+(?:\.\d+)*)?|[-._]\d+)*)""", RegexOption.IGNORE_CASE)
+private val CUSTOM_DASH_TAG = Regex("""\d+(?:\.\d+)+-([a-z]+(?:[._-]?\d+(?:\.\d+)*)?)(?:$|[-+_\s]|[^a-z0-9.])""", RegexOption.IGNORE_CASE)
+private val NON_PRERELEASE_TAGS = setOf(
+    "universal", "all", "arm", "arm64", "armeabi", "armv7", "arm7", "arm8", "v7a", "v8a",
+    "x86", "x64", "i386", "i686", "amd64", "tv", "androidtv", "fdroid", "foss", "play", "gplay",
+    "gms", "microg", "signed", "unsigned", "release", "android", "windows", "win32", "win64",
+    "linux", "macos", "osx",
+)
+private val VERSION_DISPLAY_TOKEN = Regex("""v?(\d+(?:\.\d+)+(?:[-._ ](?:alpha|a|dev|pre|preview|beta|b|rc|canary|nightly|snapshot|debug)(?:[-._]?\d+(?:\.\d+)*)?|-[a-z]+(?:[._-]?\d+(?:\.\d+)*)?|[-._]\d+)*)""", RegexOption.IGNORE_CASE)
 
-/** Parses pre-release stage + numeric build iteration (e.g. `-dev.3` -> `(2, [3])`, `-beta2` -> `(3, [2])`). */
-internal fun prereleaseSpec(v: String?): Pair<Int, List<Long>>? {
+/** Parses pre-release stage (or custom post-dash build tag) + label + numeric build iteration, e.g. `-dev.3` -> `(2, "", [3])`, `-T115` -> `(0, "t", [115])`. */
+internal fun prereleaseSpec(v: String?): Triple<Int, String, List<Long>>? {
     val s = v?.trim()?.ifEmpty { null } ?: return null
-    val m = PRERELEASE_TOKEN.find(s) ?: return null
-    val stage = when (m.groupValues[1].lowercase()) {
-        "alpha", "a" -> 1
-        "dev", "nightly", "daily", "snapshot", "canary", "debug" -> 2
-        "beta", "b", "preview", "pre" -> 3
-        "rc" -> 4
-        else -> 2
+    val m = PRERELEASE_TOKEN.find(s)
+    if (m != null) {
+        val stage = when (m.groupValues[1].lowercase()) {
+            "alpha", "a" -> 1
+            "dev", "nightly", "daily", "snapshot", "canary", "debug" -> 2
+            "beta", "b", "preview", "pre" -> 3
+            "rc" -> 4
+            else -> 2
+        }
+        val nums = m.groupValues[2].takeIf { it.isNotEmpty() }?.split('.', '-', '_')?.mapNotNull { it.toLongOrNull() }.orEmpty()
+        return Triple(stage, "", nums)
     }
-    val nums = m.groupValues[2].takeIf { it.isNotEmpty() }?.split('.', '-', '_')?.mapNotNull { it.toLongOrNull() }.orEmpty()
-    return stage to nums
+    val cleaned = s.substringBefore('+').replace(Regex("""\([^)]*\)|\[[^\]]*]"""), "").replace(Regex("""\.(?:apk[sm]?|xapk)$""", RegexOption.IGNORE_CASE), "")
+    val cm = CUSTOM_DASH_TAG.find(cleaned) ?: return null
+    val raw = cm.groupValues[1].lowercase()
+    if (raw in NON_PRERELEASE_TAGS || raw.startsWith("arm") || raw.startsWith("x86") || raw.startsWith("win")) return null
+    val prefix = raw.takeWhile { it.isLetter() }
+    val tail = raw.drop(prefix.length).trimStart('.', '-', '_')
+    val nums = tail.takeIf { it.isNotEmpty() }?.split('.', '-', '_')?.mapNotNull { it.toLongOrNull() }.orEmpty()
+    return Triple(0, prefix, nums)
 }
 
-private fun comparePrerelease(a: Pair<Int, List<Long>>?, b: Pair<Int, List<Long>>?): Int {
+private fun comparePrerelease(a: Triple<Int, String, List<Long>>?, b: Triple<Int, String, List<Long>>?): Int {
     if (a == null && b == null) return 0
     if (a == null) return 1
     if (b == null) return -1
     if (a.first != b.first) return a.first.compareTo(b.first)
-    for (i in 0 until maxOf(a.second.size, b.second.size)) {
-        val m = a.second.getOrNull(i) ?: 0L; val n = b.second.getOrNull(i) ?: 0L
+    if (a.second != b.second) return a.second.compareTo(b.second)
+    for (i in 0 until maxOf(a.third.size, b.third.size)) {
+        val m = a.third.getOrNull(i) ?: 0L; val n = b.third.getOrNull(i) ?: 0L
         if (m != n) return m.compareTo(n)
     }
     return 0
@@ -93,8 +111,9 @@ fun isSameVersion(a: String?, b: String?): Boolean {
     if (na.isEmpty() || na != nb) return false
     val pa = prereleaseSpec(a); val pb = prereleaseSpec(b)
     if (pa == pb) return true
-    // Keep bare label equivalence ("v2.0" == "2.0-rc") while separating numbered pre-releases (dev.2 != dev.3, dev.2 != 2.9.1)
-    if ((pa?.second?.isNotEmpty() == true) || (pb?.second?.isNotEmpty() == true)) return false
+    // Keep bare label equivalence ("v2.0" == "2.0-rc") while separating numbered tags and pre-releases (dev.2 != dev.3, T112 != T115, dev.2 != 2.9.1)
+    if ((pa?.third?.isNotEmpty() == true) || (pb?.third?.isNotEmpty() == true) ||
+        (pa?.second?.isNotEmpty() == true && pb?.second?.isNotEmpty() == true && pa.second != pb.second)) return false
     return true
 }
 
@@ -139,7 +158,7 @@ fun installedAs(app: AppItem, installed: String, build: InstalledBuild?): Versio
     val ip = prereleaseSpec(installed)
     build?.takeIf { it.versionName == installed }?.let { b ->
         val candidates = app.availableVersions.filter { it.displayVersion() == b.offered || it.version == b.offered }
-        val exact = if (ip != null) candidates.firstOrNull { val cp = prereleaseSpec(it.rawVersion()); cp == null || cp == ip } else candidates.firstOrNull()
+        val exact = if (ip != null) candidates.firstOrNull { val cp = prereleaseSpec(it.displayVersion()) ?: prereleaseSpec(it.rawVersion()); cp == null || cp == ip } else candidates.firstOrNull()
         if (exact != null) return exact
     }
     // Compared in normalized form: the catalog writes 4.3.4.4445 while the phone reports
@@ -147,23 +166,40 @@ fun installedAs(app: AppItem, installed: String, build: InstalledBuild?): Versio
     val raw = normalizeVersion(installed)
     val baseMatches = app.availableVersions.filter { normalizeVersion(it.version) == raw }
     if (ip != null) {
-        return baseMatches.firstOrNull { prereleaseSpec(it.rawVersion()) == ip }
+        return baseMatches.firstOrNull { (prereleaseSpec(it.displayVersion()) ?: prereleaseSpec(it.rawVersion())) == ip }
     }
-    return baseMatches.firstOrNull { prereleaseSpec(it.rawVersion()) == null } ?: baseMatches.firstOrNull()
+    return baseMatches.firstOrNull { prereleaseSpec(it.displayVersion()) == null && prereleaseSpec(it.rawVersion()) == null } ?: baseMatches.firstOrNull()
+}
+
+/** Formats the version transition for Update pills and rows, showing release dates when a rebuild keeps the same APK version. */
+fun formatUpdateTransition(installed: String?, offered: String, build: InstalledBuild? = null, offerDate: String = ""): String {
+    val instClean = installed.orEmpty().removePrefix("v")
+    val offClean = offered.removePrefix("v")
+    if (installed.isNullOrEmpty()) return "v$offClean"
+    if (instClean.equals(offClean, ignoreCase = true) && offerDate.take(10).isNotEmpty()) {
+        val instDate = build?.takeIf { it.versionName == installed }?.releaseDate?.take(10).orEmpty()
+        return if (instDate.isNotEmpty() && offerDate.take(10) > instDate) "$instDate → ${offerDate.take(10)}"
+        else "v$offClean · ${offerDate.take(10)}"
+    }
+    return "v$instClean → v$offClean"
 }
 
 fun hasAvailableUpdate(app: AppItem, installed: String?, stream: String = "Stable", build: InstalledBuild? = null): Boolean {
     if (installed.isNullOrEmpty()) return false
     val offerOpt = preferredVersionOption(app, stream)
     val offer = offerOpt?.version ?: app.latestVersion
-    val offerCmp = offerOpt?.displayVersion() ?: offer
+    val offerCmp = offerOpt?.displayVersion() ?: offer.removePrefix("v")
     val known = installedAs(app, installed, build) ?: build?.takeIf { it.versionName == installed }?.let {
         val offeredTag = if (prereleaseSpec(it.offered) != null || prereleaseSpec(it.versionName) == null) "" else it.versionName
         VersionOption(stream, it.offered, "", emptyList(), offeredTag)
     }
     if (known != null) {
         val knownCmp = known.displayVersion()
-        if (knownCmp == offerCmp) return false
+        if (knownCmp == offerCmp) {
+            val offerDate = offerOpt?.date?.take(10).orEmpty()
+            val installedDate = build?.takeIf { it.versionName == installed }?.releaseDate?.take(10).orEmpty()
+            return offerDate.isNotEmpty() && installedDate.isNotEmpty() && offerDate > installedDate
+        }
         // Same catalog naming on both sides: newer only when it really is; otherwise a different release of the same channel is an update
         val c = compareVersions(offerCmp, knownCmp)
         return if (isComparableVersion(offerCmp) && isComparableVersion(knownCmp) &&
@@ -175,13 +211,14 @@ fun hasAvailableUpdate(app: AppItem, installed: String?, stream: String = "Stabl
 
 fun isUpdateIgnored(app: AppItem, s: Settings, now: Long): Boolean {
     val ig = s.ignoredUpdates[app.id] ?: return false
+    val offeredVer = preferredVersionOption(app, s.streamFor(app))?.displayVersion() ?: preferredVersion(app, s.streamFor(app))
     return when (ig.type) {
         "never" -> true
         "week" -> ig.timestamp != null && now - ig.timestamp < ONE_WEEK_MS
         // Older builds stored latestVersion, which differs from the offered build when an app lists several versions
-        "version" -> isSameVersion(ig.version, preferredVersion(app, s.streamFor(app))) || isSameVersion(ig.version, app.latestVersion)
+        "version" -> isSameVersion(ig.version, offeredVer) || isSameVersion(ig.version, app.latestVersion)
         // Stay on this version: anything newer than the saved cap stays hidden
-        "cap" -> compareVersions(preferredVersion(app, s.streamFor(app)), ig.version) > 0
+        "cap" -> compareVersions(offeredVer, ig.version) > 0
         else -> false
     }
 }
@@ -334,65 +371,102 @@ object Share {
 private val NON_ALNUM = Regex("[^a-z0-9\\s]+"); private val SPACES = Regex("\\s+")
 private fun norm(v: String) = v.lowercase().replace(NON_ALNUM, " ").replace(SPACES, " ").trim()
 
-private class Preset(val id: String, val label: String, val icon: String, val accent: String, val gradient: List<String>, raw: List<String>, keywords: List<String>) {
-    val names = setOf(norm(label), norm(id)); val raw = raw.map(::norm).toSet(); val keys = keywords.map(::norm)
+/** Maps category aliases/typos onto canonical catalog categories so filter pills and cards stay disjoint without duplicate buckets. */
+fun canonicalCategory(raw: String): String = when (norm(raw)) {
+    "utilities", "utility" -> "Utility"
+    "media", "streaming" -> "Media"
+    "productivity" -> "Productivity"
+    "music" -> "Music"
+    "customization" -> "Customization"
+    "privacy" -> "Privacy"
+    "social" -> "Social"
+    "developer", "development" -> "Development"
+    "reading" -> "Reading"
+    "games" -> "Games"
+    "anime" -> "Anime"
+    "health" -> "Health"
+    "educational", "education" -> "Education"
+    "browsers" -> "Browsers"
+    "tv" -> "TV"
+    else -> raw.trim().ifEmpty { "Utility" }
 }
-/** An app's normalized category, tags and search text, built once per app instance and cached, so category filters stay cheap enough for the main thread. */
+
+private class CategoryStyle(val id: String, val label: String, val icon: String, val accent: String, val gradient: List<String>)
+/** An app's normalized canonical category, explicit tags and search text, built once per app instance and cached. */
 private class Normed(val src: AppItem) {
     private val a get() = src
-    val cat = norm(a.category); val tags = a.tags.map(::norm)
-    /** Padded with spaces so keywords match whole words: "track" must not pull in every "tracker". */
-    val hay by lazy { " " + norm((listOf(a.name, a.description, a.author, a.category) + a.tags).joinToString(" ")) + " " }
+    val cat = norm(canonicalCategory(a.category))
+    val rawCat = norm(a.category)
+    val tags = a.tags.map(::norm)
+    /** Padded with spaces so whole-word checks never split subwords. */
+    val hay by lazy { " " + norm("${a.name} ${a.description} ${a.tags.joinToString(" ")}") + " " }
 }
 
-private val PRESETS = listOf(
-    Preset("music", "Music", "fa-headphones", "#f472b6", listOf("#ec4899", "#8b5cf6"), emptyList(), listOf("music", "song", "songs", "album", "albums", "listen", "radio", "deezer", "scrobble")),
-    Preset("movies", "Movies", "fa-film", "#fb923c", listOf("#f97316", "#ef4444"), emptyList(), listOf("movie", "movies", "video", "videos", "watch", "stream", "streaming", "netflix", "prime video", "hulu", "youtube")),
-    Preset("anime", "Anime", "fa-dragon", "#a78bfa", listOf("#8b5cf6", "#ec4899"), emptyList(), listOf("anime", "manga", "anilist", "komikku")),
-    Preset("health", "Health", "fa-heart-pulse", "#34d399", listOf("#10b981", "#14b8a6"), emptyList(), listOf("health", "fitness", "workout", "habit", "meditation", "wellness")),
-    Preset("privacy", "Privacy", "fa-user-shield", "#2dd4bf", listOf("#14b8a6", "#06b6d4"), listOf("Privacy"), listOf("privacy", "private", "security", "secure", "encrypt", "encrypted", "authenticator", "2fa", "totp", "backup")),
-    Preset("social", "Social", "fa-comments", "#60a5fa", listOf("#3b82f6", "#6366f1"), listOf("Social"), listOf("social", "community", "chat", "friends", "messaging", "anilist")),
-    Preset("developer", "Developer", "fa-code", "#f59e0b", listOf("#f59e0b", "#f97316"), listOf("Development"), listOf("developer", "development", "code", "coding", "ide", "studio", "terminal", "debug")),
-    Preset("reading", "Reading", "fa-book-open", "#22c55e", listOf("#22c55e", "#84cc16"), emptyList(), listOf("reader", "reading", "book", "books", "comic", "manga", "novel")),
-    Preset("productivity", "Productivity", "fa-briefcase", "#06b6d4", listOf("#06b6d4", "#3b82f6"), emptyList(), listOf("productivity", "workflow", "organize", "organise", "notes", "tasks", "todo", "calendar")),
-    Preset("utilities", "Utilities", "fa-toolbox", "#94a3b8", listOf("#475569", "#0f172a"), listOf("Utility", "Utilities"), listOf("utility", "tools", "tool", "wallpaper", "download", "manager", "launcher", "offline")),
-)
+private val CATEGORY_STYLES = listOf(
+    CategoryStyle("utility", "Utility", "fa-toolbox", "#94a3b8", listOf("#475569", "#0f172a")),
+    CategoryStyle("media", "Media", "fa-film", "#fb923c", listOf("#f97316", "#ef4444")),
+    CategoryStyle("productivity", "Productivity", "fa-briefcase", "#06b6d4", listOf("#06b6d4", "#3b82f6")),
+    CategoryStyle("music", "Music", "fa-headphones", "#f472b6", listOf("#ec4899", "#8b5cf6")),
+    CategoryStyle("customization", "Customization", "fa-wand-magic-sparkles", "#c084fc", listOf("#a855f7", "#6366f1")),
+    CategoryStyle("privacy", "Privacy", "fa-user-shield", "#2dd4bf", listOf("#14b8a6", "#06b6d4")),
+    CategoryStyle("social", "Social", "fa-comments", "#60a5fa", listOf("#3b82f6", "#6366f1")),
+    CategoryStyle("development", "Development", "fa-code", "#f59e0b", listOf("#f59e0b", "#f97316")),
+    CategoryStyle("reading", "Reading", "fa-book-open", "#22c55e", listOf("#22c55e", "#84cc16")),
+    CategoryStyle("games", "Games", "fa-gamepad", "#f43f5e", listOf("#e11d48", "#be123c")),
+    CategoryStyle("anime", "Anime", "fa-dragon", "#a78bfa", listOf("#8b5cf6", "#ec4899")),
+    CategoryStyle("health", "Health", "fa-heart-pulse", "#34d399", listOf("#10b981", "#14b8a6")),
+    CategoryStyle("education", "Education", "fa-graduation-cap", "#38bdf8", listOf("#0284c7", "#2563eb")),
+    CategoryStyle("browsers", "Browsers", "fa-globe", "#818cf8", listOf("#6366f1", "#4f46e5")),
+).associateBy { it.id }
 
-private fun findPreset(label: String) = norm(label).let { l -> PRESETS.firstOrNull { l in it.names } }
-private fun matches(n: Normed, p: Preset) = n.cat in p.raw || n.tags.any { it in p.names } || n.hay.let { h -> p.keys.any { " $it " in h } }
+private val LEGACY_MOVIE_KEYWORDS = listOf("movie", "movies", "film", "cinema", "video", "videos", "watch", "netflix", "twitch", "youtube", "streamflix")
 
 private val normCache = java.util.concurrent.ConcurrentHashMap<String, Normed>()
 private fun normed(a: AppItem) = normCache[a.id]?.takeIf { it.src === a } ?: Normed(a).also { normCache[a.id] = it }
 
-/** Category test with the label normalized and its preset looked up once, not once per app. */
+/** Filters strictly by canonical category (or explicit tag) so Music apps and unrelated utilities never leak across category pills. */
 fun categoryFilter(category: String): (AppItem) -> Boolean {
     if (category.isEmpty() || category == "All") return { true }
-    val c = norm(category); val preset = findPreset(category)
-    return { a -> val n = normed(a); n.cat == c || c in n.tags || (preset != null && matches(n, preset)) }
+    val rawNorm = norm(category)
+    if (rawNorm == "movies") {
+        // Legacy "Movies" saved state/deep link: strictly scoped to Media/Movies/Streaming video apps, never Music or Utilities
+        return { a ->
+            val n = normed(a)
+            n.rawCat == "movies" || "movies" in n.tags ||
+                (n.cat == "media" && n.hay.let { h -> LEGACY_MOVIE_KEYWORDS.any { " $it " in h } })
+        }
+    }
+    val canonicalNorm = norm(canonicalCategory(category))
+    return { a ->
+        val n = normed(a)
+        n.cat == canonicalNorm || n.rawCat == rawNorm || canonicalNorm in n.tags || rawNorm in n.tags
+    }
 }
 
 fun appMatchesCategoryFilter(a: AppItem, category: String) = categoryFilter(category)(a)
 
 fun homepageCategoryCards(apps: List<AppItem>, limit: Int = 10): List<CategoryCard> {
-    val normed = apps.map(::normed)
-    val preset = PRESETS.map { p -> CategoryCard(p.id, p.label, p.icon, normed.count { matches(it, p) }, p.accent, p.gradient) }
-        .filter { it.count > 0 }.sortedWith(compareByDescending<CategoryCard> { it.count }.thenComparator { a, b -> collator.compare(a.label, b.label) })
-    val existing = preset.map { norm(it.label) }.toSet()
-    val counts = normed.groupingBy { it.cat }.eachCount()
-    val raw = apps.map { it.category }.distinct().map { c -> c to (counts[norm(c)] ?: 0) }
-        .filter { (c, n) -> n > 0 && norm(c) !in existing }
-        .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenComparator { a, b -> collator.compare(a.first, b.first) })
-        .map { (c, n) ->
-            val k = norm(c)
-            CategoryCard("raw-${k.replace(SPACES, "-")}", c, if ("social" in k) "fa-comments" else if ("media" in k) "fa-photo-film" else "fa-layer-group", n, "#64748b", listOf("#334155", "#0f172a"))
+    val counts = apps.groupingBy { canonicalCategory(it.category) }.eachCount()
+    return counts.entries
+        .filter { (cat, count) -> count > 0 && !cat.equals("All", ignoreCase = true) }
+        .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenComparator { a, b -> collator.compare(a.key, b.key) })
+        .map { (cat, count) ->
+            val key = norm(cat)
+            val style = CATEGORY_STYLES[key]
+            if (style != null) {
+                CategoryCard(style.id, cat, style.icon, count, style.accent, style.gradient)
+            } else {
+                CategoryCard("raw-${key.replace(SPACES, "-")}", cat, if ("social" in key) "fa-comments" else if ("media" in key) "fa-photo-film" else "fa-layer-group", count, "#64748b", listOf("#334155", "#0f172a"))
+            }
         }
-    return (preset + raw).take(limit)
+        .take(limit)
 }
 
 private val CATEGORY_STRINGS = mapOf(
     "all" to R.string.cat_all,
     "anime" to R.string.cat_anime,
     "automation" to R.string.cat_automation,
+    "browsers" to R.string.cat_browsers,
     "communication" to R.string.cat_communication,
     "customization" to R.string.cat_customization,
     "developer" to R.string.cat_developer,
@@ -430,8 +504,12 @@ fun localizedCategory(ctx: Context?, raw: String): String {
 }
 
 fun availableFilterCategories(apps: List<AppItem>): List<String> {
-    val all = listOf("All") + homepageCategoryCards(apps, 12).map { it.label } + apps.map { it.category }.distinct().sortedWith(collator)
-    return all.distinctBy(::norm)
+    val counts = apps.groupingBy { canonicalCategory(it.category) }.eachCount()
+    val ordered = counts.entries
+        .filter { (cat, count) -> count > 0 && !cat.equals("All", ignoreCase = true) }
+        .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenComparator { a, b -> collator.compare(a.key, b.key) })
+        .map { it.key }
+    return (listOf("All") + ordered).distinctBy(::norm)
 }
 // endregion
 
@@ -485,13 +563,13 @@ fun isInstallableVariant(v: AppVariant): Boolean {
     return PKG_EXT.containsMatchIn(leaf) || !NON_PKG_EXT.containsMatchIn(leaf)
 }
 
+private val VARIANT_TOKEN = Regex("""[^-_. ]+""")
+
 private fun variantStem(v: AppVariant): String =
     v.name.ifBlank { v.url.substringBefore('?').substringBefore('#').substringAfterLast('/') }
         .replace(Regex("""\.(apk[sm]?|xapk)$""", RegexOption.IGNORE_CASE), "")
 
-/** Strict variant display label: returns only "ARMv7a", "ARMv8a", "TV", or "Universal" with no filenames or symbols. */
-@Suppress("UNUSED_PARAMETER")
-fun variantLabel(v: AppVariant, all: List<AppVariant> = emptyList()): String {
+private fun baseVariantArchLabel(v: AppVariant): String {
     val raw = v.name.ifBlank { v.url.substringBefore('?').substringBefore('#').substringAfterLast('/') }
     val arch = if (v.name.isNotBlank()) {
         CatalogProcessor.determineArch(v.name)
@@ -507,6 +585,56 @@ fun variantLabel(v: AppVariant, all: List<AppVariant> = emptyList()): String {
         normalizeArch(chosen) == Arch.ARMv7 -> "ARMv7a"
         else -> "Universal"
     }
+}
+
+private fun variantDisambiguator(v: AppVariant, siblings: List<AppVariant>): String? {
+    val stems = siblings.map(::variantStem)
+    val tokenized = stems.map { VARIANT_TOKEN.findAll(it).toList() }
+    val minLen = tokenized.minOfOrNull { it.size } ?: 0
+    var prefixCount = 0
+    while (prefixCount < minLen && tokenized.all { it[prefixCount].value == tokenized[0][prefixCount].value }) {
+        prefixCount++
+    }
+    val remainings = tokenized.map { it.drop(prefixCount) }
+    val minRem = remainings.minOfOrNull { it.size } ?: 0
+    var suffixCount = 0
+    while (suffixCount < minRem && remainings.all {
+        it[it.size - 1 - suffixCount].value == remainings[0][remainings[0].size - 1 - suffixCount].value
+    }) {
+        suffixCount++
+    }
+    fun flavorAt(idx: Int): String {
+        val tokens = tokenized[idx]
+        val end = tokens.size - suffixCount
+        return if (end > prefixCount) {
+            stems[idx].substring(tokens[prefixCount].range.first, tokens[end - 1].range.last + 1).trim('-', '_', '.', ' ')
+        } else {
+            "default"
+        }
+    }
+    val myIdx = siblings.indexOfFirst { it === v }.takeIf { it >= 0 }
+        ?: siblings.indexOfFirst { it == v }.takeIf { it >= 0 }
+        ?: return null
+    val rawFlavors = siblings.indices.map(::flavorAt)
+    val myFlavor = rawFlavors[myIdx]
+    if (rawFlavors.count { it == myFlavor } > 1) {
+        val hosts = siblings.map { runCatching { URI(it.url).host?.removePrefix("www.").orEmpty() }.getOrDefault("") }
+        val h = hosts[myIdx]
+        if (h.isNotBlank() && hosts.count { it == h } == 1) {
+            return if (myFlavor == "default" || rawFlavors.all { it == "default" }) h else "$myFlavor · $h"
+        }
+    }
+    return myFlavor
+}
+
+/** Strict variant display label: returns "ARMv7a", "ARMv8a", "TV", or "Universal", appending only the distinguishing build token when siblings collide. */
+fun variantLabel(v: AppVariant, all: List<AppVariant> = emptyList()): String {
+    val base = baseVariantArchLabel(v)
+    if (all.size <= 1) return base
+    val siblings = all.filter { baseVariantArchLabel(it) == base }
+    if (siblings.size <= 1) return base
+    val extra = variantDisambiguator(v, siblings)?.takeIf { it.isNotBlank() } ?: return base
+    return "$base · $extra"
 }
 
 /** Chooses the best installable variant for this device: locked preferred architecture first (when enabled and present),
@@ -785,6 +913,7 @@ data class MyAppRow(
     val app: AppItem, val status: String, val installedVersion: String?, val lastRemoteVersion: String?, val readyFile: String?, val cleanupFile: String?,
     val libraryFile: String?, val downloadKey: String?, val hasSavedApk: Boolean, val hasUpdate: Boolean, val isInstalledNow: Boolean,
     val libraryStatus: String?, val progress: Float, val downloadedAt: Long, val installedAt: Long?, val offeredVersion: String? = null,
+    val installedBuild: InstalledBuild? = null, val offeredDate: String? = null,
 ) {
     val savedFile get() = readyFile ?: cleanupFile ?: libraryFile
     val primaryAction get() = when {
@@ -797,7 +926,7 @@ data class MyAppRow(
         else -> if (hasSavedApk) "APK saved" else "Downloaded"
     }
     val versionDetail get() = when {
-        hasUpdate -> (offeredVersion ?: preferredVersion(app)).let { l -> if (installedVersion != null) "v$installedVersion → v$l" else "v$l" }
+        hasUpdate -> formatUpdateTransition(installedVersion, offeredVersion ?: preferredVersion(app), installedBuild, offeredDate.orEmpty())
         installedVersion != null -> "v$installedVersion"; lastRemoteVersion != null -> "v$lastRemoteVersion"; else -> "Saved"
     }
 }
@@ -811,9 +940,10 @@ fun buildMyAppsRows(apps: List<AppItem>, s: Settings, d: DataState, updateIds: S
     if (!now && !dl && ready == null && !upd) return@mapNotNull null
     if (!dl && ready == null && !isManaged(a.id, s)) return@mapNotNull null
     val status = when { dl -> "downloading"; ready != null -> "ready"; upd -> "update"; now || lib?.status == "installed" -> "installed"; else -> "downloaded" }
-    val offered = if (upd) preferredVersionOption(a, s.streamFor(a))?.displayVersion() else null
+    val opt = if (upd) preferredVersionOption(a, s.streamFor(a)) else null
     MyAppRow(a, status, inst, s.lastRemoteVersions[a.id], ready, cleanup?.fileName, lib?.fileName, key, saved, upd, now, lib?.status,
-        d.downloadProgress[a.id] ?: 0f, lib?.downloadedAt ?: cleanup?.timestamp ?: 0, lib?.installedAt, offered)
+        d.downloadProgress[a.id] ?: 0f, lib?.downloadedAt ?: cleanup?.timestamp ?: 0, lib?.installedAt, opt?.displayVersion(),
+        s.installedBuilds[a.id], opt?.date?.take(10))
 }.sortedByDescending { it.downloadedAt }
 
 fun myAppsFilterOrder(saved: List<String>) = saved.mapNotNull { n -> MyAppsFilter.entries.firstOrNull { it.name == n } }.distinct().let { it + (MyAppsFilter.entries - it.toSet()) }
@@ -968,6 +1098,17 @@ fun sourceRepoUrl(app: AppItem): String? {
     val link = app.downloadUrl.trim().let { if (it.startsWith("http", true)) it else "https://$it" }
     val src = parseRepoSource(link) ?: return null
     return when (src.provider) { "github" -> "https://github.com/${src.repoPath}"; "codeberg" -> "https://codeberg.org/${src.repoPath}"; else -> "https://${src.domain}/${src.repoPath}" }
+}
+
+/** Other catalog or Orbit entries targeting the same Android packageName, letting users switch patch/build sources (#228). */
+fun alternativePackageSources(app: AppItem, allApps: List<AppItem>): List<AppItem> {
+    val pkg = normalizePackageName(app.packageName)
+    if (pkg.isEmpty()) return emptyList()
+    return allApps.asSequence()
+        .filter { it.id != app.id && normalizePackageName(it.packageName) == pkg }
+        .distinctBy { it.id }
+        .sortedWith(compareBy<AppItem> { Orbit.owns(it.id) }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        .toList()
 }
 
 /** Source URL suitable for tracking a Store catalog entry inside Orbit. */
@@ -1155,10 +1296,11 @@ fun appRepo(app: AppItem): RepoSource? {
 fun releaseNotesApi(app: AppItem, tag: String): Pair<String, String>? {
     if (tag.isBlank()) return null
     val r = appRepo(app) ?: return null; val t = enc(tag)
+    val dom = r.domain?.ifBlank { null } ?: "codeberg.org"
     return when (r.provider) {
         "github" -> "https://api.github.com/repos/${r.repoPath}/releases/tags/$t" to "body"
         "gitlab" -> "https://${r.domain}/api/v4/projects/${enc(r.repoPath)}/releases/$t" to "description"
-        else -> "https://codeberg.org/api/v1/repos/${r.repoPath}/releases/tags/$t" to "body"
+        else -> "https://$dom/api/v1/repos/${r.repoPath}/releases/tags/$t" to "body"
     }
 }
 
@@ -1174,6 +1316,8 @@ fun cleanNotes(md: String): String {
         .replace(Regex("""!\[[^\]]*]\([^)]*\)"""), "")
         .replace(MD_LINK, "$1")
         .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
+        .replace(Regex("""<li[^>]*>""", RegexOption.IGNORE_CASE), "\n- ")
+        .replace(Regex("""</?(?:p|div|h[1-6]|ul|ol|blockquote|tr)[^>]*>""", RegexOption.IGNORE_CASE), "\n")
         .replace(Regex("<[^>]+>"), "")
         .lines().asSequence().map { it.trim() }
         // A boilerplate heading drops its whole section up to the next heading

@@ -16,6 +16,7 @@ import kotlin.coroutines.coroutineContext
 
 /** Chat providers for Orion AI. Gemini and Claude have their own formats, Local runs on the phone, the rest speak the OpenAI chat format. */
 enum class AiProvider(val id: String, val label: String, val base: String, val model: String, val keyUrl: String, val keyHint: String) {
+    AIMLAPI("aimlapi", "AI/ML API", "https://api.aimlapi.com/v1", "google/gemini-3.5-flash-lite", "https://aimlapi.com/app/keys", "AI/ML API key"),
     GEMINI("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-2.5-flash", "https://aistudio.google.com/apikey", "AIza..."),
     OPENAI("openai", "ChatGPT", "https://api.openai.com/v1", "gpt-5-mini", "https://platform.openai.com/api-keys", "sk-..."),
     CLAUDE("claude", "Claude", "https://api.anthropic.com/v1", "claude-haiku-4-5", "https://console.anthropic.com/settings/keys", "sk-ant-..."),
@@ -170,14 +171,20 @@ object OrionAi {
                 .mapNotNull { it["name"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/") }
             AiProvider.CLAUDE -> get(Request.Builder().url("${root(p, base)}/models?limit=100").header("x-api-key", key).header("anthropic-version", "2023-06-01").build())["data"]
                 ?.jsonArray.orEmpty().mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
-            else -> get(authed(p, key, Request.Builder().url("${root(p, base)}/models")).build())["data"]?.jsonArray.orEmpty().mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
-                .filterNot { id -> listOf("embed", "tts", "whisper", "dall-e", "image", "audio", "realtime", "moderation", "transcribe", "search").any { it in id } }
+            else -> chatModels(p, get(authed(p, key, Request.Builder().url("${root(p, base)}/models")).build()))
         }.sorted()
     }
 
-    private fun root(p: AiProvider, base: String) = (if (p == AiProvider.CUSTOM) base.trim() else p.base).trimEnd('/').ifEmpty { throw AiError("Add the server address in AI settings.") }
+    /** Chat model ids from an OpenAI-style /models answer. AI/ML API lists every model once per endpoint it serves
+     *  (chat, image, video, speech...) and says which in "type", so only its chat-completions rows are kept. */
+    internal fun chatModels(p: AiProvider, list: JsonObject): List<String> = list["data"]?.jsonArray.orEmpty().map { it.jsonObject }
+        .filter { p != AiProvider.AIMLAPI || it["type"]?.jsonPrimitive?.contentOrNull == "openai/chat-completions" }
+        .mapNotNull { it["id"]?.jsonPrimitive?.contentOrNull }.distinct()
+        .filterNot { id -> listOf("embed", "tts", "whisper", "dall-e", "image", "audio", "realtime", "moderation", "transcribe", "search").any { it in id } }
 
-    private fun authed(p: AiProvider, key: String, b: Request.Builder) = b.apply {
+    internal fun root(p: AiProvider, base: String) = (if (p == AiProvider.CUSTOM) base.trim() else p.base).trimEnd('/').ifEmpty { throw AiError("Add the server address in AI settings.") }
+
+    internal fun authed(p: AiProvider, key: String, b: Request.Builder) = b.apply {
         if (key.isNotBlank()) header("Authorization", "Bearer $key")
         if (p == AiProvider.OPENROUTER) { header("HTTP-Referer", "https://github.com/RookieEnough/Orion-Store"); header("X-Title", "Orion Store") }
     }

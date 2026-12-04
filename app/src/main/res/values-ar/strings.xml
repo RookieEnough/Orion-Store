@@ -2965,4 +2965,9 @@
     <string name="guide_auto_clean_cache_desc">امسح ذاكرة التطبيق المؤقتة تلقائيا عند فتح صفحته عبر Shizuku أو Root، أو شغل التنظيف التلقائي عبر إمكانية الوصول للجهاز بالكامل مع شاشة تقدم مباشرة.</string>
     <string name="vm_downgrade_title">%1$s أقدم من الإصدار المثبّت حالياً</string>
     <string name="vm_downgrade_body">ملف APK الذي تم تنزيله برقم إصدار %1$d أقدم من الإصدار الموجود على هاتفك، %2$d. يمنع نظام أندرويد الرجوع لإصدار أقدم ما لم تقم بإلغاء تثبيت التطبيق الحالي أولاً.</string>
+    <string name="ai_provider_note_aimlapi">نماذج محادثة من مختبرات متعددة بمفتاح واحد</string>
+    <string name="apptracker_missing_package_name">لا يحتوي هذا التطبيق على اسم حزمة صالح، لذا لا يمكن تغييره.</string>
+    <string name="apptracker_restore_blocked_shizuku">منع Android استعادة %1$s عبر Shizuku. أعد تفعيله من إعدادات النظام، أو استخدم وضع الروت.</string>
+    <string name="detail_other_sources">مصادر أخرى</string>
+    <string name="cat_browsers">المتصفحات</string>
 </resources>

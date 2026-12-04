@@ -2,6 +2,7 @@ package com.orion.store
 
 import com.orion.store.data.*
 import com.orion.store.platform.ApkInsights
+import com.orion.store.platform.AppTracker
 import com.orion.store.platform.Verifier
 import com.orion.store.ui.bundleIssueBody
 import com.orion.store.ui.cleanPermName
@@ -162,16 +163,24 @@ class LogicTest {
     }
 
     @Test fun categories() {
-        val music = AppItem(id = "m", name = "Tunes", description = "Listen to your album collection", category = "Media")
-        val tool = AppItem(id = "t", name = "Box", category = "Utility", tags = listOf("Privacy"))
-        assertTrue(appMatchesCategoryFilter(music, "Music")) // preset keyword in description
+        val music = AppItem(id = "m", name = "Tunes", description = "Listen to your album collection", category = "Music")
+        val media = AppItem(id = "v", name = "Cinema", description = "Watch movies and videos", category = "Media")
+        val tool = AppItem(id = "t", name = "Box", category = "Utilities", tags = listOf("Privacy"))
+        assertTrue(appMatchesCategoryFilter(music, "Music"))
+        assertFalse(appMatchesCategoryFilter(music, "Media"))
+        assertFalse(appMatchesCategoryFilter(music, "Movies"))
+        assertTrue(appMatchesCategoryFilter(media, "Media"))
+        assertTrue(appMatchesCategoryFilter(media, "Movies"))
         assertTrue(appMatchesCategoryFilter(tool, "privacy")) // tag, case-insensitive
-        assertTrue(appMatchesCategoryFilter(tool, "Utilities")) // preset raw category
+        assertTrue(appMatchesCategoryFilter(tool, "Utility")) // plural normalizes to canonical Utility
+        assertTrue(appMatchesCategoryFilter(tool, "Utilities"))
         assertFalse(appMatchesCategoryFilter(tool, "Music"))
-        val cards = homepageCategoryCards(listOf(music, tool, tool.copy(id = "t2")))
+        val cards = homepageCategoryCards(listOf(music, media, tool, tool.copy(id = "t2")))
         assertEquals(1, cards.first { it.label == "Music" }.count)
-        assertEquals(2, cards.first { it.label == "Utilities" }.count)
-        assertEquals(listOf("All", "Music", "Privacy", "Utilities", "Media", "Utility"), availableFilterCategories(listOf(music, tool)))
+        assertEquals(1, cards.first { it.label == "Media" }.count)
+        assertEquals(2, cards.first { it.label == "Utility" }.count)
+        assertEquals(listOf("All", "Media", "Music", "Utility"), availableFilterCategories(listOf(music, media, tool)))
+        assertEquals(listOf("All", "Utility", "Media", "Music"), availableFilterCategories(listOf(music, media, tool, tool.copy(id = "t2"))))
     }
 
     @Test fun catalogCacheRoundTrip() {
@@ -281,8 +290,10 @@ class LogicTest {
 
     @Test fun categoryWholeWords() {
         val budget = AppItem(id = "b", name = "Pocket Budget", description = "Track expenses with a simple tracker", category = "Utility")
-        val player = AppItem(id = "p", name = "Tunes", description = "Offline music player", category = "Media")
+        val player = AppItem(id = "p", name = "Tunes", description = "Offline music player and YouTube stream", category = "Music")
         assertFalse(appMatchesCategoryFilter(budget, "Music"))
+        assertFalse(appMatchesCategoryFilter(player, "Media"))
+        assertFalse(appMatchesCategoryFilter(player, "Movies"))
         assertTrue(appMatchesCategoryFilter(player, "Music"))
     }
 
@@ -464,17 +475,21 @@ class LogicTest {
         assertEquals("ARMv8a", variantLabel(AppVariant("ARM64", "https://x/", name = "")))
         assertEquals("ARMv7a", variantLabel(AppVariant("ARMv7", "https://x/", name = "")))
 
-        // Multiple assets never leak raw APK names, underscores, hyphens, or symbols
+        // Sibling APKs sharing one arch append only the distinguishing flavor; non-colliding APKs stay strict arch names
         val deck = listOf(
-            AppVariant("Universal", "u1", name = "DroidDeck-0.7.1-antutu.apk"),
-            AppVariant("Universal", "u2", name = "DroidDeck-0.7.1-ludashi.apk"),
-            AppVariant("ARM64", "u3", name = "DroidDeck_0.7.1-arm64-v8a.apk"),
-            AppVariant("TV", "u4", name = "DroidDeck-0.7.1-tv.apk"),
+            AppVariant("Universal", "u1", name = "DroidDeck-0.7.11-antutu.apk"),
+            AppVariant("Universal", "u2", name = "DroidDeck-0.7.11-ludashi.apk"),
+            AppVariant("Universal", "u3", name = "DroidDeck-0.7.11-pubg.apk"),
+            AppVariant("Universal", "u4", name = "DroidDeck-0.7.11.apk"),
+            AppVariant("ARM64", "u5", name = "DroidDeck_0.7.11-arm64-v8a.apk"),
+            AppVariant("TV", "u6", name = "DroidDeck-0.7.11-tv.apk"),
         )
-        assertEquals("Universal", variantLabel(deck[0], deck))
-        assertEquals("Universal", variantLabel(deck[1], deck))
-        assertEquals("ARMv8a", variantLabel(deck[2], deck))
-        assertEquals("TV", variantLabel(deck[3], deck))
+        assertEquals("Universal · antutu", variantLabel(deck[0], deck))
+        assertEquals("Universal · ludashi", variantLabel(deck[1], deck))
+        assertEquals("Universal · pubg", variantLabel(deck[2], deck))
+        assertEquals("Universal · default", variantLabel(deck[3], deck))
+        assertEquals("ARMv8a", variantLabel(deck[4], deck))
+        assertEquals("TV", variantLabel(deck[5], deck))
     }
 
     @Test fun installableAndPickedVariants() {
@@ -1132,5 +1147,181 @@ class LogicTest {
         assertEquals("Stable", preOff.streamFor(stableItem))
         assertEquals("2.10.2", preferredVersionOption(stableItem, preOff.streamFor(stableItem))?.displayVersion())
         assertTrue(hasAvailableUpdate(stableItem, "2.9.1-dev2", preOff.streamFor(stableItem), preOff.installedBuilds[entry.id]))
+    }
+
+    @Test fun postDashSuffixVersionsRankAndDetectUpdates() {
+        // Numbered prereleases (Artefact: 3.0.0-beta.11 -> 3.0.0-beta.12)
+        assertTrue(compareVersions("3.0.0-beta.12", "3.0.0-beta.11") > 0)
+        assertTrue(compareVersions("3.0.0", "3.0.0-beta.12") > 0)
+        assertFalse(isSameVersion("3.0.0-beta.11", "3.0.0-beta.12"))
+
+        val artefact = AppItem(
+            id = "artefact",
+            packageName = "com.example.artefact",
+            latestVersion = "3.0.0-beta.12",
+            availableVersions = listOf(
+                VersionOption("Beta", "3.0.0-beta.12", "2026-12-03", listOf(AppVariant("Universal", "https://x/a12.apk")))
+            ),
+        )
+        assertTrue(hasAvailableUpdate(artefact, "3.0.0-beta.11", "Beta"))
+        assertFalse(hasAvailableUpdate(artefact, "3.0.0-beta.12", "Beta"))
+
+        // Alphanumeric post-dash build tags (NagramXTurbo: v13.2.2-T112 -> v13.2.2-T115)
+        assertTrue(compareVersions("v13.2.2-T115", "v13.2.2-T112") > 0)
+        assertTrue(compareVersions("13.2.2", "v13.2.2-T115") > 0)
+        assertFalse(isSameVersion("v13.2.2-T112", "v13.2.2-T115"))
+        assertFalse(isSameVersion("13.2.2", "v13.2.2-T115"))
+
+        val nagramTagOnly = VersionOption("Stable", "13.2.2", "2026-12-03", listOf(AppVariant("Universal", "https://x/n.apk")), "v13.2.2-T115")
+        assertEquals("13.2.2-T115", nagramTagOnly.displayVersion())
+
+        val nagram = AppItem(
+            id = "nagramx-turbo",
+            packageName = "nu.gpu.nagram",
+            latestVersion = "v13.2.2-T115",
+            availableVersions = listOf(nagramTagOnly),
+        )
+        assertTrue(hasAvailableUpdate(nagram, "v13.2.2-T112", "Stable"))
+        assertTrue(hasAvailableUpdate(nagram, "v13.2.2-T112", "Stable", InstalledBuild("v13.2.2-T112", "13.2.2-T112")))
+        assertFalse(hasAvailableUpdate(nagram, "v13.2.2-T115", "Stable"))
+    }
+
+    @Test fun rebuildWithSameVersionTriggersUpdateWhenReleaseDateIsNewer() {
+        val rebuiltApp = AppItem(
+            id = "demo-rebuild",
+            name = "Demo Rebuild",
+            author = "Example",
+            latestVersion = "21.23.492",
+            availableVersions = listOf(
+                VersionOption("Stable", "21.23.492", "2026-12-03", listOf(AppVariant("Universal", "https://example.com/app.apk")))
+            ),
+        )
+        val olderBuild = InstalledBuild("21.23.492", "21.23.492", "2026-12-01")
+        assertTrue(hasAvailableUpdate(rebuiltApp, "21.23.492", "Stable", olderBuild))
+        assertEquals("2026-12-01 → 2026-12-03", formatUpdateTransition("21.23.492", "21.23.492", olderBuild, "2026-12-03"))
+
+        val sameBuild = InstalledBuild("21.23.492", "21.23.492", "2026-12-03")
+        assertFalse(hasAvailableUpdate(rebuiltApp, "21.23.492", "Stable", sameBuild))
+    }
+
+    @Test fun categoryFiltersDoNotRepeatMusicOrUtilityAppsAcrossUnrelatedCategories() {
+        val musicPlayer = AppItem(
+            id = "yt-music-client",
+            name = "Sample Music",
+            category = "Music",
+            description = "A Material You YouTube Music streaming player with offline downloads, backup, and developer tools",
+        )
+        val movieApp = AppItem(
+            id = "cinema-stream",
+            name = "Cinema Stream",
+            category = "Media",
+            description = "Watch movies and TV streams without ads",
+        )
+        val utilityTool = AppItem(
+            id = "cleaner",
+            name = "Cleaner",
+            category = "Utilities",
+            description = "Privacy safe cleanup manager",
+        )
+        val apps = listOf(musicPlayer, movieApp, utilityTool)
+
+        assertTrue(appMatchesCategoryFilter(musicPlayer, "Music"))
+        assertFalse(appMatchesCategoryFilter(musicPlayer, "Media"))
+        assertFalse(appMatchesCategoryFilter(musicPlayer, "Movies"))
+        assertFalse(appMatchesCategoryFilter(musicPlayer, "Utility"))
+        assertFalse(appMatchesCategoryFilter(musicPlayer, "Utilities"))
+        assertFalse(appMatchesCategoryFilter(musicPlayer, "Privacy"))
+        assertFalse(appMatchesCategoryFilter(musicPlayer, "Development"))
+
+        assertTrue(appMatchesCategoryFilter(movieApp, "Media"))
+        assertTrue(appMatchesCategoryFilter(movieApp, "Movies"))
+        assertTrue(appMatchesCategoryFilter(utilityTool, "Utility"))
+
+        val filterCats = availableFilterCategories(apps)
+        assertEquals(listOf("All", "Media", "Music", "Utility"), filterCats)
+        assertEquals(listOf("Media", "Music", "Utility"), homepageCategoryCards(apps).map { it.label })
+    }
+
+    @Test fun alternativePackageSourcesMatchSamePackageExcludingSelf() {
+        val piko = AppItem(id = "ig-piko", name = "Instagram Piko", packageName = "com.instagram.android", author = "Piko")
+        val hush = AppItem(id = "ig-hush", name = "HushGram", packageName = "com.instagram.android", author = "SysAdminDoc")
+        val orbitCopy = OrbitApp(id = "orbit:ig", url = "https://github.com/example/ig", name = "Insta Orbit", packageName = "com.instagram.android").toItem()
+        val other = AppItem(id = "yt", name = "YouTube", packageName = "com.google.android.youtube")
+        val alts = alternativePackageSources(piko, listOf(piko, orbitCopy, hush, other))
+        assertEquals(listOf("ig-hush", "orbit:ig"), alts.map { it.id })
+        assertTrue(alternativePackageSources(AppItem(id = "nopkg", name = "NoPkg"), listOf(piko, hush)).isEmpty())
+    }
+
+    @Test fun orbitMetadataFallbackAndReleaseNotesExtraction() {
+        assertEquals(
+            "Awesome Android client",
+            Orbit.cleanRepoMetaDescription("Awesome Android client. Contribute to org/app development by creating an account on GitHub.", "org/app"),
+        )
+        assertEquals(
+            "",
+            Orbit.cleanRepoMetaDescription("Contribute to org/app development by creating an account on GitHub.", "org/app"),
+        )
+
+        val forgejo = AppItem(id = "fg", repoUrl = "https://forgejo.example.org/alice/demo")
+        assertEquals(
+            "https://forgejo.example.org/api/v1/repos/alice/demo/releases/tags/v1.0.0" to "body",
+            releaseNotesApi(forgejo, "v1.0.0"),
+        )
+
+        val ghHtml = """
+            <html><body>
+              <div data-test-selector="body-content">
+                <div class="markdown-body my-3">
+                  <h3>Highlights</h3>
+                  <ul><li>Added material theme</li><li>Fixed crashes</li></ul>
+                </div>
+              </div>
+            </body></html>
+        """.trimIndent()
+        val parsed = extractGithubWebReleaseNotes(ghHtml)
+        assertNotNull(parsed)
+        assertTrue("Added material theme" in parsed!!)
+        assertTrue("Fixed crashes" in parsed)
+
+        val atomEntry = """
+            <entry>
+              <title>v2.0.0</title>
+              <content type="html">&lt;h2&gt;What&#39;s New&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;Dark icon fix&lt;/li&gt;&lt;/ul&gt;</content>
+            </entry>
+        """.trimIndent()
+        val atomParsed = Orbit.parseAtomEntryNotes(atomEntry)
+        assertNotNull(atomParsed)
+        assertTrue("What's New" in atomParsed!!)
+        assertTrue("Dark icon fix" in atomParsed)
+
+        val rel = CatalogProcessor.Release("v2.0.0", "v2.0.0", false, "2026-12-03T00:00:00Z", listOf(Triple("app.apk", "https://x/app.apk", 10L)), notes = atomParsed)
+        val vo = Orbit.versionsOf(OrbitApp(id = "orbit:demo", url = "https://github.com/o/r"), listOf(rel)).single()
+        assertTrue("Dark icon fix" in vo.notes)
+
+        val obtainJson = json.parseToJsonElement("""{
+            "id": "com.example.obtain",
+            "name": "ObtainApp",
+            "author": "Dev",
+            "url": "https://github.com/o/r",
+            "icon": "https://example.com/icon.png",
+            "description": "Custom description"
+        }""").let { it as kotlinx.serialization.json.JsonObject }
+        val imported = Orbit.fromObtainium(obtainJson, 1000L)!!
+        assertEquals("https://example.com/icon.png", imported.icon)
+        assertEquals("Custom description", imported.about)
+    }
+
+    @Test fun debloatPackageValidationAndRestoreCommands() {
+        assertNull(AppTracker.validateDebloatPackage(""))
+        assertNull(AppTracker.validateDebloatPackage("   "))
+        assertNull(AppTracker.validateDebloatPackage("null"))
+        assertNull(AppTracker.validateDebloatPackage("com.bad;rm -rf /"))
+        assertEquals("com.miui.analytics", AppTracker.validateDebloatPackage(" com.miui.analytics "))
+
+        val cmds = AppTracker.debloatEnableCommands("com.miui.analytics")
+        assertEquals("pm enable --user 0 com.miui.analytics", cmds[0])
+        assertEquals("pm default-state --user 0 com.miui.analytics", cmds[1])
+        assertEquals("pm enable com.miui.analytics", cmds[2])
+        assertEquals("cmd package install-existing --user 0 com.miui.analytics", cmds[3])
     }
 }

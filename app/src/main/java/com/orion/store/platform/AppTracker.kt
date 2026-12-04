@@ -402,16 +402,19 @@ class AppTracker(val ctx: Context) {
     /** Every app on the phone, removed-for-this-user or disabled ones included, for Debloat. */
     @Suppress("DEPRECATION")
     suspend fun systemApps(): List<SysApp> = withContext(Dispatchers.IO) {
-        pm.getInstalledApplications(PackageManager.MATCH_UNINSTALLED_PACKAGES).filter { it.packageName != ctx.packageName }.map { ai ->
-            val active = (ai.flags and ApplicationInfo.FLAG_INSTALLED != 0) && ai.enabled
-            SysApp(ai.packageName, runCatching { pm.getApplicationLabel(ai).toString() }.getOrDefault(ai.packageName),
-                active, ai.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0)
-        }
+        pm.getInstalledApplications(PackageManager.MATCH_UNINSTALLED_PACKAGES)
+            .filter { !it.packageName.isNullOrBlank() && it.packageName != ctx.packageName }
+            .map { ai ->
+                val active = (ai.flags and ApplicationInfo.FLAG_INSTALLED != 0) && ai.enabled
+                SysApp(ai.packageName, runCatching { pm.getApplicationLabel(ai).toString() }.getOrDefault(ai.packageName),
+                    active, ai.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0)
+            }
     }
 
     /** Removes or restores a system/user package. Falls back to `pm disable-user --user 0` when non-root Shizuku is blocked from user uninstalls. Returns true if uninstalled/restored, false if disabled instead. */
     suspend fun toggleSystemApp(pkg: String, enable: Boolean): Boolean = withContext(Dispatchers.IO) {
-        if (!pkg.matches(Regex("[A-Za-z0-9_.]+"))) throw NativeError("Invalid package name")
+        val cleanPkg = validateDebloatPackage(pkg)
+            ?: throw NativeError(ctx.getString(R.string.apptracker_missing_package_name))
         requireShizuku()
         fun runCmd(cmd: String): Pair<Int, String> {
             val p = sh(cmd)
@@ -420,28 +423,62 @@ class AppTracker(val ctx: Context) {
             val exit = p.waitFor()
             return exit to "${out.trim()} $err".trim()
         }
+        fun failed(exit: Int, msg: String) = exit != 0 || "Failure" in msg || "Exception" in msg
         if (!enable) {
-            val (exit, msg) = runCmd("pm uninstall -k --user 0 $pkg")
-            if (exit == 0 && "Failure" !in msg) return@withContext true
+            val (exit, msg) = runCmd("pm uninstall -k --user 0 $cleanPkg")
+            if (!failed(exit, msg)) return@withContext true
             val low = msg.lowercase()
             if (!root && ("only root" in low || "delete_failed" in low || "securityexception" in low || "not allowed" in low || exit != 0)) {
-                val (dExit, dMsg) = runCmd("pm disable-user --user 0 $pkg")
-                if (dExit == 0 && "Failure" !in dMsg) return@withContext false
+                val (dExit, dMsg) = runCmd("pm disable-user --user 0 $cleanPkg")
+                if (!failed(dExit, dMsg)) return@withContext false
             }
             throw NativeError(ctx.getString(R.string.apptracker_operation_failed_code, exit, msg.trim()))
         } else {
-            val existing = runCatching { pm.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES) }.getOrNull()
+            val existing = runCatching { pm.getApplicationInfo(cleanPkg, PackageManager.MATCH_UNINSTALLED_PACKAGES) }.getOrNull()
             val isPresent = existing != null && (existing.flags and ApplicationInfo.FLAG_INSTALLED) != 0
             if (!isPresent) {
-                val (exit, msg) = runCmd("cmd package install-existing $pkg")
-                if (exit != 0 || "Failure" in msg) throw NativeError(ctx.getString(R.string.apptracker_operation_failed_code, exit, msg.trim()))
+                var (exit, msg) = runCmd("cmd package install-existing --user 0 $cleanPkg")
+                if (failed(exit, msg)) runCmd("cmd package install-existing $cleanPkg").let { exit = it.first; msg = it.second }
+                if (failed(exit, msg)) throw NativeError(formatRestoreError(ctx, cleanPkg, root, exit, msg))
             }
-            val enabledNow = runCatching { pm.getApplicationInfo(pkg, 0).enabled }.getOrDefault(true)
+            val enabledNow = runCatching { pm.getApplicationInfo(cleanPkg, 0).enabled }.getOrDefault(false)
             if (!enabledNow) {
-                val (eExit, eMsg) = runCmd("pm enable $pkg")
-                if (eExit != 0 || "Failure" in eMsg) throw NativeError(ctx.getString(R.string.apptracker_operation_failed_code, eExit, eMsg.trim()))
+                var last = 0 to ""
+                for (cmd in debloatEnableCommands(cleanPkg)) {
+                    val res = runCmd(cmd)
+                    last = res
+                    if (!failed(res.first, res.second)) return@withContext true
+                    val nowEnabled = runCatching { pm.getApplicationInfo(cleanPkg, 0).enabled }.getOrDefault(false)
+                    if (nowEnabled) return@withContext true
+                }
+                throw NativeError(formatRestoreError(ctx, cleanPkg, root, last.first, last.second))
             }
             true
+        }
+    }
+
+    companion object {
+        internal fun validateDebloatPackage(pkg: String?): String? {
+            val clean = pkg?.trim().orEmpty()
+            if (clean.isEmpty() || clean.equals("null", ignoreCase = true) || '.' !in clean || !clean.matches(Regex("[A-Za-z0-9_.]+"))) {
+                return null
+            }
+            return clean
+        }
+
+        internal fun debloatEnableCommands(pkg: String): List<String> = listOf(
+            "pm enable --user 0 $pkg",
+            "pm default-state --user 0 $pkg",
+            "pm enable $pkg",
+            "cmd package install-existing --user 0 $pkg",
+        )
+
+        internal fun formatRestoreError(ctx: Context, pkg: String, root: Boolean, exit: Int, msg: String): String {
+            val low = msg.lowercase()
+            if (!root && ("securityexception" in low || "cannot change component state" in low)) {
+                return ctx.getString(R.string.apptracker_restore_blocked_shizuku, pkg)
+            }
+            return ctx.getString(R.string.apptracker_operation_failed_code, exit, msg.trim())
         }
     }
 

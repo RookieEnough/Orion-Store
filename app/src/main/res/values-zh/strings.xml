@@ -2965,4 +2965,9 @@
     <string name="guide_auto_clean_cache_desc">通过 Shizuku 或 root 在打开应用页面时自动清理其缓存，或使用无障碍服务配合实时进度悬浮层一键清理全机应用缓存。</string>
     <string name="vm_downgrade_title">%1$s 比已安装的版本更旧</string>
     <string name="vm_downgrade_body">已下载的 APK 版本代码 %1$d 低于手机上当前安装的版本 %2$d。Android 会阻止降级安装，除非您先卸载现有应用。</string>
+    <string name="ai_provider_note_aimlapi">汇集多家实验室的对话模型，只需一个密钥</string>
+    <string name="apptracker_missing_package_name">此应用没有有效的包名，无法更改。</string>
+    <string name="apptracker_restore_blocked_shizuku">Android 阻止通过 Shizuku 恢复 %1$s。请在系统设置中重新启用，或改用 Root 模式。</string>
+    <string name="detail_other_sources">其他来源</string>
+    <string name="cat_browsers">浏览器</string>
 </resources>

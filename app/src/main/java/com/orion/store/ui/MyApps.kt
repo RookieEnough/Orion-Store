@@ -2,6 +2,10 @@ package com.orion.store.ui
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
@@ -11,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -127,66 +132,84 @@ fun MyAppsTab(vm: MainViewModel, padding: PaddingValues) {
                 val shownHidden = if (qTrim.isEmpty()) hiddenAppsList else hiddenAppsList.filter { a ->
                     listOfNotNull(a.name, a.author, a.category, a.packageName).any { qTrim in it.lowercase() }
                 }
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = padding.calculateBottomPadding())) {
-                    if (vm.loading) item("loading") { StoreSkeleton(false) }
-                    else if (shownHidden.isEmpty()) item {
-                        if (query.isNotBlank()) Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Sym.SearchOff, null, Modifier.size(48.dp), tint = cs.onSurfaceVariant)
-                            Text(stringResource(R.string.myapps_no_apps_matching, query), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
-                            TextButton({ vm.libraryQuery = "" }) { Text(stringResource(R.string.guide_clear_search)) }
-                        } else EmptyState(filterIcon(filter), stringResource(EMPTY.getValue(filter)), stringResource(R.string.myapps_hidden_apps_hint), Modifier.padding(top = 32.dp))
+                val hiddenListState = rememberLazyListState()
+                val showHiddenTop by remember(hiddenListState) { derivedStateOf { hiddenListState.firstVisibleItemIndex > 6 } }
+                Box(Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxSize(), state = hiddenListState, contentPadding = PaddingValues(bottom = padding.calculateBottomPadding())) {
+                        if (vm.loading) item("loading") { StoreSkeleton(false) }
+                        else if (shownHidden.isEmpty()) item {
+                            if (query.isNotBlank()) Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Sym.SearchOff, null, Modifier.size(48.dp), tint = cs.onSurfaceVariant)
+                                Text(stringResource(R.string.myapps_no_apps_matching, query), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+                                TextButton({ vm.libraryQuery = "" }) { Text(stringResource(R.string.guide_clear_search)) }
+                            } else EmptyState(filterIcon(filter), stringResource(EMPTY.getValue(filter)), stringResource(R.string.myapps_hidden_apps_hint), Modifier.padding(top = 32.dp))
+                        }
+                        itemsIndexed(shownHidden, key = { _, a -> "hidden-${a.id}" }) { i, a ->
+                            SideRow(a, i, shownHidden.size, a.author.ifEmpty { a.platform }, stringResource(R.string.settings_show_again)) { vm.set { it.unhideApp(a.id) } }
+                        }
                     }
-                    itemsIndexed(shownHidden, key = { _, a -> "hidden-${a.id}" }) { i, a ->
-                        SideRow(a, i, shownHidden.size, a.author.ifEmpty { a.platform }, stringResource(R.string.settings_show_again)) { vm.set { it.unhideApp(a.id) } }
+                    androidx.compose.animation.AnimatedVisibility(showHiddenTop, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = padding.calculateBottomPadding() + 16.dp), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+                        SmallFloatingActionButton({ scope.launch { hiddenListState.animateScrollToItem(0) }; vm.haptic(H.LIGHT) }) {
+                            Icon(Sym.KeyboardArrowUp, stringResource(R.string.store_scroll_to_top))
+                        }
                     }
                 }
                 return@HorizontalPager
             }
             val shown = rows.filter { it.matches(filter) && it.matchesQuery(query) }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = padding.calculateBottomPadding())) {
-                if (filter == MyAppsFilter.UPDATES && pending.isNotEmpty()) item {
-                    CtaButton(stringResource(R.string.myapps_update_all, pending.size), { vm.haptic(H.MEDIUM); pending.forEach { vm.download(it.app) } }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Sym.SystemUpdate)
-                }
-                if (vm.loading) item("loading") { StoreSkeleton(false) }
-                else if (shown.isEmpty()) item {
-                    if (query.isNotBlank()) Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Sym.SearchOff, null, Modifier.size(48.dp), tint = cs.onSurfaceVariant)
-                        Text(stringResource(R.string.myapps_no_apps_matching, query), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
-                        TextButton({ vm.libraryQuery = "" }) { Text(stringResource(R.string.guide_clear_search)) }
-                    } else EmptyState(filterIcon(filter), stringResource(EMPTY.getValue(filter)), if (filter == MyAppsFilter.ALL) stringResource(R.string.myapps_apps_you_download_swipe) else stringResource(R.string.myapps_swipe_sideways), Modifier.padding(top = 32.dp))
-                }
-                itemsIndexed(shown, key = { _, it -> it.app.id }) { i, r ->
-                    val can = r.isInstalledNow && r.app.installsHere()
-                    LibraryRow(vm, r, Modifier.animateItem().reveal(i), if (picked.isEmpty()) null else (r.app.id in picked),
-                        onPick = if (!can) null else ({ vm.haptic(H.SELECTION); picked = if (r.app.id in picked) picked - r.app.id else picked + r.app.id }))
-                }
-                val now = System.currentTimeMillis(); val lookup = vm.lookup
-                val ignored = if (filter == MyAppsFilter.ALL || filter == MyAppsFilter.UPDATES)
-                    s.ignoredUpdates.keys.mapNotNull { id -> lookup[id]?.takeIf { isManaged(id, s) && isUpdateIgnored(it, s, now) } } else emptyList()
-                if (ignored.isNotEmpty()) item("ignored-title") {
-                    Text(stringResource(R.string.myapps_ignored_updates, ignored.size), Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMediumEmphasized)
-                }
-                itemsIndexed(ignored, key = { _, a -> "ignored-${a.id}" }) { i, a ->
-                    val ig = s.ignoredUpdates[a.id]
-                    val until = when (ig?.type) {
-                        "week" -> ((ONE_WEEK_MS - (now - (ig.timestamp ?: now))) / 86_400_000L + 1).coerceIn(1, 7).let { if (it == 1L) stringResource(R.string.myapps_hidden_more_day) else stringResource(R.string.myapps_hidden_more_days, it) }
-                        "version" -> stringResource(R.string.myapps_hidden_until_the_next_version); else -> stringResource(R.string.myapps_hidden_for_good)
+            val listState = rememberLazyListState()
+            val showTop by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 6 } }
+            Box(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = padding.calculateBottomPadding())) {
+                    if (filter == MyAppsFilter.UPDATES && pending.isNotEmpty()) item {
+                        CtaButton(stringResource(R.string.myapps_update_all, pending.size), { vm.haptic(H.MEDIUM); pending.forEach { vm.download(it.app) } }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Sym.SystemUpdate)
                     }
-                    SideRow(a, i, ignored.size, until, stringResource(R.string.myapps_unignore)) { vm.set { it.copy(ignoredUpdates = it.ignoredUpdates - a.id) } }
-                }
-                if (filter == MyAppsFilter.ALL || filter == MyAppsFilter.INSTALLED) {
-                    val off = vm.allApps().filter { !isManaged(it.id, s) && (it.id in s.installedVersions || s.appManage[it.id] == false) }
-                    if (off.isNotEmpty()) item("unmanaged-title") {
-                        val open = unmanagedOpen
-                        Row(Modifier.fillMaxWidth().padding(top = 16.dp).clickable { vm.haptic(H.SELECTION); unmanagedOpen = !open }.padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.myapps_not_managed_count, off.size), Modifier.weight(1f), style = MaterialTheme.typography.titleMediumEmphasized)
-                            Icon(if (open) Sym.ExpandLess else Sym.ExpandMore, if (open) stringResource(R.string.myapps_collapse) else stringResource(R.string.myapps_expand), tint = cs.onSurfaceVariant)
+                    if (vm.loading) item("loading") { StoreSkeleton(false) }
+                    else if (shown.isEmpty()) item {
+                        if (query.isNotBlank()) Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Sym.SearchOff, null, Modifier.size(48.dp), tint = cs.onSurfaceVariant)
+                            Text(stringResource(R.string.myapps_no_apps_matching, query), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+                            TextButton({ vm.libraryQuery = "" }) { Text(stringResource(R.string.guide_clear_search)) }
+                        } else EmptyState(filterIcon(filter), stringResource(EMPTY.getValue(filter)), if (filter == MyAppsFilter.ALL) stringResource(R.string.myapps_apps_you_download_swipe) else stringResource(R.string.myapps_swipe_sideways), Modifier.padding(top = 32.dp))
+                    }
+                    itemsIndexed(shown, key = { _, it -> it.app.id }) { i, r ->
+                        val can = r.isInstalledNow && r.app.installsHere()
+                        LibraryRow(vm, r, Modifier.animateItem().reveal(i), if (picked.isEmpty()) null else (r.app.id in picked),
+                            onPick = if (!can) null else ({ vm.haptic(H.SELECTION); picked = if (r.app.id in picked) picked - r.app.id else picked + r.app.id }))
+                    }
+                    val now = System.currentTimeMillis(); val lookup = vm.lookup
+                    val ignored = if (filter == MyAppsFilter.ALL || filter == MyAppsFilter.UPDATES)
+                        s.ignoredUpdates.keys.mapNotNull { id -> lookup[id]?.takeIf { isManaged(id, s) && isUpdateIgnored(it, s, now) } } else emptyList()
+                    if (ignored.isNotEmpty()) item("ignored-title") {
+                        Text(stringResource(R.string.myapps_ignored_updates, ignored.size), Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMediumEmphasized)
+                    }
+                    itemsIndexed(ignored, key = { _, a -> "ignored-${a.id}" }) { i, a ->
+                        val ig = s.ignoredUpdates[a.id]
+                        val until = when (ig?.type) {
+                            "week" -> ((ONE_WEEK_MS - (now - (ig.timestamp ?: now))) / 86_400_000L + 1).coerceIn(1, 7).let { if (it == 1L) stringResource(R.string.myapps_hidden_more_day) else stringResource(R.string.myapps_hidden_more_days, it) }
+                            "version" -> stringResource(R.string.myapps_hidden_until_the_next_version); else -> stringResource(R.string.myapps_hidden_for_good)
+                        }
+                        SideRow(a, i, ignored.size, until, stringResource(R.string.myapps_unignore)) { vm.set { it.copy(ignoredUpdates = it.ignoredUpdates - a.id) } }
+                    }
+                    if (filter == MyAppsFilter.ALL || filter == MyAppsFilter.INSTALLED) {
+                        val off = vm.allApps().filter { !isManaged(it.id, s) && (it.id in s.installedVersions || s.appManage[it.id] == false) }
+                        if (off.isNotEmpty()) item("unmanaged-title") {
+                            val open = unmanagedOpen
+                            Row(Modifier.fillMaxWidth().padding(top = 16.dp).clickable { vm.haptic(H.SELECTION); unmanagedOpen = !open }.padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(stringResource(R.string.myapps_not_managed_count, off.size), Modifier.weight(1f), style = MaterialTheme.typography.titleMediumEmphasized)
+                                Icon(if (open) Sym.ExpandLess else Sym.ExpandMore, if (open) stringResource(R.string.myapps_collapse) else stringResource(R.string.myapps_expand), tint = cs.onSurfaceVariant)
+                            }
+                        }
+                        if (unmanagedOpen) itemsIndexed(off, key = { _, a -> "unmanaged-${a.id}" }) { i, a ->
+                            val why = if (s.appManage[a.id] == false) stringResource(R.string.myapps_hidden_by_you) else otherStore(a.id, s)?.let { stringResource(R.string.myapps_installed_by, vm.tracker.labelOf(it)) } ?: stringResource(R.string.myapps_not_managed)
+                            SideRow(a, i, off.size, why, stringResource(R.string.myapps_manage)) { vm.set { it.withManaged(a.id, true) } }
                         }
                     }
-                    if (unmanagedOpen) itemsIndexed(off, key = { _, a -> "unmanaged-${a.id}" }) { i, a ->
-                        val why = if (s.appManage[a.id] == false) stringResource(R.string.myapps_hidden_by_you) else otherStore(a.id, s)?.let { stringResource(R.string.myapps_installed_by, vm.tracker.labelOf(it)) } ?: stringResource(R.string.myapps_not_managed)
-                        SideRow(a, i, off.size, why, stringResource(R.string.myapps_manage)) { vm.set { it.withManaged(a.id, true) } }
+                }
+                androidx.compose.animation.AnimatedVisibility(showTop, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = padding.calculateBottomPadding() + 16.dp), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+                    SmallFloatingActionButton({ scope.launch { listState.animateScrollToItem(0) }; vm.haptic(H.LIGHT) }) {
+                        Icon(Sym.KeyboardArrowUp, stringResource(R.string.store_scroll_to_top))
                     }
                 }
             }

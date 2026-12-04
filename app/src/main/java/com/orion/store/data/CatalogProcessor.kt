@@ -107,7 +107,7 @@ object CatalogProcessor {
         val o = raw as? JsonObject ?: return null
         val a = runCatching { json.decodeFromJsonElement(AppItem.serializer(), coerce(o)) }.getOrNull() ?: return null
         val plat = normalizePlatform(a.platform).let { if (it == Platform.ANDROID && a.tags.any { t -> t.lowercase() in PC_TAGS }) Platform.PC else it }
-        val cat = a.category.trim().ifEmpty { "Utility" }.let { it.first().uppercase() + it.drop(1).lowercase() }
+        val cat = canonicalCategory(a.category.trim().ifEmpty { "Utility" })
         val resolvedVer = a.latestVersion.takeIf { it.isNotBlank() && !it.equals("Latest", ignoreCase = true) }
             ?: a.version.takeIf { it.isNotBlank() && !it.equals("Latest", ignoreCase = true) }
             ?: "Latest"
@@ -289,7 +289,7 @@ object CatalogProcessor {
             val tagV = r.tag.takeIf { it.lowercase() !in setOf("latest", "all") }?.let(::extractVersion)
             val ver = extractVersion(assets[0].first) ?: tagV ?: extractVersion(r.name) ?: r.date.ifEmpty { now }.substringBefore('T')
             val variants = assets.map { (n, u, s) -> AppVariant(determineArch(n), u, s, n) }.sortedWith(compareBy({ ARCH_ORDER[it.arch] ?: 4 }, { if (X86_NAME.containsMatchIn(it.name)) 1 else 0 }))
-            VersionOption(stream, ver, r.date.substringBefore('T'), variants, r.tag) to dateMillis(r.date)
+            VersionOption(stream, ver, r.date.substringBefore('T'), variants, r.tag, notes = r.notes?.let(::cleanNotes)?.take(2000).orEmpty()) to dateMillis(r.date)
         }
         if (versions.isEmpty()) return app
         val latest = STREAMS.mapNotNull { st -> versions.filter { it.first.type == st }.maxByOrNull { it.second }?.first }
@@ -446,7 +446,7 @@ object CatalogProcessor {
         if (apps.isEmpty()) return emptyList()
         val map = apps.associateBy { it.id }
         val byCat = LinkedHashMap<String, MutableList<AppItem>>(); val byTag = LinkedHashMap<String, MutableList<AppItem>>()
-        apps.forEach { a -> if (a.category != "All") byCat.getOrPut(a.category) { mutableListOf() } += a; a.tags.forEach { byTag.getOrPut(it) { mutableListOf() } += a } }
+        apps.forEach { a -> val c = canonicalCategory(a.category); if (c != "All") byCat.getOrPut(c) { mutableListOf() } += a; a.tags.forEach { byTag.getOrPut(it) { mutableListOf() } += a } }
         val out = mutableListOf(
             StoreCollection("hero_daily", ctx?.getString(R.string.relay_featured_today) ?: "Featured Today", CollectionType.HERO, apps = shuffle(apps, seed).take(5)),
             StoreCollection("recommended_daily", ctx?.getString(R.string.relay_recommended_for_you) ?: "Recommended For You", CollectionType.SWIMLANE, apps = shuffle(apps, seed + 1).take(10)),

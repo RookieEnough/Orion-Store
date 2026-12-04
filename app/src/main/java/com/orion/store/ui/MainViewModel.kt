@@ -1406,8 +1406,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // A changed versionName also counts: Nightly and Beta builds often name themselves unlike their catalog version
             if (inst && (exp.isNullOrEmpty() || !isComparableVersion(exp) || compareVersions(ver, exp) >= 0 || (ver.isNotEmpty() && ver != before))) {
                 delay(maxOf(0, 2500 - (now() - t0)))
+                val relDate = (app.availableVersions.firstOrNull { it.displayVersion() == exp || it.version == exp }
+                    ?: preferredVersionOption(app, s.streamFor(app)))?.date?.take(10).orEmpty()
                 set { st -> st.copy(lastRemoteVersions = if (ver.isNotEmpty()) st.lastRemoteVersions + (app.id to ver) else st.lastRemoteVersions,
-                    installedBuilds = if (ver.isNotEmpty() && !exp.isNullOrEmpty()) st.installedBuilds + (app.id to InstalledBuild(ver, exp)) else st.installedBuilds, packageOwners = if (k.isNotEmpty()) st.packageOwners + (k to app.id) else st.packageOwners) }
+                    installedBuilds = if (ver.isNotEmpty() && !exp.isNullOrEmpty()) st.installedBuilds + (app.id to InstalledBuild(ver, exp, relDate)) else st.installedBuilds, packageOwners = if (k.isNotEmpty()) st.packageOwners + (k to app.id) else st.packageOwners) }
                 expectations -= k
                 d.readyToInstall[app.id]?.let { file ->
                     upd { it.recordInstalled(app.id, ver, file, now()).copy(readyToInstall = it.readyToInstall - app.id, pendingCleanup = if (app.id in it.pendingCleanup) it.pendingCleanup else it.pendingCleanup + (app.id to CleanupEntry(file, now()))) }
@@ -1517,19 +1519,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (inst && installingId != a.id) installed += Triple(a.id, v, file ?: d0.appLibrary[a.id]?.fileName)
             if (!inst || installingId == a.id) return@forEach
             if (file != null) {
-                val exp = versionMetaFromFileName(a, file, s.streamFor(a)).first
+                val (exp, ch) = versionMetaFromFileName(a, file, s.streamFor(a))
                 if (exp.isNotEmpty() && isComparableVersion(exp) && compareVersions(v, exp) < 0) return@forEach
                 doneReady += a.id; if (v.isNotEmpty()) remote[a.id] = v
-                if (v.isNotEmpty() && exp.isNotEmpty()) builds[a.id] = InstalledBuild(v, exp)
+                val relDate = (a.availableVersions.firstOrNull { it.type == ch && (it.displayVersion() == exp || it.version == exp) }
+                    ?: preferredVersionOption(a, s.streamFor(a)))?.date?.take(10).orEmpty()
+                if (v.isNotEmpty() && exp.isNotEmpty()) builds[a.id] = InstalledBuild(v, exp, relDate)
                 normalizePackageName(a.packageName).let { owners[it] = a.id; expectations -= it }
                 if (a.id !in d0.pendingCleanup) cleanup[a.id] = CleanupEntry(file, now)
             } else {
                 // System installer finished after verify() timeout or cleanup already ran: sync the offered build once caught up
-                val exp = d0.pendingCleanup[a.id]?.fileName?.let { versionMetaFromFileName(a, it, s.streamFor(a)).first }
-                    ?: preferredVersion(a, s.streamFor(a))
+                val meta = d0.pendingCleanup[a.id]?.fileName?.let { versionMetaFromFileName(a, it, s.streamFor(a)) }
+                val exp = meta?.first ?: preferredVersion(a, s.streamFor(a))
+                val optDate = (meta?.let { m -> a.availableVersions.firstOrNull { it.type == m.second && (it.displayVersion() == m.first || it.version == m.first) } }
+                    ?: preferredVersionOption(a, s.streamFor(a)))?.date?.take(10).orEmpty()
                 if (v.isNotEmpty() && exp.isNotEmpty() && compareVersions(v, exp) >= 0) {
                     remote[a.id] = v
-                    builds[a.id] = InstalledBuild(v, exp)
+                    val prevDate = s.installedBuilds[a.id]?.takeIf { b -> b.versionName == v }?.releaseDate?.ifEmpty { null }
+                        ?: optDate
+                    builds[a.id] = InstalledBuild(v, exp, prevDate)
                 }
             }
         }
@@ -1985,8 +1993,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (existing.id != id) existing
                 else if (existing.url == fresh.url && existing.apkFilter == fresh.apkFilter && existing.versionRegex == fresh.versionRegex &&
                     existing.releaseFilter == fresh.releaseFilter && existing.includePre == fresh.includePre && existing.verifyLatestTag == fresh.verifyLatestTag) {
-                    existing.copy(versions = fresh.versions, downloads = maxOf(existing.downloads, fresh.downloads), checkedAt = fresh.checkedAt, error = fresh.error)
-                        .also { updatedEntry = it }
+                    existing.copy(
+                        name = existing.name.ifBlank { fresh.name },
+                        author = existing.author.ifBlank { fresh.author },
+                        icon = existing.icon.ifBlank { fresh.icon },
+                        about = existing.about.ifBlank { fresh.about },
+                        packageName = existing.packageName ?: fresh.packageName,
+                        screenshots = existing.screenshots.ifEmpty { fresh.screenshots },
+                        versions = fresh.versions,
+                        downloads = maxOf(existing.downloads, fresh.downloads),
+                        checkedAt = fresh.checkedAt,
+                        error = fresh.error,
+                    ).also { updatedEntry = it }
                 } else existing
             })
         }
@@ -2019,8 +2037,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             cur.url == f.url && cur.apkFilter == f.apkFilter && cur.versionRegex == f.versionRegex &&
                                 cur.releaseFilter == f.releaseFilter && cur.includePre == f.includePre && cur.verifyLatestTag == f.verifyLatestTag
                         }?.let { f ->
-                            cur.copy(versions = f.versions, downloads = maxOf(cur.downloads, f.downloads), checkedAt = f.checkedAt, error = f.error)
-                                .also { updatedEntries[it.id] = it }
+                            cur.copy(
+                                name = cur.name.ifBlank { f.name },
+                                author = cur.author.ifBlank { f.author },
+                                icon = cur.icon.ifBlank { f.icon },
+                                about = cur.about.ifBlank { f.about },
+                                packageName = cur.packageName ?: f.packageName,
+                                screenshots = cur.screenshots.ifEmpty { f.screenshots },
+                                versions = f.versions,
+                                downloads = maxOf(cur.downloads, f.downloads),
+                                checkedAt = f.checkedAt,
+                                error = f.error,
+                            ).also { updatedEntries[it.id] = it }
                         } ?: cur
                     })
                 }
@@ -2043,10 +2071,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Imported entries land at once, then fill in their details and releases in the background. */
     fun orbitImport(list: List<OrbitApp>) = viewModelScope.launch {
         val have = d.orbit.map { it.id }.toSet(); val fresh = list.filter { it.id !in have }
+        val existingIds = list.map { it.id }.toSet()
+        val incompleteExisting = d.orbit.filter {
+            it.id in existingIds && !it.paused &&
+                (it.icon.isBlank() || it.about.isBlank() || it.versions.none { v -> v.notes.isNotBlank() })
+        }.map { it.id }.toSet()
         val blocked = fresh.mapNotNull { Orbit.refused(it.url, it.name, it.packageName.orEmpty(), it.author) }.distinct()
         val ok = fresh.filter { Orbit.refused(it.url, it.name, it.packageName.orEmpty(), it.author) == null }
         if (blocked.isNotEmpty()) orbitRefuse(blocked.joinToString("\n\n"))
-        if (ok.isEmpty()) { if (blocked.isEmpty()) toast(ctx.getString(R.string.vm_everything_already_in_orbit)); return@launch }
+        if (ok.isEmpty()) {
+            if (incompleteExisting.isNotEmpty()) orbitRefresh(incompleteExisting, force = true)
+            if (blocked.isEmpty()) toast(ctx.getString(R.string.vm_everything_already_in_orbit))
+            return@launch
+        }
         upd { st -> st.copy(orbit = st.orbit + ok) }; haptic(H.SUCCESS); sound(SoundEvent.ORBIT_ADD); toast(if (ok.size == 1) ctx.getString(R.string.vm_joined_orbit_single, ok[0].name.ifBlank { ctx.getString(R.string.vm_one_app) }) else ctx.getString(R.string.vm_joined_orbit_many, ok.size))
         considerSharePrompt()
         val globalPre = !s.stableOnly && s.orbitIncludePre
