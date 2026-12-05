@@ -785,6 +785,9 @@ fun SettingsScreen(vm: MainViewModel) {
                                 vm.set { updated }
                                 if (next) OrionSounds.play(updated, SoundEvent.DOWNLOAD_START, preview = true)
                             }
+                            Toggle(Sym.NotificationsOff, stringResource(R.string.settings_sound_respect_silent), stringResource(R.string.settings_sound_respect_silent_desc), s.soundRespectSilent) {
+                                vm.set { it.copy(soundRespectSilent = !it.soundRespectSilent) }
+                            }
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     TonalIcon(Sym.MusicNote, LocalAccent.current)
