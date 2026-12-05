@@ -476,7 +476,7 @@
     <string name="detail_hidden_from_store">%1$s masqués du Store</string>
     <string name="detail_shown_in_store">Afficher à nouveau %1$s dans le Store</string>
     <string name="detail_no_email_copied">Aucune application de messagerie n\'a été trouvée. L\'adresse e-mail du service d\'assistance a été copiée.</string>
-    <string name="detail_other_sources">Other sources</string>
+    <string name="detail_other_sources">Autres sources</string>
     <string name="detail_scan_with_virustotal">Analyser avec VirusTotal</string>
     <string name="detail_scrubbing_bits">Nettoyage des bits...</string>
     <string name="detail_select_architecture">Sélectionner l\'architecture</string>
@@ -1643,7 +1643,7 @@
     <string name="ai_pick_on_device_model">Choisissez un modèle intégré dans les paramètres IA.</string>
     <string name="ai_progress_background">%1$d%% · continue en arrière-plan</string>
     <string name="ai_provider">Fournisseur</string>
-    <string name="ai_provider_note_aimlapi">Chat models from many labs, one key</string>
+    <string name="ai_provider_note_aimlapi">Des modèles de chat issus de nombreux laboratoires, une seule clé</string>
     <string name="ai_provider_note_claude">Modèles Claude</string>
     <string name="ai_provider_note_custom">N’importe quel serveur compatible OpenAI</string>
     <string name="ai_provider_note_deepseek">Petit prix</string>
@@ -2819,7 +2819,7 @@
     <string name="cat_all">Tout</string>
     <string name="cat_anime">Anime</string>
     <string name="cat_automation">Automatisation</string>
-    <string name="cat_browsers">Browsers</string>
+    <string name="cat_browsers">Navigateurs</string>
     <string name="cat_communication">Communication</string>
     <string name="cat_customization">Personnalisation</string>
     <string name="cat_developer">Développement</string>
