@@ -776,9 +776,12 @@ private fun WhatsNew(vm: MainViewModel, v: VersionOption?, notes: String?, updat
                 null -> Box(Modifier.fillMaxWidth().padding(bottom = 18.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(40.dp), color = fg) }
                 NOTES_FAILED, "" -> Text(if (notes.isEmpty()) stringResource(R.string.detail_this_release_came_without_notes) else stringResource(R.string.detail_could_not_load_the_release_notes),
                     Modifier.padding(start = 20.dp, end = 20.dp, bottom = 18.dp), style = MaterialTheme.typography.bodyMedium, color = fg.copy(.8f))
-                else -> SelectionContainer {
-                    Text(notesText(notes), Modifier.padding(start = 20.dp, end = 20.dp, bottom = 18.dp).heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
-                        style = MaterialTheme.typography.bodyMedium, color = fg.copy(.9f))
+                // The scroll sits outside SelectionContainer so a drag on the text reaches it; the card keeps a capped height for long notes
+                else -> Box(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
+                    SelectionContainer {
+                        Text(notesText(notes), Modifier.padding(start = 20.dp, end = 20.dp, bottom = 18.dp),
+                            style = MaterialTheme.typography.bodyMedium, color = fg.copy(.9f))
+                    }
                 }
             }
         }
