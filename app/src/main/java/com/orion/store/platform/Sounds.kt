@@ -1,7 +1,9 @@
 package com.orion.store.platform
 
 import android.content.Context
+import android.app.NotificationManager
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.SoundPool
 import android.os.Build
 import android.os.SystemClock
@@ -69,6 +71,20 @@ object OrionSounds {
     @Volatile
     private var appPackage: String = ""
 
+    @Volatile
+    private var audioManager: AudioManager? = null
+
+    @Volatile
+    private var notificationManager: NotificationManager? = null
+
+    /** True while the phone is on silent or vibrate, or Do Not Disturb is filtering sounds. */
+    private fun phoneIsQuiet(): Boolean {
+        val ringer = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
+        val filter = notificationManager?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
+        return ringer != AudioManager.RINGER_MODE_NORMAL ||
+            (filter != NotificationManager.INTERRUPTION_FILTER_ALL && filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN)
+    }
+
     private fun rawNameOf(event: SoundEvent): String = when (event) {
         SoundEvent.CLICK -> "ui_click"
         SoundEvent.DIAL_TICK -> "dial_tick"
@@ -104,6 +120,8 @@ object OrionSounds {
         val appCtx = ctx.applicationContext
         appResources = appCtx.resources
         appPackage = appCtx.packageName
+        audioManager = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        notificationManager = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         synchronized(this) {
             if (initialized) return
             initialized = true
@@ -164,6 +182,7 @@ object OrionSounds {
         val vol = s.soundVolume.coerceIn(0f, 1f)
         if (vol <= 0.01f) return
         if (!preview && !isEnabled(s, event)) return
+        if (!preview && s.soundRespectSilent && phoneIsQuiet()) return
         val sp = pool ?: return
         val sid = soundIds[resIdOf(event)] ?: return
         if (sid !in loaded) return

@@ -174,6 +174,7 @@ import kotlin.math.max
     val aiButton: Boolean = true,
     val aiSounds: Boolean = true,
     val soundEnabled: Boolean = true,
+    val soundRespectSilent: Boolean = false,
     val soundVolume: Float = 0.7f,
     val soundClick: Boolean = true,
     val soundDialTick: Boolean = true,

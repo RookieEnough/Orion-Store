@@ -2695,6 +2695,8 @@
     <string name="settings_show_second_dock">Show second dock</string>
     <string name="settings_show_second_dock_desc">Swipe up on pill · left on bar</string>
     <string name="settings_shown_on_launch">Shown on app launch</string>
+    <string name="settings_sound_respect_silent">Mute in silent and Do Not Disturb</string>
+    <string name="settings_sound_respect_silent_desc">Stay quiet while the phone is on silent, vibrate or Do Not Disturb</string>
     <string name="settings_sound_effects_subtitle">Subtle audio cues across Orion Store</string>
     <string name="settings_sound_effects_summary">%1$d%% volume · customize per action</string>
     <string name="settings_sounds_category_desc">Subtle audio cues and volume</string>
