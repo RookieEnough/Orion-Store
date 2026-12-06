@@ -266,12 +266,24 @@ private fun dominant(src: android.graphics.Bitmap): Color? {
 
 enum class CardState { NONE, INSTALLED, UPDATE, DOWNLOADING, READY }
 
-fun cardStateOf(app: AppItem, s: Settings, d: DataState, dlProgress: Map<String, Float>): Pair<CardState, Float> {
+fun cardStateOf(
+    app: AppItem,
+    s: Settings,
+    d: DataState,
+    dlProgress: Map<String, Float>,
+    now: Long = System.currentTimeMillis(),
+): Pair<CardState, Float> {
     val local = s.installedVersions[app.id]
+    val updateEligible = !local.isNullOrEmpty() &&
+        TRACK_ONLY_TAG !in app.tags &&
+        app.id !in s.hiddenApps &&
+        isManaged(app.id, s) &&
+        hasAvailableUpdate(app, local, s.streamFor(app), s.installedBuilds[app.id]) &&
+        !isUpdateIgnored(app, s, now)
     return when {
         app.id in d.activeDownloads -> CardState.DOWNLOADING to (dlProgress[app.id] ?: d.downloadProgress[app.id] ?: 0f)
         app.id in d.readyToInstall -> CardState.READY to 1f
-        hasAvailableUpdate(app, local, s.streamFor(app), s.installedBuilds[app.id]) -> CardState.UPDATE to 0f
+        updateEligible -> CardState.UPDATE to 0f
         !local.isNullOrEmpty() -> CardState.INSTALLED to 0f
         else -> CardState.NONE to 0f
     }

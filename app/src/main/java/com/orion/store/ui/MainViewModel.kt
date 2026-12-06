@@ -382,7 +382,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 settings.distinctUntilChanged { a, b ->
                     a.installedVersions == b.installedVersions && a.appStreams == b.appStreams && a.installedBuilds == b.installedBuilds &&
                         a.ignoredUpdates == b.ignoredUpdates && a.hiddenApps == b.hiddenApps && a.appManage == b.appManage &&
-                        a.skipOtherStores == b.skipOtherStores && a.stableOnly == b.stableOnly && a.includePreReleases == b.includePreReleases &&
+                        a.skipOtherStores == b.skipOtherStores && a.installSources == b.installSources && a.stableOnly == b.stableOnly && a.includePreReleases == b.includePreReleases &&
                         a.orbitIncludePre == b.orbitIncludePre && a.orbitMinAgeDays == b.orbitMinAgeDays &&
                         a.autoUpdateEnabled == b.autoUpdateEnabled && a.wifiOnly == b.wifiOnly && a.autoWifiOnly == b.autoWifiOnly && a.autoSkip == b.autoSkip
                 },
@@ -762,7 +762,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             process(if (r.config == null && d.apps.isNotEmpty()) null else r.rawApps, r.mirror, r.stars)
             if (r.config != null) scheduleCacheSave()
             // Top storefront entries resolve in parallel in the background so tapping visible apps responds instantly.
-            launch { hydrateInstalled() }
+            if (r.mirror != null) launch { hydrateInstalled() }
             launch { prefetchTopBuckets() }
         } catch (e: Exception) {
             if (d.apps.isEmpty()) { error(ctx.getString(R.string.vm_failed_to_load_apps)); clearConfigState(); if (st.devConfigEnabled) { devStatus = "error"; devError = e.message ?: ctx.getString(R.string.vm_failed_to_load_developer_config) }; haptic(H.ERROR) }

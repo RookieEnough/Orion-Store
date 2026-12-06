@@ -4,7 +4,9 @@ import com.orion.store.data.*
 import com.orion.store.platform.ApkInsights
 import com.orion.store.platform.AppTracker
 import com.orion.store.platform.Verifier
+import com.orion.store.ui.CardState
 import com.orion.store.ui.bundleIssueBody
+import com.orion.store.ui.cardStateOf
 import com.orion.store.ui.cleanPermName
 import com.orion.store.ui.isProfane
 import com.orion.store.ui.webSettingsImport
@@ -1323,5 +1325,29 @@ class LogicTest {
         assertEquals("pm default-state --user 0 com.miui.analytics", cmds[1])
         assertEquals("pm enable com.miui.analytics", cmds[2])
         assertEquals("cmd package install-existing --user 0 com.miui.analytics", cmds[3])
+    }
+
+    @Test
+    fun `cardStateOf matches availableUpdates eligibility for unmanaged and ignored apps`() {
+        val now = 1_700_000_000_000L
+        val app = AppItem(id = "app1", name = "App One", packageName = "com.example.one", latestVersion = "2.0.0")
+        val baseSettings = Settings(
+            installedVersions = mapOf("app1" to "1.0.0"),
+            installSources = mapOf("app1" to "com.android.vending"),
+            skipOtherStores = true,
+        )
+        assertTrue(availableUpdates(listOf(app), baseSettings, now).isEmpty())
+        assertEquals(CardState.INSTALLED, cardStateOf(app, baseSettings, DataState(), emptyMap(), now).first)
+
+        val ignoredSettings = Settings(
+            installedVersions = mapOf("app1" to "1.0.0"),
+            ignoredUpdates = mapOf("app1" to IgnoredUpdate(type = "never", version = "2.0.0", timestamp = now)),
+        )
+        assertTrue(availableUpdates(listOf(app), ignoredSettings, now).isEmpty())
+        assertEquals(CardState.INSTALLED, cardStateOf(app, ignoredSettings, DataState(), emptyMap(), now).first)
+
+        val managedSettings = Settings(installedVersions = mapOf("app1" to "1.0.0"))
+        assertEquals(1, availableUpdates(listOf(app), managedSettings, now).size)
+        assertEquals(CardState.UPDATE, cardStateOf(app, managedSettings, DataState(), emptyMap(), now).first)
     }
 }
