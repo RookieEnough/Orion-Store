@@ -2970,4 +2970,15 @@
     <string name="apptracker_restore_blocked_shizuku">منع Android استعادة %1$s عبر Shizuku. أعد تفعيله من إعدادات النظام، أو استخدم وضع الروت.</string>
     <string name="detail_other_sources">مصادر أخرى</string>
     <string name="cat_browsers">المتصفحات</string>
+    <string name="detail_installed_via_other_store">مثبت عبر متجر آخر</string>
+    <string name="detail_switch_to_this_build">التبديل إلى هذا الإصدار</string>
+    <string name="detail_switch_build_title">التبديل إلى %1$s؟</string>
+    <string name="detail_switch_build_body">هذا التطبيق مثبت حاليا من متجر آخر بشهادة توقيع مختلفة. يتطلب التبديل إلغاء تثبيت التطبيق الحالي أولا، مما سيؤدي إلى مسح بياناته المحلية.</string>
+    <string name="detail_uninstall_and_install">إلغاء التثبيت والتثبيت</string>
+    <string name="settings_reset_build_tracking">إعادة تعيين تتبع الإصدارات</string>
+    <string name="settings_reset_build_tracking_desc">مسح تواريخ إعادة البناء المخزنة وحالة التثبيت المعلقة</string>
+    <string name="vm_build_tracking_reset">تمت إعادة تعيين تتبع الإصدارات</string>
+    <string name="detail_show_all_apks">عرض جميع ملفات APK (%1$d مخفية)</string>
+    <string name="detail_hide_extra_apks">إخفاء ملفات APK الإضافية</string>
+    <string name="detail_extra_apk_hint">مصفّاة افتراضيًا لهذا الإدراج</string>
 </resources>

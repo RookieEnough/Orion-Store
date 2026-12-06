@@ -54,6 +54,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -65,6 +66,14 @@ import kotlinx.serialization.json.JsonElement
 import java.io.File
 
 const val STORE_VERSION = com.orion.store.BuildConfig.VERSION_NAME // single source: versionName in app/build.gradle.kts
+
+/** A cold start writes the catalog several times (disk cache, network, every prefetch batch). Each write used to rebuild
+ *  every platform's storefront and list from scratch, which is what kept 4-5 Dispatchers.Default threads busy under the
+ *  first frames. `collectLatest` cancels this wait, so a burst of writes collapses into a single derivation. */
+private const val CATALOG_COALESCE_MS = 120L
+
+/** Delay before an Orbit refresh starts fetching: lets a tab switch or an app page finish composing first. */
+private const val ORBIT_REFRESH_START_DELAY_MS = 450L
 
 enum class H { LIGHT, MEDIUM, HEAVY, SELECTION, SUCCESS, WARNING, ERROR }
 private val HAPTICS = mapOf(
@@ -187,6 +196,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var lookup by mutableStateOf<Map<String, AppItem>>(emptyMap())
     var orbitTwins by mutableStateOf<Map<String, AppItem>>(emptyMap())
     var updates by mutableStateOf<List<AppItem>>(emptyList())
+    var libraryUpdates by mutableStateOf<List<AppItem>>(emptyList())
+        private set
+    private var libraryUpdatesByPlatform: Map<String, List<AppItem>> = emptyMap()
+    fun storeUpdatesFor(platform: String): List<AppItem> = libraryUpdatesByPlatform[platform].orEmpty()
     var selectedApp by mutableStateOf<AppItem?>(null); var selectedBundle by mutableStateOf<BundleItem?>(null)
     var vtTarget by mutableStateOf<AppItem?>(null); var changeRequest by mutableStateOf(false)
     val overlays = mutableStateListOf<Overlay>()
@@ -213,11 +226,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var forcedUrl = ""; private var pendingScanAfterKey = false; private var forcedJob: Job? = null; private var forcedMobileApproved = false
 
     private val expectations = mutableMapOf<String, InstallExpectation>()
+    private val reconcileMutex = kotlinx.coroutines.sync.Mutex()
     private val initializing = mutableSetOf<String>()
     private val resolvedInSession = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val libraryUpstreamResolved = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val upstreamRepoResults = java.util.concurrent.ConcurrentHashMap<String, List<CatalogProcessor.Release>>()
+    private val upstreamRepoChecked = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val orbitResolvedInSession = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val orbitPreCheckedInSession = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    @Volatile private var forceWarmAfterManualRefresh = false
+    private var lastSavedCatalogApps: List<AppItem>? = null
+    private var lastSavedCatalogConfig: StoreConfig? = null
+    private var lastSavedCatalogSource: String? = null
+    private val upstreamCacheReady: Job
     private var saveCacheJob: Job? = null
     private var warmJob: Job? = null
+    private var upstreamHydrateJob: Job? = null
     var resolvingVersionId by mutableStateOf<String?>(null)
     private var lastAnnouncedUpdateIds: Set<String>? = null
     /** Live download percentages held outside Persisted DataState so progress ticks never recompose unrelated screens or serialize JSON. */
@@ -264,24 +288,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun allApps() = d.apps + d.importedApps + orbitItems()
 
     /** Orbit entries as store items. Rebuilt when the list, the wait, or the release channel changes. */
-    private var orbitMemo: Pair<List<OrbitApp>, List<AppItem>> = emptyList<OrbitApp>() to emptyList()
+    private var orbitMemo: Triple<List<OrbitApp>, List<AppItem>, Map<String, AppItem>> = Triple(emptyList(), emptyList(), emptyMap())
     private var orbitStamp: List<Any>? = null
     @Synchronized fun orbitItems(): List<AppItem> {
+        ensureOrbitMemo()
+        return orbitMemo.second
+    }
+
+    @Synchronized fun orbitItemsById(): Map<String, AppItem> {
+        ensureOrbitMemo()
+        return orbitMemo.third
+    }
+
+    private fun ensureOrbitMemo() {
         val o = d.orbit
-        val stamp = listOf(s.orbitMinAgeDays, s.stableOnly, s.orbitIncludePre, s.appStreams, s.installedVersions)
+        val stamp = listOf(s.orbitMinAgeDays, s.orbitIncludePre, s.appStreams, s.installedVersions)
         if (orbitMemo.first !== o || orbitStamp != stamp) {
             orbitStamp = stamp
-            val globalPre = !s.stableOnly && s.orbitIncludePre
-            orbitMemo = o to o.map { it.toItem(s.daysFor(it), s.orbitStreamOf(it), allowPre = !s.stableOnly && (it.includePre || globalPre)) }
+            val globalPre = s.orbitIncludePre
+            val list = o.map { it.toItem(s.daysFor(it), s.orbitStreamOf(it), allowPre = it.includePre || globalPre) }
+            orbitMemo = Triple(o, list, list.associateBy { it.id })
         }
-        return orbitMemo.second
     }
     val tabState get() = d.tab(tab.key())
     val effectiveSort get() = displaySort(s.storeLayout, tabState)
     var pcOsFilter by mutableStateOf("All")
 
+    fun pkgInfoFor(app: AppItem): PkgInfo? = pkgInfoForApp(app, s, installedPackagesMap)
+
     private val pkgReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            val pkg = intent.data?.schemeSpecificPart?.let(::normalizePackageName).orEmpty()
+            if (action == Intent.ACTION_PACKAGE_REMOVED || action == Intent.ACTION_PACKAGE_FULLY_REMOVED) {
+                val replacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+                if (!replacing && pkg.isNotEmpty()) {
+                    viewModelScope.launch { onPackageRemoved(pkg) }
+                }
+                return
+            }
             if (installingId == null && scanningId == null) refreshInstalledNow()
         }
     }
@@ -290,10 +335,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // 2.0: carry the web build's profile, badges and settings over, once
         if (!s.webMigrated) WebMigration.read(ctx, ::migrateWeb)
         recordDoubleDockBoot()
+        // Versioned rebuild tracking migration: 0 -> 1 preserves 3.5.4 records for in-place lastUpdateTime stamping; future bumps (1 -> 2) reset rebuild fields cleanly.
+        when {
+            s.storedRebuildTrackingVersion in 1 until CURRENT_REBUILD_TRACKING_VERSION -> {
+                set { it.resetRebuildTracking() }
+                upd { it.copy(pendingBuildInstalls = emptyMap()) }
+            }
+            s.storedRebuildTrackingVersion < CURRENT_REBUILD_TRACKING_VERSION -> {
+                set { it.copy(storedRebuildTrackingVersion = CURRENT_REBUILD_TRACKING_VERSION) }
+            }
+        }
         // 2.2.5: the dock starts compact. A dock still on the old 100% default moves over once; a size picked after that stays put.
         if (flag("dock") == null) set { st -> st.copy(bottomNavScale = if (st.bottomNavScale == 1f) .85f else st.bottomNavScale, seenFlags = st.seenFlags + "dock=compact") }
         // 2.2.5: "About this app" previews start off; rows that never had the switch touched follow the new default once
         if (flag("about") == null) set { st -> st.copy(showAppAbout = false, seenFlags = st.seenFlags + "about=off") }
+        // 3.5.5: Orion Library defaults to Stable releases only once for users who had not enabled pre-releases
+        if (flag("stableOnly") == null) set { st ->
+            if (!st.includePreReleases) st.copy(stableOnly = true, seenFlags = st.seenFlags + "stableOnly=on")
+            else st.copy(stableOnly = false, seenFlags = st.seenFlags + "stableOnly=off")
+        } else if (s.includePreReleases && s.stableOnly) {
+            set { st -> st.copy(stableOnly = false) }
+        }
         // Tier badges follow the shared level, whichever XP source pushed it over
         viewModelScope.launch {
             combine(settings.map { Xp.total(it, 0) }.distinctUntilChanged(), data.map { it.appLibrary.size }.distinctUntilChanged()) { _, size -> Xp.level(Xp.total(s, size)) }.distinctUntilChanged().collect { lvl ->
@@ -301,24 +363,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch { settings.map { it.rootMode }.distinctUntilChanged().collect { tracker.root = it } }
-        viewModelScope.launch { settings.map { Triple(it.checkEveryMin, it.wifiOnly, it.autoWifiOnly) }.distinctUntilChanged().collect { AssetAuth.arm(s, d.orbit); AutoUpdate.schedule(ctx, s) } }
+        viewModelScope.launch { settings.map { Triple(it.checkEveryMin, it.wifiOnly, it.autoWifiOnly) }.distinctUntilChanged().collect { AutoUpdate.schedule(ctx, s) } }
+        viewModelScope.launch { settings.map { listOf(it.githubToken, it.gitlabToken, it.codebergToken, it.repoTokens) }.distinctUntilChanged().collect { AssetAuth.arm(s, d.orbit) } }
         viewModelScope.launch { data.map { it.orbit }.distinctUntilChanged().collect { AssetAuth.arm(s, it) } }
         upd { st -> st.persistedDownloads.entries.fold(st.copy(activeDownloads = st.persistedDownloads)) { acc, (id, v) ->
             val f = v.substringAfter('|'); if (Downloads.status(f).status == DlStatus.SUCCESSFUL) acc.completeDownload(id, f, now()) else acc.cancelDownload(id) } }
         viewModelScope.launch { Downloads.state.collect(::onDownloads) }
-        val catalog = data.map { it.apps + it.importedApps }.distinctUntilChanged()
+        val catalog = data.map { it.apps to it.importedApps }.distinctUntilChanged()
         val hiddenIds = settings.map { it.hiddenApps }.distinctUntilChanged()
         viewModelScope.launch {
-            combine(catalog, snapshotFlow { config?.storefrontModules }, snapshotFlow { localeVersion }, hiddenIds) { all, mods, _, hidden ->
-                Triple(all, mods.orEmpty(), hidden)
-            }.collectLatest { (all, mods, hidden) ->
-                if (all.isEmpty()) { fronts = emptyMap(); return@collectLatest }
+            combine(catalog, snapshotFlow { config?.storefrontModules }, snapshotFlow { localeVersion }, hiddenIds) { (appsList, impList), mods, _, hidden ->
+                Triple(appsList to impList, mods.orEmpty(), hidden)
+            }.collectLatest { (pair, mods, hidden) ->
+                val (appsList, impList) = pair
+                if (appsList.isEmpty() && impList.isEmpty()) { fronts = emptyMap(); return@collectLatest }
+                delay(CATALOG_COALESCE_MS)
                 val locCtx = resCtx
-                val visibleAll = if (hidden.isEmpty()) all else all.filter { it.id !in hidden }
+                val orbitSnap = orbitItems()
                 val (f, l) = withContext(Dispatchers.Default) {
-                    PLATFORM_TABS.associate { t -> t.targetPlatform().let { p -> p to (CatalogProcessor.storefront(visibleAll, p, mods, ctx = locCtx) to availableFilterCategories(visibleAll.filter { it.platform == p })) } } to all.associateBy { it.id }
+                    val all = appsList + impList
+                    val visibleAll = if (hidden.isEmpty()) all else all.filter { it.id !in hidden }
+                    val computedFronts = PLATFORM_TABS.associate { t ->
+                        t.targetPlatform().let { p ->
+                            p to (CatalogProcessor.storefront(visibleAll, p, mods, ctx = locCtx) to availableFilterCategories(visibleAll.filter { it.platform == p }))
+                        }
+                    }
+                    computedFronts to (all.associateBy { it.id } + orbitSnap.associateBy { it.id })
                 }
-                fronts = f; lookup = l + orbitItems().associateBy { it.id }
+                fronts = f; lookup = l
                 if (!warmed && f.isNotEmpty()) { warmed = true; warmStorefront(f) }
                 pendingDeepLink?.takeIf { lookup.isNotEmpty() }?.let { pendingDeepLink = null; it() }
             }
@@ -332,19 +404,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .collect { orbitTwins = it }
         }
         viewModelScope.launch {
-            combine(catalog, data.map { it.tabs }.distinctUntilChanged(), settings.map { it.storeLayout }.distinctUntilChanged(), hiddenIds, snapshotFlow { pcOsFilter }) { all, tabs, layout, hidden, os ->
-                listOf(all, tabs, layout, hidden, os)
+            combine(catalog, data.map { it.tabs }.distinctUntilChanged(), settings.map { it.storeLayout }.distinctUntilChanged(), hiddenIds, snapshotFlow { pcOsFilter }) { pair, tabs, layout, hidden, os ->
+                listOf(pair, tabs, layout, hidden, os)
             }.collectLatest { args ->
-                @Suppress("UNCHECKED_CAST") val all = args[0] as List<AppItem>
+                @Suppress("UNCHECKED_CAST") val pair = args[0] as Pair<List<AppItem>, List<AppItem>>
                 @Suppress("UNCHECKED_CAST") val tabs = args[1] as Map<String, TabViewState>
                 val layout = args[2] as String
                 @Suppress("UNCHECKED_CAST") val hidden = args[3] as Set<String>
                 val os = args[4] as String
                 // An empty catalog is "not loaded yet": leaving the map empty keeps tabReady false, so tabs show the skeleton instead of an empty state.
-                if (all.isEmpty()) { visibleBy = emptyMap(); return@collectLatest }
+                if (pair.first.isEmpty() && pair.second.isEmpty()) { visibleBy = emptyMap(); return@collectLatest }
+                delay(CATALOG_COALESCE_MS)
                 if (tabs.values.any { it.query.isNotEmpty() }) delay(150)
-                val visibleAll = if (hidden.isEmpty()) all else all.filter { it.id !in hidden }
                 visibleBy = withContext(Dispatchers.Default) {
+                    val all = pair.first + pair.second
+                    val visibleAll = if (hidden.isEmpty()) all else all.filter { it.id !in hidden }
                     PLATFORM_TABS.associate { t ->
                         val ts = tabs[t.key()] ?: TabViewState(); val p = t.targetPlatform()
                         val pool = visibleAll.filter { it.platform == p && (p != Platform.PC || matchesPcOs(it, os)) }
@@ -381,21 +455,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             combine(
                 settings.distinctUntilChanged { a, b ->
                     a.installedVersions == b.installedVersions && a.appStreams == b.appStreams && a.installedBuilds == b.installedBuilds &&
+                        a.installSources == b.installSources && a.enableRebuildDateCheck == b.enableRebuildDateCheck &&
                         a.ignoredUpdates == b.ignoredUpdates && a.hiddenApps == b.hiddenApps && a.appManage == b.appManage &&
                         a.skipOtherStores == b.skipOtherStores && a.stableOnly == b.stableOnly && a.includePreReleases == b.includePreReleases &&
                         a.orbitIncludePre == b.orbitIncludePre && a.orbitMinAgeDays == b.orbitMinAgeDays &&
                         a.autoUpdateEnabled == b.autoUpdateEnabled && a.wifiOnly == b.wifiOnly && a.autoWifiOnly == b.autoWifiOnly && a.autoSkip == b.autoSkip
                 },
-                data.map { Triple(it.apps, it.importedApps, it.orbit) }.distinctUntilChanged()
-            ) { st, (apps, imp, orbit) ->
-                val globalPre = !st.stableOnly && st.orbitIncludePre
-                val all = apps + imp + orbit.filter { !it.paused }.map { it.toItem(st.daysFor(it), st.orbitStreamOf(it), allowPre = !st.stableOnly && (it.includePre || globalPre)) }
-                availableUpdates(all, st, now()) to Triple(st.autoUpdateEnabled, st.wifiOnly, st.autoWifiOnly)
-            }.flowOn(Dispatchers.Default).distinctUntilChanged().collect { (u, _) ->
+                data.map { Triple(it.apps, it.importedApps, it.orbit) }.distinctUntilChanged(),
+                snapshotFlow { installedPackagesMap },
+            ) { st, (apps, imp, orbit), pkgMap ->
+                val globalPre = st.orbitIncludePre
+                val installedLib = (apps + imp).filter { it.id in st.installedVersions && it.id !in st.hiddenApps && TRACK_ONLY_TAG !in it.tags }
+                val orbitItems = if (orbit.isEmpty()) emptyList() else orbit.filter { !it.paused }.map { it.toItem(st.daysFor(it), st.orbitStreamOf(it), allowPre = it.includePre || globalPre) }
+                val (arch, abis) = tracker.deviceArch()
+                val libU = availableUpdates(installedLib, st, now(), pkgMap, arch, abis)
+                val allU = if (orbitItems.isEmpty()) libU else availableUpdates(installedLib + orbitItems, st, now(), pkgMap, arch, abis)
+                Triple(allU, libU, Triple(st.autoUpdateEnabled, st.wifiOnly, st.autoWifiOnly))
+            }.flowOn(Dispatchers.Default).distinctUntilChanged().collect { (u, libU, _) ->
                 val curIds = u.map { it.id }.toSet()
                 val prevIds = lastAnnouncedUpdateIds
                 lastAnnouncedUpdateIds = curIds
                 if (updates != u) updates = u
+                if (libraryUpdates != libU) {
+                    libraryUpdates = libU
+                    libraryUpdatesByPlatform = libU.filter { !Orbit.owns(it.id) }.groupBy { it.platform }
+                }
                 if (startupReady && prevIds != null && (curIds - prevIds).isNotEmpty()) sound(SoundEvent.UPDATE_AVAILABLE)
                 val mobileOk = onWifi() || (!s.wifiOnly && !s.autoWifiOnly)
                 if (s.autoUpdateEnabled && mobileOk) u.filter { it.installsHere() && it.id !in s.autoSkip && it.id !in d.activeDownloads && it.id !in d.readyToInstall && it.id !in initializing }.forEach { download(it, auto = true) }
@@ -409,17 +493,56 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             combine(
                 data.map { it.orbit }.distinctUntilChanged(),
-                settings.map { listOf(it.orbitMinAgeDays, it.stableOnly, it.orbitIncludePre, it.appStreams, it.installedVersions) }.distinctUntilChanged()
+                settings.map { listOf(it.orbitMinAgeDays, it.orbitIncludePre, it.appStreams, it.installedVersions) }.distinctUntilChanged()
             ) { _, _ -> }.collect {
-                if (lookup.isNotEmpty()) lookup = lookup.filterKeys { !Orbit.owns(it) } + orbitItems().associateBy { it.id }
+                // Rebuilding the whole catalog lookup is thousands of map nodes: do it off the UI thread, an Orbit refresh
+                // lands here while its spinner is on screen.
+                if (lookup.isNotEmpty()) {
+                    val merged = withContext(Dispatchers.Default) { lookup.filterKeys { !Orbit.owns(it) } + orbitItems().associateBy { it.id } }
+                    lookup = merged
+                }
             }
         }
-        // Direct upstream sync on launch for Orbit apps without blocking startup
-        viewModelScope.launch { maybeRefreshOrbit(minAgeMs = 2 * 60_000L) }
+        // Direct upstream sync when global Orbit pre-release flag toggles (Settings or Quick Tile)
+        viewModelScope.launch {
+            settings.map { it.orbitIncludePre }.distinctUntilChanged().drop(1).collect {
+                orbitResolvedInSession.clear()
+                orbitPreCheckedInSession.clear()
+                if (d.orbit.isNotEmpty()) orbitRefresh(force = true)
+            }
+        }
+        // Direct upstream sync when Orion Library pre-release settings change
+        viewModelScope.launch {
+            settings.map { it.includePreReleases to it.stableOnly }.distinctUntilChanged().drop(1).collect { (_, stable) ->
+                if (!stable) {
+                    libraryUpstreamResolved.clear()
+                    upstreamRepoChecked.clear()
+                    upstreamHydrateJob?.cancel()
+                    upstreamHydrateJob = launch { hydrateInstalled(allowUpstream = true, concurrency = 3, forceUpstream = true) }
+                    selectedApp?.takeIf { !Orbit.owns(it.id) && !it.id.startsWith("shizu:") && !it.id.startsWith("magisk:") && appRepo(it) != null && it.id !in libraryUpstreamResolved }?.let { sel ->
+                        launch {
+                            resolvingVersionId = sel.id
+                            try {
+                                val resolved = resolveReleases(sel, allowUpstream = true) ?: return@launch
+                                if (applyResolved(mapOf(resolved.id to resolved), fromUpstream = true)) scheduleCacheSave()
+                            } finally {
+                                if (resolvingVersionId == sel.id) resolvingVersionId = null
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Stagger background sync & ETag cache hydration so the first 3-5s of cold launch stays free for frames & touch.
+        // The heavy resolvers (bucket prefetch, Relay catalog, Orbit/Library upstream re-check) start after the first screen
+        // and initial gestures settle.
+        upstreamCacheReady = viewModelScope.launch(Dispatchers.IO) { Orbit.initUpstreamCache(app.filesDir) }
+        viewModelScope.launch { delay(3800); maybeRefreshOrbit(minAgeMs = 5 * 60_000L) }
+        viewModelScope.launch { delay(4500); backfillOrbitPackages() }
         popups()
         loadApps(false)
         startup()
-        viewModelScope.launch { delay(350); ensureShizuLoaded(fromBackground = true) }
+        viewModelScope.launch { delay(4200); ensureShizuLoaded(fromBackground = true) }
         ContextCompat.registerReceiver(
             ctx,
             pkgReceiver,
@@ -571,20 +694,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun popups() = viewModelScope.launch {
         while (!startupReady) delay(200)
-        if (!s.seenNativeWelcome) takeTurn { welcomeOpen = true }
-        if (shouldShowDoubleDockGuide(s)) takeTurn { doubleDockPrompt = true }
+        val onboarding = SessionPopupBudget()
+        if (!s.seenNativeWelcome && onboarding.tryConsume()) takeTurn { welcomeOpen = true }
+        if (shouldShowDoubleDockGuide(s) && onboarding.tryConsume()) takeTurn { doubleDockPrompt = true }
         autoReportTurn()
         // Offered once by itself; after that the header shield opens it
         refreshVerifier()
-        if (flag("verifier") == null && verifierState == Verifier.State.ACTIVE) takeTurn { openVerifier() }
+        if (flag("verifier") == null && verifierState == Verifier.State.ACTIVE && onboarding.tryConsume()) takeTurn { openVerifier() }
         withTimeoutOrNull(15_000) { while (loading || config == null) delay(300) }
         config?.notice?.takeIf { it.show && it.id != flag("notice") }?.let { takeTurn { open(Overlay.NOTICE) } }
-        if (d.apps.isNotEmpty() && !s.hasSeenModernUITutorial && s.storeLayout == "classic") takeTurn { tour = false; open(Overlay.TUTORIAL) }
-        if (d.apps.isNotEmpty() && flag("tour") == null) takeTurn { tour = true; open(Overlay.TUTORIAL) }
+        if (d.apps.isNotEmpty() && !s.hasSeenModernUITutorial && s.storeLayout == "classic" && onboarding.tryConsume()) takeTurn { tour = false; open(Overlay.TUTORIAL) }
+        if (d.apps.isNotEmpty() && flag("tour") == null && onboarding.tryConsume()) takeTurn { tour = true; open(Overlay.TUTORIAL) }
         // 2.2.0 brought Know Orion: every pilot hears about it once
-        if (flag("guide") == null) takeTurn { guidePrompt = true }
+        if (flag("guide") == null && onboarding.tryConsume()) takeTurn { guidePrompt = true }
         // The megaphone lives in the store tabs' search bar, so wait for one of those to be on screen
-        if (config?.announcement?.isNotBlank() == true && !announcementDismissed()) { while (tab.platform == null) delay(400); takeTurn { announceNow = true } }
+        if (config?.announcement?.isNotBlank() == true && !announcementDismissed() && onboarding.tryConsume()) { while (tab.platform == null) delay(400); takeTurn { announceNow = true } }
     }
 
     fun finishWelcome() { set { it.copy(seenNativeWelcome = true) }; welcomeOpen = false }
@@ -665,7 +789,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onResume() {
         pendingRetry?.let { (a, f) -> if (tracker.canRequestInstalls()) { pendingRetry = null; viewModelScope.launch { delay(500); installFile(a, f) } } }
         if (installingId == null && scanningId == null) refreshInstalledNow()
-        if (startupReady) maybeRefreshOrbit(minAgeMs = 2 * 60_000L)
+        if (startupReady) maybeRefreshOrbit(minAgeMs = 5 * 60_000L)
         announceQuest(); cloudBackup(); reportAutoUpdates(); leaderboardSync()
         refreshVerifier() // the user may have flipped it in system Settings meanwhile
     }
@@ -735,7 +859,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadApps(manual: Boolean) = viewModelScope.launch {
         if (manual) {
             if (refreshing) return@launch
-            refreshing = true; haptic(H.LIGHT); resolvedInSession.clear(); repo.invalidateBuckets()
+            refreshing = true; haptic(H.LIGHT); forceWarmAfterManualRefresh = true; resolvedInSession.clear(); libraryUpstreamResolved.clear(); upstreamRepoChecked.clear(); upstreamRepoResults.clear(); orbitPreCheckedInSession.clear(); repo.invalidateBuckets()
             if (d.orbit.isNotEmpty()) orbitRefresh()
         }
         if (d.apps.isEmpty()) loading = true
@@ -744,8 +868,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val c = withContext(Dispatchers.IO) { repo.cached() }
             if (primary || gen != loadGen) return@launch
             if (c != null && c.apps.isNotEmpty()) {
-                if (config == null) config = c.config
+                if (config == null) {
+                    config = c.config
+                    c.config?.let { cfg -> set { if (it.enableRebuildDateCheck == cfg.enableRebuildDateCheck) it else it.copy(enableRebuildDateCheck = cfg.enableRebuildDateCheck) } }
+                }
                 if (mirrorSource.isEmpty()) mirrorSource = c.source
+                lastSavedCatalogApps = c.apps; lastSavedCatalogConfig = c.config; lastSavedCatalogSource = c.source
                 upd { it.copy(apps = c.apps) }; loading = false; scheduleInstalledSync()
             } else if ((st.devConfigEnabled || st.useRemoteJson) && st.loadLocalData) {
                 val e = withContext(Dispatchers.IO) { runCatching { repo.embeddedApps() }.getOrNull() } ?: return@launch
@@ -755,113 +883,282 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         try {
             devStatus = if (st.devConfigEnabled) "loading" else "idle"; devError = null
             val r = repo.loadCatalog(st, manual, withMirror = false)
-            if (r.config != null) { config = r.config; evaluateStoreUpdate(r.config); if (st.devConfigEnabled) devStatus = "loaded" } else clearConfigState()
+            if (r.config != null) {
+                config = r.config
+                set { if (it.enableRebuildDateCheck == r.config.enableRebuildDateCheck) it else it.copy(enableRebuildDateCheck = r.config.enableRebuildDateCheck) }
+                evaluateStoreUpdate(r.config)
+                if (st.devConfigEnabled) devStatus = "loaded"
+            } else clearConfigState()
             r.devError?.let { devStatus = "error"; devError = it }
             mirrorSource = r.source; primary = true
             // The embedded fallback is older than any catalog already on screen
             process(if (r.config == null && d.apps.isNotEmpty()) null else r.rawApps, r.mirror, r.stars)
-            if (r.config != null) scheduleCacheSave()
-            // Top storefront entries resolve in parallel in the background so tapping visible apps responds instantly.
-            launch { hydrateInstalled() }
-            launch { prefetchTopBuckets() }
+            if (d.apps.isEmpty()) {
+                val c = withContext(Dispatchers.IO) { repo.cached() }
+                if (c != null && c.apps.isNotEmpty()) {
+                    if (config == null) config = c.config
+                    if (mirrorSource.isEmpty()) mirrorSource = c.source
+                    lastSavedCatalogApps = c.apps; lastSavedCatalogConfig = c.config; lastSavedCatalogSource = c.source
+                    upd { it.copy(apps = c.apps) }
+                    scheduleInstalledSync()
+                }
+            }
+            if (r.config != null && d.apps.isNotEmpty() && (r.rawApps as? kotlinx.serialization.json.JsonArray)?.isNotEmpty() == true) scheduleCacheSave()
+            // Fast shard resolution for installed apps runs asynchronously after paint; upstream ETag/GraphQL sync runs once launch settles.
+            launch {
+                if (!manual) delay(650)
+                hydrateInstalled(allowUpstream = false, concurrency = 6)
+                if (!manual) delay(4200)
+                upstreamHydrateJob?.cancel()
+                upstreamHydrateJob = launch {
+                    hydrateInstalled(allowUpstream = true, concurrency = if (manual) 3 else 2, forceUpstream = manual)
+                }
+            }
+            launch {
+                if (!manual) delay(3200) else delay(800)
+                prefetchTopBuckets()
+            }
         } catch (e: Exception) {
-            if (d.apps.isEmpty()) { error(ctx.getString(R.string.vm_failed_to_load_apps)); clearConfigState(); if (st.devConfigEnabled) { devStatus = "error"; devError = e.message ?: ctx.getString(R.string.vm_failed_to_load_developer_config) }; haptic(H.ERROR) }
+            if (d.apps.isEmpty()) {
+                val c = withContext(Dispatchers.IO) { repo.cached() }
+                if (c != null && c.apps.isNotEmpty()) {
+                    if (config == null) config = c.config
+                    if (mirrorSource.isEmpty()) mirrorSource = c.source
+                    upd { it.copy(apps = c.apps) }
+                    scheduleInstalledSync()
+                } else {
+                    error(ctx.getString(R.string.vm_failed_to_load_apps)); clearConfigState(); if (st.devConfigEnabled) { devStatus = "error"; devError = e.message ?: ctx.getString(R.string.vm_failed_to_load_developer_config) }; haptic(H.ERROR)
+                }
+            }
             loading = false; refreshing = false
         }
     }
 
     private suspend fun process(raw: JsonElement?, mirror: Map<String, List<CatalogProcessor.Release>>?, stars: Map<String, Int>? = null) {
-        // A load that brought no catalog at all keeps what is on screen rather than emptying the store
-        if (raw !is JsonArray && d.apps.isNotEmpty()) { loading = false; refreshing = false; scheduleInstalledSync(); return }
+        // A load that brought no catalog (null or empty array) keeps what is on screen rather than emptying the store
+        if (CatalogProcessor.shouldKeepExistingCatalog(raw, d.apps.size)) { loading = false; refreshing = false; scheduleInstalledSync(); return }
         val m = mirror.orEmpty(); val imported = d.importedApps; val old = allApps()
-        // Without a mirror, apps keep their last known releases: marking every app unavailable would also poison the disk cache
-        val (apps0, imp0) = withContext(Dispatchers.Default) {
+        // Without a mirror, apps keep their last known releases from disk while hydrateInstalled refreshes installed apps asynchronously.
+        val (apps, imp) = withContext(Dispatchers.Default) {
             val a = CatalogProcessor.process(raw, m); val i = imported.map { CatalogProcessor.processItem(it, m) }
-            (if (m.isEmpty()) CatalogProcessor.carryVersions(a, old) to CatalogProcessor.carryVersions(i, old) else a to i)
+            val (a0, i0) = (if (m.isEmpty()) CatalogProcessor.carryVersions(a, old) to CatalogProcessor.carryVersions(i, old) else a to i)
                 .let { (x, y) -> CatalogProcessor.withStars(x, stars, old) to CatalogProcessor.withStars(y, stars, old) }
+            if (a0.isEmpty() && d.apps.isNotEmpty()) return@withContext emptyList<AppItem>() to emptyList()
+            if (m.isEmpty()) {
+                val installed = s.installedVersions.keys
+                val oldMap = old.filter { it.availableVersions.isNotEmpty() }.associateBy { it.id }
+                val mergedApps = a0.map { item ->
+                    val base = if (item.availableVersions.isEmpty() && item.id in installed) {
+                        oldMap[item.id]?.let { p -> if (item.stars != null) p.copy(stars = item.stars) else p } ?: item
+                    } else item
+                    CatalogProcessor.preserveFresherStreams(base, oldMap[item.id])
+                }
+                val mergedImp = i0.map { item ->
+                    val base = if (item.availableVersions.isEmpty() && item.id in installed) {
+                        oldMap[item.id]?.let { p -> if (item.stars != null) p.copy(stars = item.stars) else p } ?: item
+                    } else item
+                    CatalogProcessor.preserveFresherStreams(base, oldMap[item.id])
+                }
+                mergedApps to mergedImp
+            } else a0 to i0
         }
-        val (apps, imp) = if (m.isEmpty()) {
-            val installed = s.installedVersions.keys
-            val oldMap = old.filter { it.availableVersions.isNotEmpty() }.associateBy { it.id }
-            val targets = (apps0 + imp0).filter { it.id in installed && !Orbit.owns(it.id) && (it.availableVersions.isEmpty() || it.id !in resolvedInSession) && !it.id.startsWith("shizu:") && !it.id.startsWith("magisk:") && appRepo(it) != null }
-            val resolved = if (targets.isNotEmpty()) resolveBatch(targets, concurrency = 10) else emptyMap()
-            val mergedApps = apps0.map { a -> resolved[a.id] ?: if (a.availableVersions.isEmpty() && a.id in installed) oldMap[a.id]?.let { p -> if (a.stars != null) p.copy(stars = a.stars) else p } ?: a else a }
-            val mergedImp = imp0.map { i -> resolved[i.id] ?: if (i.availableVersions.isEmpty() && i.id in installed) oldMap[i.id]?.let { p -> if (i.stars != null) p.copy(stars = i.stars) else p } ?: i else i }
-            mergedApps to mergedImp
-        } else {
-            apps0 to imp0
-        }
-        upd { it.copy(apps = apps, importedApps = imp) }
+        if (apps.isEmpty() && d.apps.isNotEmpty()) { loading = false; refreshing = false; scheduleInstalledSync(); return }
+        if (apps != d.apps || imp != d.importedApps) upd { it.copy(apps = apps, importedApps = imp) }
         loading = false; refreshing = false; scheduleInstalledSync()
     }
 
-    private fun scheduleCacheSave() {
+    private fun scheduleCacheSave(delayMs: Long = 5000L) {
         val cfg = config ?: return
+        if (d.apps.isEmpty()) return
         val src = mirrorSource
         saveCacheJob?.cancel()
         saveCacheJob = viewModelScope.launch {
-            delay(800)
-            val snap = CatalogCache(d.apps, cfg, src)
+            delay(delayMs)
+            val appsSnap = d.apps
+            if (appsSnap.isEmpty()) return@launch
+            if (appsSnap === lastSavedCatalogApps && cfg == lastSavedCatalogConfig && src == lastSavedCatalogSource) return@launch
+            val snap = CatalogCache(appsSnap, cfg, src)
             withContext(Dispatchers.IO) { runCatching { repo.saveCache(snap) } }
+            lastSavedCatalogApps = appsSnap; lastSavedCatalogConfig = cfg; lastSavedCatalogSource = src
         }
     }
 
-    private suspend fun resolveBatch(targets: List<AppItem>, concurrency: Int = 10): Map<String, AppItem> {
+    private suspend fun resolveBatch(targets: List<AppItem>, concurrency: Int = 10, allowUpstream: Boolean = false): Map<String, AppItem> {
         if (targets.isEmpty()) return emptyMap()
         val gate = kotlinx.coroutines.sync.Semaphore(concurrency)
         return withContext(Dispatchers.IO) {
             kotlinx.coroutines.coroutineScope {
                 targets.map { app ->
-                    async { gate.withPermit { runCatching { resolveReleases(app) }.getOrNull() } }
+                    async { gate.withPermit { runCatching { resolveReleases(app, allowUpstream = allowUpstream) }.getOrNull() } }
                 }.awaitAll().filterNotNull().associateBy { it.id }
             }
         }
     }
 
-    /** Fills in download URLs and version lists for installed apps from the release tier. */
-    private suspend fun hydrateInstalled() {
+    private fun upstreamRepoKey(r: RepoSource): String =
+        "${r.provider}:${r.domain?.ifBlank { null } ?: r.provider}:${r.repoPath.lowercase()}"
+
+    /**
+     * Fills in download URLs and version lists for installed Library apps from Tier-3 shards,
+     * optionally followed by a repo-deduplicated GraphQL/ETag upstream sync for instant updates.
+     */
+    private suspend fun hydrateInstalled(allowUpstream: Boolean = false, concurrency: Int = 10, forceUpstream: Boolean = false) {
         val installed = s.installedVersions.keys
         if (installed.isEmpty()) return
-        val targets = allApps().filter { it.id in installed && !Orbit.owns(it.id) && (it.availableVersions.isEmpty() || it.id !in resolvedInSession) && !it.id.startsWith("shizu:") && !it.id.startsWith("magisk:") && appRepo(it) != null }
-        if (targets.isEmpty()) return
-        val resolved = resolveBatch(targets, concurrency = 10)
-        if (resolved.isNotEmpty()) {
-            applyResolved(resolved)
-            scheduleCacheSave()
+        val eligible = allApps().filter {
+            it.id in installed && !Orbit.owns(it.id) && !it.id.startsWith("shizu:") && !it.id.startsWith("magisk:") && appRepo(it) != null
         }
+        if (eligible.isEmpty()) return
+        if (!allowUpstream) {
+            val shardTargets = eligible.filter { it.availableVersions.isEmpty() || it.id !in resolvedInSession }
+            if (shardTargets.isEmpty()) return
+            val resolved = resolveBatch(shardTargets, concurrency = concurrency, allowUpstream = false)
+            if (applyResolved(resolved, fromUpstream = false)) scheduleCacheSave()
+            return
+        }
+        upstreamCacheReady.join()
+        val tNow = now()
+        val cooldownMs = if (forceUpstream) 0L else 5 * 60_000L
+        val targets = eligible.filter { app ->
+            val key = appRepo(app)?.let(::upstreamRepoKey) ?: return@filter false
+            val lastChecked = maxOf(upstreamRepoChecked[key] ?: 0L, Orbit.lastUpstreamCheckAt("lib:$key"))
+            if (!forceUpstream && lastChecked > 0L && (tNow - lastChecked) < cooldownMs) {
+                upstreamRepoChecked.putIfAbsent(key, lastChecked)
+                libraryUpstreamResolved += app.id
+                false
+            } else {
+                forceUpstream || app.id !in libraryUpstreamResolved || (tNow - lastChecked) >= cooldownMs
+            }
+        }
+        if (targets.isEmpty()) return
+
+        val repoByKey = LinkedHashMap<String, RepoSource>()
+        targets.forEach { app -> appRepo(app)?.let { r -> repoByKey.putIfAbsent(upstreamRepoKey(r), r) } }
+
+        val shardsByRepo = java.util.concurrent.ConcurrentHashMap<String, List<CatalogProcessor.Release>>()
+        withContext(Dispatchers.IO) {
+            val shardGate = kotlinx.coroutines.sync.Semaphore(6)
+            kotlinx.coroutines.coroutineScope {
+                repoByKey.entries.map { (k, r) ->
+                    async {
+                        shardGate.withPermit {
+                            shardsByRepo[k] = runCatching { repo.releasesFor(r.repoPath) }.getOrDefault(emptyList())
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+
+        val tokens = s.orbitTokens()
+        val ghEntries = repoByKey.entries.filter { it.value.provider == "github" }
+        if (ghEntries.isNotEmpty()) {
+            val knownTagsByRepo = ghEntries.associate { (k, r) ->
+                r.repoPath.lowercase() to shardsByRepo[k].orEmpty().mapTo(HashSet()) { it.tag.trim().lowercase() }
+            }
+            val batch = runCatching {
+                Orbit.fetchMissingGithubBatch(ghEntries.map { it.value.repoPath }, allowZip = false, knownTagsByRepo, tokens, concurrency = concurrency)
+            }.getOrDefault(emptyMap())
+            val checkedAt = now()
+            ghEntries.forEach { (k, r) ->
+                val (ok, live) = batch[r.repoPath.lowercase()] ?: return@forEach
+                if (ok) {
+                    upstreamRepoChecked[k] = checkedAt
+                    upstreamRepoResults[k] = live
+                    Orbit.markUpstreamChecked("lib:$k", checkedAt)
+                }
+            }
+        }
+
+        val otherEntries = repoByKey.entries.filter { it.value.provider != "github" }
+        if (otherEntries.isNotEmpty()) {
+            val gate = kotlinx.coroutines.sync.Semaphore(concurrency.coerceIn(1, 3))
+            val firstAppByRepo = targets.associateBy { upstreamRepoKey(appRepo(it)!!) }
+            withContext(Dispatchers.IO) {
+                kotlinx.coroutines.coroutineScope {
+                    otherEntries.map { (k, r) ->
+                        async {
+                            gate.withPermit {
+                                val app = firstAppByRepo[k] ?: return@withPermit
+                                val repoUrl = when (r.provider) {
+                                    "gitlab" -> "https://${r.domain?.ifBlank { null } ?: "gitlab.com"}/${r.repoPath}"
+                                    else -> "https://${r.domain?.ifBlank { null } ?: "codeberg.org"}/${r.repoPath}"
+                                }
+                                val probe = OrbitApp(id = app.id, url = repoUrl, packageName = app.packageName, apkFilter = app.releaseKeyword.orEmpty(), includePre = true)
+                                val attempt = runCatching { Orbit.fetchRawReleases(probe, tokens) }
+                                if (attempt.isSuccess) {
+                                    val checkedAt = now()
+                                    upstreamRepoChecked[k] = checkedAt
+                                    upstreamRepoResults[k] = attempt.getOrDefault(emptyList())
+                                    Orbit.markUpstreamChecked("lib:$k", checkedAt)
+                                }
+                            }
+                        }
+                    }.awaitAll()
+                }
+            }
+        }
+
+        val resolved = withContext(Dispatchers.Default) {
+            val out = LinkedHashMap<String, AppItem>(targets.size)
+            for (app in targets) {
+                val r = appRepo(app) ?: continue
+                val key = upstreamRepoKey(r)
+                val shard = shardsByRepo[key].orEmpty()
+                val live = upstreamRepoResults[key]
+                val ok = upstreamRepoChecked.containsKey(key)
+                if (ok) libraryUpstreamResolved += app.id
+                val releases = if (!live.isNullOrEmpty()) CatalogProcessor.mergeReleases(live, shard) else shard
+                if (releases.isEmpty()) continue
+                val keyed = (CatalogProcessor.mirrorKeys(app) + r.repoPath.lowercase()).distinct().associateWith { releases }
+                val processed = CatalogProcessor.processItem(app, keyed)
+                if (processed.availableVersions.isEmpty()) continue
+                val mergedItem = if (ok) processed else CatalogProcessor.preserveFresherStreams(processed, app)
+                resolvedInSession += mergedItem.id
+                out[app.id] = mergedItem
+            }
+            out
+        }
+        if (applyResolved(resolved, fromUpstream = true)) scheduleCacheSave()
     }
 
-    /** Warms Tier-3 buckets in parallel for top visible storefront apps so Detail opens with variants ready. */
+    /** Warms Tier-3 buckets in parallel for storefront apps missing release versions so Detail opens with variants ready. */
     private suspend fun prefetchTopBuckets() {
+        val manualWarm = forceWarmAfterManualRefresh
+        forceWarmAfterManualRefresh = false
+        val emptyCatalog = d.apps.none { it.availableVersions.isNotEmpty() }
+        val limit = if (manualWarm || emptyCatalog) 48 else 24
         val visible = fronts.values.flatMap { it.first }.take(8).flatMap { it.apps.take(6) }
         val candidates = (visible + allApps())
             .asSequence()
-            .filter { !Orbit.owns(it.id) && (it.availableVersions.isEmpty() || it.id !in resolvedInSession) && !it.id.startsWith("shizu:") && !it.id.startsWith("magisk:") && appRepo(it) != null }
+            .filter {
+                !Orbit.owns(it.id) &&
+                    (it.availableVersions.isEmpty() || (manualWarm && it.id !in resolvedInSession)) &&
+                    !it.id.startsWith("shizu:") &&
+                    !it.id.startsWith("magisk:") &&
+                    appRepo(it) != null
+            }
             .distinctBy { it.id }
-            .take(48)
+            .take(limit)
             .toList()
         if (candidates.isEmpty()) return
-        val resolved = resolveBatch(candidates, concurrency = 10)
-        if (resolved.isNotEmpty()) {
-            applyResolved(resolved)
-            scheduleCacheSave()
-        }
+        val resolved = resolveBatch(candidates, concurrency = 6)
+        if (applyResolved(resolved)) scheduleCacheSave()
     }
 
-    /** Pre-warms Tier-3 releases in the background for currently visible cards before a user taps one. */
+    /** Pre-warms Tier-3 releases in the background only for visible cards whose versions are not cached yet. */
     fun warmApps(visible: List<AppItem>) {
         val candidates = visible
             .asSequence()
-            .filter { !Orbit.owns(it.id) && it.id !in resolvedInSession && !it.id.startsWith("shizu:") && !it.id.startsWith("magisk:") && appRepo(it) != null }
+            .filter { !Orbit.owns(it.id) && it.availableVersions.isEmpty() && it.id !in resolvedInSession && !it.id.startsWith("shizu:") && !it.id.startsWith("magisk:") && appRepo(it) != null }
             .distinctBy { it.id }
-            .take(20)
+            .take(12)
             .toList()
         if (candidates.isEmpty()) return
         warmJob?.cancel()
         warmJob = viewModelScope.launch {
-            delay(140)
-            val resolved = resolveBatch(candidates, concurrency = 8)
-            if (resolved.isNotEmpty()) applyResolved(resolved)
+            delay(400)
+            val resolved = resolveBatch(candidates, concurrency = 6)
+            applyResolved(resolved)
         }
     }
 
@@ -873,29 +1170,86 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return inspectUrl(refreshed)
         }
         if (app.id.startsWith("shizu:") || app.id.startsWith("magisk:") || appRepo(app) == null) return null
-        val resolved = resolveReleases(app) ?: return null
-        applyResolved(mapOf(resolved.id to resolved))
+        val resolved = resolveReleases(app, allowUpstream = !s.stableOnly) ?: return null
+        applyResolved(mapOf(resolved.id to resolved), fromUpstream = !s.stableOnly)
         return inspectUrl(resolved)
     }
 
+    /** Checks the repo host directly when Orion Library needs fresh releases and caches the repo-level result across shared apps. */
+    private suspend fun fetchLibraryUpstreamIfNeeded(app: AppItem, shardReleases: List<CatalogProcessor.Release>): Pair<Boolean, List<CatalogProcessor.Release>> {
+        val r = appRepo(app) ?: return false to shardReleases
+        val key = upstreamRepoKey(r)
+        val cachedLive = upstreamRepoResults[key]
+        if (cachedLive != null && (now() - (upstreamRepoChecked[key] ?: 0L)) < 2 * 60_000L) {
+            libraryUpstreamResolved += app.id
+            return true to if (cachedLive.isEmpty()) shardReleases else CatalogProcessor.mergeReleases(cachedLive, shardReleases)
+        }
+        val tokens = s.orbitTokens()
+        if (r.provider == "github") {
+            val shardTags = shardReleases.mapTo(HashSet()) { it.tag.trim().lowercase() }
+            val (ok, missing) = Orbit.fetchMissingGithubReleases(r.repoPath, allowZip = false, knownTags = shardTags, tokens = tokens)
+            if (ok) {
+                libraryUpstreamResolved += app.id
+                upstreamRepoChecked[key] = now()
+                upstreamRepoResults[key] = missing
+            }
+            return ok to if (missing.isEmpty()) shardReleases else CatalogProcessor.mergeReleases(missing, shardReleases)
+        }
+        val repoUrl = when (r.provider) {
+            "gitlab" -> "https://${r.domain?.ifBlank { null } ?: "gitlab.com"}/${r.repoPath}"
+            else -> "https://${r.domain?.ifBlank { null } ?: "codeberg.org"}/${r.repoPath}"
+        }
+        val probe = OrbitApp(id = app.id, url = repoUrl, packageName = app.packageName, apkFilter = app.releaseKeyword.orEmpty(), includePre = true)
+        val attempt = runCatching { Orbit.fetchRawReleases(probe, tokens) }
+        val live = attempt.getOrDefault(emptyList())
+        if (attempt.isSuccess) {
+            libraryUpstreamResolved += app.id
+            upstreamRepoChecked[key] = now()
+            upstreamRepoResults[key] = live
+        }
+        return attempt.isSuccess to if (live.isEmpty()) shardReleases else CatalogProcessor.mergeReleases(live, shardReleases)
+    }
+
     /**
-     * Fetch one app's repository release history and run it through [CatalogProcessor.processItem],
-     * so all the version / architecture / stream logic stays in one place. Null when the repo has
-     * no releases or the tier could not be reached.
+     * Fetch one app's repository release history from tier 3 (and upstream when requested or when the shard lacks releases)
+     * and run it through [CatalogProcessor.processItem], keeping all version / architecture / stream logic in one place.
      */
-    private suspend fun resolveReleases(app: AppItem): AppItem? {
+    private suspend fun resolveReleases(app: AppItem, allowUpstream: Boolean = false): AppItem? {
         val repoPath = appRepo(app)?.repoPath ?: return null
-        val releases = runCatching { repo.releasesFor(repoPath) }.getOrDefault(emptyList())
+        val shardReleases = runCatching { repo.releasesFor(repoPath) }.getOrDefault(emptyList())
+        val checkUpstream = allowUpstream && (!s.stableOnly || shardReleases.isEmpty() || refreshing) && app.id !in libraryUpstreamResolved
+        val (upstreamOk, releases) = if (checkUpstream) fetchLibraryUpstreamIfNeeded(app, shardReleases) else (false to shardReleases)
         if (releases.isEmpty()) return null
         val keyed = (CatalogProcessor.mirrorKeys(app) + repoPath.lowercase()).distinct().associateWith { releases }
         val resolved = withContext(Dispatchers.Default) { CatalogProcessor.processItem(app, keyed) }
-        return resolved.takeIf { it.availableVersions.isNotEmpty() }?.also { resolvedInSession += it.id }
+        if (resolved.availableVersions.isEmpty()) return null
+        val finalItem = if (upstreamOk) resolved else CatalogProcessor.preserveFresherStreams(resolved, findAnyApp(app.id))
+        resolvedInSession += finalItem.id
+        return finalItem
     }
 
-    /** Merges freshly resolved apps back into the visible state. */
-    private fun applyResolved(resolved: Map<String, AppItem>) {
-        upd { st -> st.copy(apps = st.apps.map { resolved[it.id] ?: it }, importedApps = st.importedApps.map { resolved[it.id] ?: it }) }
-        selectedApp?.let { cur -> resolved[cur.id]?.let { selectedApp = it } }
+    /** Merges freshly resolved apps back into the visible state without allowing shard-only passes to downgrade upstream pre-releases. Returns true if state changed. */
+    private fun applyResolved(resolved: Map<String, AppItem>, fromUpstream: Boolean = false): Boolean {
+        if (resolved.isEmpty()) return false
+        fun mergeItem(cur: AppItem): AppItem {
+            val next = resolved[cur.id] ?: return cur
+            return if (fromUpstream) next else CatalogProcessor.preserveFresherStreams(next, cur)
+        }
+        var changed = false
+        upd { st ->
+            var localChanged = false
+            val nextApps = st.apps.map { cur -> mergeItem(cur).also { if (it != cur) localChanged = true } }
+            val nextImp = st.importedApps.map { cur -> mergeItem(cur).also { if (it != cur) localChanged = true } }
+            changed = localChanged
+            if (!localChanged) st else st.copy(apps = nextApps, importedApps = nextImp)
+        }
+        selectedApp?.let { cur ->
+            resolved[cur.id]?.let { next ->
+                val merged = if (fromUpstream) next else CatalogProcessor.preserveFresherStreams(next, cur)
+                if (merged != cur) selectedApp = merged
+            }
+        }
+        return changed
     }
 
     fun reload() { if (!refreshing) loadApps(true) }
@@ -1099,20 +1453,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 if (TRACK_ONLY_TAG in app.tags) { if (!auto) toast(ctx.getString(R.string.vm_track_only_toast, app.name)); return@launch }
                 val stream = s.streamFor(app)
+                val (rawArch, abis) = tracker.deviceArch()
+                val resolvedTarget = resolveTargetVariant(app, stream, s.installedBuilds[app.id]?.variantKey, s, rawArch, abis, explicitUrl = url)
                 val meta = downloadVersionMeta(app, url, stream)
                 if (!auto && url == null && app.id !in d.readyToInstall) {
                     val local = s.installedVersions[app.id] ?: normalizePackageName(app.packageName).takeIf { it.isNotEmpty() }?.let { installedPackagesMap[it]?.version }
-                    if (!local.isNullOrEmpty() && !hasAvailableUpdate(app, local, stream, s.installedBuilds[app.id])) {
+                    if (!local.isNullOrEmpty() && !hasAvailableUpdateForSettings(app, s, local, installedPackagesMap, rawArch, abis)) {
                         toast(ctx.getString(R.string.vm_already_on_phone, app.name)); return@launch
                     }
                 }
                 set { it.copy(appStreams = it.appStreams + (app.id to meta.second)) }
-                val candidateVariants = app.availableVersions.firstOrNull { it.type == meta.second && (it.displayVersion() == meta.first || it.version == meta.first) }?.variants.orEmpty()
-                    .ifEmpty { app.availableVersions.firstOrNull { it.type == meta.second }?.variants.orEmpty() }
-                    .ifEmpty { app.variants }
-                val (rawArch, abis) = tracker.deviceArch()
-                val best = pickVariant(candidateVariants, s, rawArch, abis)?.url
-                val target = url ?: best ?: app.downloadUrl
+                val target = url ?: resolvedTarget.variant?.url ?: app.downloadUrl
                 if (target.isEmpty() || target == "#") {
                     if (!auto) error(ctx.getString(R.string.vm_no_downloadable_release, app.name))
                     return@launch
@@ -1131,11 +1482,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 AssetAuth.arm(s, d.orbit)
-                val authed = runCatching { withContext(Dispatchers.IO) { Orbit.privateDownloadUrl(resolved, s.orbitTokens()) } }.getOrDefault(resolved)
+                val appToken = d.orbit.firstOrNull { it.id == app.id }?.token.orEmpty()
+                val authed = runCatching { withContext(Dispatchers.IO) { Orbit.privateDownloadUrl(resolved, s.orbitTokens(), appToken) } }.getOrDefault(resolved)
                 // Preserve the asset file extension (.apks/.xapk/.apkm) when privateDownloadUrl rewrites to GitHub's extensionless API asset URL
                 val file = apkFileName(app, meta.first, if (authed != resolved) resolved else authed)
-                // Record the active download before starting the IO task so tiny files that finish in milliseconds never miss onDownloads().
-                upd { it.startDownload(app.id, file, file) }
+                val targetMeta = DownloadTargetMeta(
+                    appId = app.id,
+                    expectedVersionName = meta.first,
+                    targetReleaseDate = resolvedTarget.releaseDate,
+                    variantKey = resolvedTarget.variantKey,
+                    expectedApkSize = resolvedTarget.assetSize,
+                )
+                // Record the active download and target metadata before starting IO so retries carry it intact without starting any TTL clock.
+                upd { it.startDownload(app.id, file, file, targetMeta) }
                 val started = runCatching { Downloads.start(authed, file) }.isSuccess
                 if (!started) {
                     upd { it.failDownload(app.id) }
@@ -1185,6 +1544,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Auto-updates the store downloaded while open (the background job steps aside then). */
     private val autoIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+    private fun buildPendingForInstall(app: AppItem, pkg: String, file: String, isSilent: Boolean): PendingBuildInstall {
+        val dlMeta = d.downloadTargets[app.id]
+        val stream = s.streamFor(app)
+        val meta = versionMetaFromFileName(app, file, stream)
+        val (rawArch, abis) = tracker.deviceArch()
+        val resolvedTarget = resolveTargetVariant(app, stream, dlMeta?.variantKey?.ifBlank { null } ?: s.installedBuilds[app.id]?.variantKey, s, rawArch, abis)
+        val resolvedPkg = normalizePackageName(pkg.ifBlank { s.resolvedPackageNames[app.id] ?: app.packageName.orEmpty() })
+        val preInfo = if (resolvedPkg.isNotEmpty()) tracker.freshPkgInfo(resolvedPkg) else PkgInfo(false)
+        val dlSize = runCatching { tracker.singleApkSize(tracker.resolve(file)) }.getOrDefault(0L)
+        return PendingBuildInstall(
+            packageName = resolvedPkg,
+            appId = app.id,
+            expectedVersionName = dlMeta?.expectedVersionName?.ifBlank { null } ?: meta.first,
+            targetReleaseDate = dlMeta?.targetReleaseDate?.ifBlank { null } ?: resolvedTarget.releaseDate,
+            variantKey = dlMeta?.variantKey?.ifBlank { null } ?: resolvedTarget.variantKey,
+            downloadedApkSize = dlSize,
+            previousLastUpdateTime = if (preInfo.installed) preInfo.lastUpdateTime else 0L,
+            startedAtMs = now(),
+            isSilent = isSilent,
+        )
+    }
+
     /** Install automatically for an update Orion downloaded while open: the silent routes through [installFile], otherwise the
      *  background job's no-prompt session. Whatever can't go silently stays ready with its notification. */
     private fun autoInstall(app: AppItem, file: String) = viewModelScope.launch {
@@ -1193,8 +1574,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (st.rootMode || st.useShizuku || st.useDhizuku || st.directInstall && WirelessAdb.supported && (WirelessAdb.connected || WirelessAdb.onWifi(ctx))) { installFile(app, file, opts = if (st.installOptions) st.installFlags else null); return@launch }
         val f = Downloads.file(file) ?: return@launch
         val pkg = withContext(Dispatchers.IO) { tracker.archivePackage(f) }
-        val err = if (pkg == null) ctx.getString(R.string.autoupdate_the_downloaded_file_is_not_a) else AutoUpdate.install(ctx, tracker, st, f, pkg, app.name)
-        if (err == null) beginVerify(app) else { notifyReady(app, file); toast(ctx.getString(R.string.vm_app_error, app.name, err), 6000, ctx.getString(R.string.vm_install)) { installFile(app, file) } }
+        if (pkg == null) {
+            val err = ctx.getString(R.string.autoupdate_the_downloaded_file_is_not_a)
+            notifyReady(app, file); toast(ctx.getString(R.string.vm_app_error, app.name, err), 6000, ctx.getString(R.string.vm_install)) { installFile(app, file) }
+            return@launch
+        }
+        val pending = withContext(Dispatchers.IO) { buildPendingForInstall(app, pkg, file, isSilent = true) }
+        upd { it.withPendingBuildInstall(pending) }
+        Store.data.save()
+        val err = AutoUpdate.install(ctx, tracker, st, f, pkg, app.name)
+        if (err == null) {
+            commitInstallImmediately(app, pkg, file, pending)
+        } else {
+            upd { it.copy(pendingBuildInstalls = it.pendingBuildInstalls - app.id) }
+            notifyReady(app, file); toast(ctx.getString(R.string.vm_app_error, app.name, err), 6000, ctx.getString(R.string.vm_install)) { installFile(app, file) }
+        }
     }
 
     private fun notifyReady(app: AppItem, file: String) = runCatching {
@@ -1244,10 +1638,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         toast(ctx.getString(R.string.vm_queue_cleared))
     }
 
+    private var shizuBundleCacheKey: Triple<ShizuCache?, Int, Map<String, AppItem>>? = null
+    private fun shizuBundlePool(): Map<String, AppItem> {
+        val sc = shizuCache
+        val ver = shizuDetailVersion
+        shizuBundleCacheKey?.let { if (it.first === sc && it.second == ver) return it.third }
+        val pool = shizuItemsForBundles().associateBy { it.id }
+        shizuBundleCacheKey = Triple(sc, ver, pool)
+        return pool
+    }
+
+    fun resolveBundleApps(b: BundleItem): List<AppItem> {
+        val st = s
+        val removed = st.removedBundleApps[b.id].orEmpty()
+        val extras = st.extraBundleApps[b.id].orEmpty()
+        val isShizu = b.id.startsWith("shizu") || b.apps.any { it.id.startsWith("shizu:") } || extras.any { it.startsWith("shizu:") }
+        val shizuPool = if (isShizu) shizuBundlePool() else emptyMap()
+        return com.orion.store.data.resolveBundleApps(b.apps, removed, extras) { id ->
+            lookup[id] ?: findAnyApp(id) ?: shizuPool[id]
+        }
+    }
+
     fun bundleDownload(b: BundleItem) = viewModelScope.launch {
-        val st = s; val removed = st.removedBundleApps[b.id].orEmpty().toSet()
-        val shizuPool = if (b.id.startsWith("shizu") || b.apps.any { it.id.startsWith("shizu:") }) shizuItemsForBundles().associateBy { it.id } else emptyMap()
-        val apps = (b.apps.filter { it.id !in removed } + st.extraBundleApps[b.id].orEmpty().mapNotNull { findAnyApp(it) ?: shizuPool[it] }).distinctBy { it.id }
+        val st = s
+        val apps = resolveBundleApps(b)
         if (apps.isEmpty()) return@launch
         haptic(H.MEDIUM)
         val eligible = apps.filter { st.installedVersions[it.id].isNullOrEmpty() }
@@ -1361,11 +1775,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 ctx.getString(R.string.vm_downgrade_body, codes.first, codes.second), pkg, file); return@launch
         }
         haptic(H.HEAVY); installingId = app.id
-        if (k.isNotEmpty()) expectations[k] = InstallExpectation(app.id, meta.first)
         if (meta.second.isNotEmpty()) set { it.copy(appStreams = it.appStreams + (app.id to meta.second)) }
         // The APK names its own package: a channel build (com.lagradost.cloudstream3.prerelease) is tracked under that name, not the catalog's
-        if (k.isNotEmpty()) withContext(Dispatchers.IO) { runCatching { tracker.archivePackage(tracker.resolve(file)) }.getOrNull() }
-            ?.takeIf { it.isNotBlank() && normalizePackageName(it) != k }?.let { p -> set { it.copy(resolvedPackageNames = it.resolvedPackageNames + (app.id to p)) } }
+        val archivePkg = withContext(Dispatchers.IO) { runCatching { tracker.archivePackage(tracker.resolve(file)) }.getOrNull() }?.takeIf { it.isNotBlank() }
+        if (k.isNotEmpty() && archivePkg != null && normalizePackageName(archivePkg) != k) {
+            set { it.copy(resolvedPackageNames = it.resolvedPackageNames + (app.id to archivePkg)) }
+        }
+        val effectivePkg = normalizePackageName(archivePkg ?: s.resolvedPackageNames[app.id] ?: app.packageName)
+        if (effectivePkg.isNotEmpty()) expectations[effectivePkg] = InstallExpectation(app.id, meta.first)
+        val isSilentInstall = direct || shizuku || dhizuku
+        val pending = withContext(Dispatchers.IO) { buildPendingForInstall(app, effectivePkg, file, isSilentInstall) }
+        upd { it.withPendingBuildInstall(pending) }
+        Store.data.save()
         try {
             when {
                 dhizuku -> { DhizukuBridge.install(ctx, tracker.resolve(file)); toast(ctx.getString(R.string.vm_installed_via_dhizuku)) }
@@ -1377,17 +1798,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 else -> { tracker.install(file, s.installerPreference, if (s.installerPreference == "package") s.installerPackage else ""); snackbar.currentSnackbarData?.dismiss() }
             }
-            beginVerify(app)
+            if (isSilentInstall) commitInstallImmediately(app, effectivePkg, file, pending) else beginVerify(app, pending, file)
         } catch (e: Exception) {
             val msg = e.message ?: e.toString()
-            if (!direct && !shizuku && !dhizuku && ("INSTALL_CANCELED" in msg || "INSTALL_FAILED" in msg) && "INSTALL_FAILED_UPDATE_INCOMPATIBLE" !in msg && "INSTALL_PARSE_FAILED" !in msg && !isActionableInstallFailure(msg)) { beginVerify(app); return@launch }
-            installingId = null; scanningId = null; expectations -= k
+            if (!direct && !shizuku && !dhizuku && ("INSTALL_CANCELED" in msg || "INSTALL_FAILED" in msg) && "INSTALL_FAILED_UPDATE_INCOMPATIBLE" !in msg && "INSTALL_PARSE_FAILED" !in msg && !isActionableInstallFailure(msg)) { beginVerify(app, pending, file); return@launch }
+            installingId = null; scanningId = null; expectations -= effectivePkg
+            upd { it.copy(pendingBuildInstalls = it.pendingBuildInstalls - app.id) }
             if ("CORRUPT" in msg || "PARSE_ERROR" in msg) deleteReadyFile(app, file)
             val signer = listOf("UPDATE_INCOMPATIBLE", "signatures do not match").any { it in msg }
             val dropped = msg.contains("stream closed", true) || msg.contains("broken pipe", true)
             if (dropped && direct) {
                 val status = runCatching { com.orion.store.platform.SessionInstall.commit(ctx, listOf(tracker.resolve(file)), app.packageName, true) }.getOrNull()?.first
-                if (status == android.content.pm.PackageInstaller.STATUS_SUCCESS || status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) { beginVerify(app); return@launch }
+                if (status == android.content.pm.PackageInstaller.STATUS_SUCCESS || status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                    val interactivePending = pending.copy(isSilent = false, startedAtMs = now())
+                    upd { it.withPendingBuildInstall(interactivePending) }
+                    beginVerify(app, interactivePending, file); return@launch
+                }
             }
             val (t, x) = installFailureText(ctx, msg, app.name); haptic(H.ERROR); sound(SoundEvent.INSTALL_BLOCKED)
             installIssue = InstallIssue(app, t, x, (s.resolvedPackageNames[app.id] ?: app.packageName)?.takeIf { signer && it.isNotBlank() },
@@ -1395,32 +1821,109 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun beginVerify(app: AppItem) { installingId = null; scanningId = app.id; viewModelScope.launch { verify(app) } }
-
-    private suspend fun verify(app: AppItem) {
-        val k = normalizePackageName(app.packageName); val exp = expectations[k]?.version; val before = s.installedVersions[app.id]
-        val max = if (!exp.isNullOrEmpty() && isComparableVersion(exp)) 12 else 8; val t0 = now()
-        repeat(max) {
-            delay(1000)
-            val (inst, ver) = syncTargets(listOf(app))[app.id] ?: (false to "")
-            // A changed versionName also counts: Nightly and Beta builds often name themselves unlike their catalog version
-            if (inst && (exp.isNullOrEmpty() || !isComparableVersion(exp) || compareVersions(ver, exp) >= 0 || (ver.isNotEmpty() && ver != before))) {
-                delay(maxOf(0, 2500 - (now() - t0)))
-                val relDate = (app.availableVersions.firstOrNull { it.displayVersion() == exp || it.version == exp }
-                    ?: preferredVersionOption(app, s.streamFor(app)))?.date?.take(10).orEmpty()
-                set { st -> st.copy(lastRemoteVersions = if (ver.isNotEmpty()) st.lastRemoteVersions + (app.id to ver) else st.lastRemoteVersions,
-                    installedBuilds = if (ver.isNotEmpty() && !exp.isNullOrEmpty()) st.installedBuilds + (app.id to InstalledBuild(ver, exp, relDate)) else st.installedBuilds, packageOwners = if (k.isNotEmpty()) st.packageOwners + (k to app.id) else st.packageOwners) }
-                expectations -= k
-                d.readyToInstall[app.id]?.let { file ->
-                    upd { it.recordInstalled(app.id, ver, file, now()).copy(readyToInstall = it.readyToInstall - app.id, pendingCleanup = if (app.id in it.pendingCleanup) it.pendingCleanup else it.pendingCleanup + (app.id to CleanupEntry(file, now()))) }
-                    if (s.deleteApk && purgeApk(app.id, file)) toast(ctx.getString(R.string.vm_installed_apk_deleted))
-                }
-                sound(SoundEvent.APP_INSTALL)
-                refreshInstalledPackagesMap()
-                scanningId = null; maybeNudgeDonate(); return
+    private suspend fun finalizeVerifiedInstall(app: AppItem, pkgKey: String, file: String?, rec: ReconcileResult) {
+        val ver = rec.build.versionName
+        set { st ->
+            st.copy(
+                installedVersions = if (ver.isNotEmpty()) st.installedVersions + (app.id to ver) else st.installedVersions,
+                lastRemoteVersions = if (ver.isNotEmpty()) st.lastRemoteVersions + (app.id to ver) else st.lastRemoteVersions,
+                installedBuilds = st.installedBuilds + (app.id to rec.build),
+                packageOwners = if (pkgKey.isNotEmpty()) st.packageOwners + (pkgKey to app.id) else st.packageOwners,
+                installSources = st.installSources + (app.id to tracker.installerOf(pkgKey)),
+                resolvedPackageNames = if (pkgKey.isNotEmpty()) st.resolvedPackageNames + (app.id to pkgKey) else st.resolvedPackageNames,
+            )
+        }
+        expectations -= pkgKey
+        val targetFile = file ?: d.readyToInstall[app.id]
+        upd { st ->
+            val cleared = if (pkgKey.isNotEmpty()) st.clearPendingForPackage(pkgKey) else st.copy(pendingBuildInstalls = st.pendingBuildInstalls - app.id)
+            if (targetFile != null) {
+                cleared.recordInstalled(app.id, ver, targetFile, now()).copy(
+                    readyToInstall = cleared.readyToInstall - app.id,
+                    pendingCleanup = if (app.id in cleared.pendingCleanup) cleared.pendingCleanup else cleared.pendingCleanup + (app.id to CleanupEntry(targetFile, now())),
+                )
+            } else {
+                cleared.recordInstalled(app.id, ver, null, now()).copy(readyToInstall = cleared.readyToInstall - app.id)
             }
         }
-        expectations -= k; scanningId = null; delay(2200); syncInstalledApps()
+        if (targetFile != null && s.deleteApk && purgeApk(app.id, targetFile)) toast(ctx.getString(R.string.vm_installed_apk_deleted))
+        Store.settings.save(); Store.data.save()
+        sound(SoundEvent.APP_INSTALL)
+        refreshInstalledPackagesMap()
+        scanningId = null; installingId = null; maybeNudgeDonate()
+    }
+
+    private suspend fun commitInstallImmediately(app: AppItem, pkgKey: String, file: String, pending: PendingBuildInstall) {
+        installingId = null; scanningId = app.id
+        reconcileMutex.withLock {
+            val freshPkg = if (pkgKey.isNotEmpty()) withContext(Dispatchers.IO) { tracker.freshPkgInfo(pkgKey) } else PkgInfo(false)
+            val instSrc = if (pkgKey.isNotEmpty()) withContext(Dispatchers.IO) { tracker.installerOf(pkgKey) } else ""
+            if (freshPkg.installed) {
+                val rec = reconcileInstalledBuild(
+                    appId = app.id,
+                    freshVersion = freshPkg.version,
+                    freshLastUpdateTime = freshPkg.lastUpdateTime,
+                    freshApkSize = freshPkg.baseApkSize,
+                    freshIsSplit = freshPkg.isSplit,
+                    installerPkg = instSrc,
+                    existing = s.installedBuilds[app.id],
+                    pendingForPackage = listOf(pending),
+                    now = now(),
+                    preferredAppId = app.id,
+                    fallbackOffered = pending.expectedVersionName,
+                )
+                if (rec.matchedPending && rec.ownerAppId == app.id) {
+                    finalizeVerifiedInstall(app, pkgKey, file, rec)
+                    return
+                }
+            }
+        }
+        verify(app, pending, file)
+    }
+
+    private fun beginVerify(app: AppItem, pending: PendingBuildInstall, file: String) {
+        installingId = null; scanningId = app.id
+        viewModelScope.launch { verify(app, pending, file) }
+    }
+
+    private suspend fun verify(app: AppItem, pending: PendingBuildInstall, file: String) {
+        val pkgKey = pending.packageName.ifEmpty { normalizePackageName(s.resolvedPackageNames[app.id] ?: app.packageName) }
+        val exp = pending.expectedVersionName
+        val max = if (exp.isNotEmpty() && isComparableVersion(exp)) 12 else 8; val t0 = now()
+        repeat(max) {
+            delay(1000)
+            var matchedRec: ReconcileResult? = null
+            reconcileMutex.withLock {
+                val freshPkg = if (pkgKey.isNotEmpty()) withContext(Dispatchers.IO) { tracker.freshPkgInfo(pkgKey) } else PkgInfo(false)
+                val instSrc = if (pkgKey.isNotEmpty()) withContext(Dispatchers.IO) { tracker.installerOf(pkgKey) } else ""
+                val livePending = d.pendingBuildInstalls[app.id] ?: pending
+                if (freshPkg.installed) {
+                    val rec = reconcileInstalledBuild(
+                        appId = app.id,
+                        freshVersion = freshPkg.version,
+                        freshLastUpdateTime = freshPkg.lastUpdateTime,
+                        freshApkSize = freshPkg.baseApkSize,
+                        freshIsSplit = freshPkg.isSplit,
+                        installerPkg = instSrc,
+                        existing = s.installedBuilds[app.id],
+                        pendingForPackage = listOf(livePending),
+                        now = now(),
+                        preferredAppId = app.id,
+                        fallbackOffered = exp,
+                    )
+                    if (rec.matchedPending && rec.ownerAppId == app.id) {
+                        matchedRec = rec
+                    }
+                }
+            }
+            val rec = matchedRec
+            if (rec != null) {
+                delay(maxOf(0, 2500 - (now() - t0)))
+                finalizeVerifiedInstall(app, pkgKey, file, rec)
+                return
+            }
+        }
+        expectations -= pkgKey; scanningId = null; delay(2200); syncInstalledApps()
     }
 
     /** Groups apps sharing a package, probes candidates, and assigns the install to exactly one owner. */
@@ -1441,12 +1944,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Triple(groups, cand, when { groups.isEmpty() -> emptyMap(); installed != null -> allCand.associateWith { installed[it] ?: PkgInfo(false) }; else -> tracker.appInfos(allCand) })
         }
         if (groups.isEmpty()) return emptyMap()
-        val src = withContext(Dispatchers.IO) { cand.values.flatten().filter { info[it]?.installed == true }.associateWith(tracker::installerOf) }
+        val matchedPkgs = cand.values.flatten().filter { info[it]?.installed == true }.distinct()
+        val (src, detailedInfo) = withContext(Dispatchers.IO) {
+            val sources = matchedPkgs.associateWith(tracker::installerOf)
+            val detailed = matchedPkgs.associateWith(tracker::freshPkgInfo)
+            sources to detailed
+        }
+        if (detailedInfo.isNotEmpty()) installedPackagesMap = installedPackagesMap + detailedInfo
+        val resolvedInfo = info.mapValues { (k, v) -> detailedInfo[k] ?: v }
         val ver = st.installedVersions.toMutableMap(); val res = st.resolvedPackageNames.toMutableMap(); val own = st.packageOwners.toMutableMap()
         val from = st.installSources.toMutableMap()
         val stale = mutableSetOf<String>(); val out = mutableMapOf<String, Pair<Boolean, String>>()
         groups.forEach { (k, g) ->
-            val hit = cand.getValue(k).firstOrNull { info[it]?.installed == true }; val v = hit?.let { info.getValue(it).version }.orEmpty()
+            val hit = cand.getValue(k).firstOrNull { resolvedInfo[it]?.installed == true }; val v = hit?.let { resolvedInfo.getValue(it).version }.orEmpty()
             val owner = hit?.let { resolveOwnedAppId(g, k, v, st, expectations[k]) }
             if (hit == null) {
                 // A pending install keeps the package its APK named, so a sync while the installer is open does not forget it
@@ -1463,16 +1973,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         // An Orbit entry can name a different package than the library variant that is actually installed (no-icon MicroG, for one)
-        // Only run full Orbit twin reconciliation during multi-app sync, using O(N+M) indexed lookups
-        if (targets.size > 5) {
-            val orbitList = Store.data.value.orbit
+        if (targets.size > 5 || targets.any { Orbit.owns(it.id) && out[it.id]?.first != true }) {
+            val orbitScope = if (targets.size > 5) null else targets.mapTo(HashSet()) { it.id }
+            val orbitList = Store.data.value.orbit.filter { orbitScope == null || it.id in orbitScope }
             if (orbitList.isNotEmpty()) {
                 val twins = withContext(Dispatchers.Default) { Orbit.findTwins(orbitList, all) }
                 orbitList.forEach { o ->
                     if (out[o.id]?.first == true) return@forEach
-                    val twin = twins[o.id]?.takeIf { !ver[it.id].isNullOrEmpty() } ?: return@forEach
-                    val v = ver.getValue(twin.id)
-                    ver[o.id] = v; res[twin.id]?.let { res[o.id] = it }; from[twin.id]?.let { from[o.id] = it }; out[o.id] = true to v
+                    val twin = twins[o.id] ?: return@forEach
+                    val twinPkg = normalizePackageName(res[twin.id] ?: twin.packageName)
+                    val v = ver[twin.id]?.takeIf { it.isNotEmpty() }
+                        ?: twinPkg.takeIf { it.isNotEmpty() }?.let { pkg ->
+                            (installedPackagesMap[pkg] ?: info[pkg])?.takeIf { it.installed }?.version
+                        }
+                        ?: return@forEach
+                    ver[o.id] = v
+                    val resolvedTwinPkg = res[twin.id] ?: twinPkg.ifEmpty { null }
+                    if (!resolvedTwinPkg.isNullOrBlank()) res[o.id] = resolvedTwinPkg
+                    from[twin.id]?.let { from[o.id] = it }
+                    out[o.id] = true to v
                 }
             }
         }
@@ -1484,64 +2003,166 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * An Orbit entry added by link has no package name until an APK of it has been read, and this
-     * sync drops entries without one. That left its installed version unrecorded, so the update
-     * check could never fire for it, while a tracker that resolves the package itself reported the
-     * new release immediately. Reading the downloaded APK is the same trick the installer already
-     * uses, applied before the list is filtered instead of only at install time.
+     * sync drops entries without one. Also heals existing multi-flavor entries whose stored flavor
+     * package isn't installed on-device when the catalog twin or release APK reveals the installed ID.
      */
     private suspend fun backfillOrbitPackages() = withContext(Dispatchers.IO) {
-        val blank = Store.data.value.orbit.filter { it.packageName.isNullOrBlank() }
-        if (blank.isEmpty()) return@withContext
+        val orbitNow = Store.data.value.orbit
+        if (orbitNow.isEmpty()) return@withContext
+        upstreamCacheReady.join()
+        val installed = installedPackagesMap.takeIf { it.isNotEmpty() } ?: tracker.installedInfos().orEmpty()
+        val appsSnap = Store.data.value.apps + Store.data.value.importedApps
+        val twins = if (appsSnap.isNotEmpty()) Orbit.findTwins(orbitNow, appsSnap) else emptyMap()
+        val targets = orbitNow.filter { o ->
+            o.packageName.isNullOrBlank() || installed[normalizePackageName(o.packageName)]?.installed != true
+        }
+        if (targets.isEmpty()) return@withContext
+        val tokRe = Regex("""[a-z0-9]{4,}""")
         val learned = mutableMapOf<String, String>()
-        blank.forEach { o ->
-            // A saved APK answers this instantly; otherwise the probe reads it off the download URL
-            // with three small ranged requests instead of fetching the whole file.
+        val probeNeeded = mutableListOf<Triple<OrbitApp, String, String>>()
+        targets.forEach { o ->
+            val twinPkg = twins[o.id]?.let { t ->
+                normalizePackageName(s.resolvedPackageNames[t.id] ?: t.packageName)
+            }?.takeIf { it.isNotEmpty() && installed[it]?.installed == true }
+            if (twinPkg != null && !twinPkg.equals(o.packageName, ignoreCase = true)) {
+                learned[o.id] = twinPkg
+                return@forEach
+            }
             val local = Store.data.value.appLibrary[o.id]?.fileName
                 ?.let { f -> runCatching { tracker.archivePackage(tracker.resolve(f)) }.getOrNull() }
                 ?.takeIf { it.isNotBlank() && '.' in it }
-            val pkg = local ?: com.orion.store.platform.OrbitApkProbe
-                .packageOf(o.versions.firstOrNull()?.variants?.firstOrNull()?.url.orEmpty())
-            if (pkg != null) learned[o.id] = pkg
+            if (local != null && !local.equals(o.packageName, ignoreCase = true) &&
+                (o.packageName.isNullOrBlank() || installed[normalizePackageName(local)]?.installed == true)
+            ) {
+                learned[o.id] = local
+                return@forEach
+            }
+            val probeUrl = o.versions.firstOrNull()?.variants?.let { vars ->
+                vars.firstOrNull(::isInstallableVariant)?.url ?: vars.firstOrNull()?.url
+            }.orEmpty()
+            if (probeUrl.isNotEmpty()) {
+                val probeKey = "probe:${o.id}:${probeUrl.hashCode()}"
+                if (o.packageName.isNullOrBlank() || Orbit.lastUpstreamCheckAt(probeKey) == 0L) {
+                    probeNeeded += Triple(o, probeUrl, probeKey)
+                }
+            }
+        }
+        if (probeNeeded.isNotEmpty()) {
+            val needLabelTokens = probeNeeded.any { (o, _, _) -> !o.packageName.isNullOrBlank() }
+            val installedTokens by lazy(LazyThreadSafetyMode.NONE) {
+                if (!needLabelTokens) emptySet()
+                else {
+                    val pkgTokens = installed.keys.flatMap { it.split('.') }.filter { it.length >= 4 }
+                    val labelTokens = tracker.installedPackages().flatMap { (label, _) -> tokRe.findAll(label.lowercase()).map { it.value } }
+                    (pkgTokens + labelTokens).toSet()
+                }
+            }
+            probeNeeded.forEach { (o, probeUrl, probeKey) ->
+                val nameTokens = tokRe.findAll(o.name.lowercase()).map { it.value }.toList()
+                val shouldProbe = o.packageName.isNullOrBlank() || nameTokens.any { it in installedTokens }
+                val pkg = if (shouldProbe) com.orion.store.platform.OrbitApkProbe.packageOf(probeUrl) else null
+                Orbit.markUpstreamChecked(probeKey, now())
+                if (pkg != null && !pkg.equals(o.packageName, ignoreCase = true) &&
+                    (o.packageName.isNullOrBlank() || installed[normalizePackageName(pkg)]?.installed == true)
+                ) {
+                    learned[o.id] = pkg
+                }
+            }
         }
         if (learned.isEmpty()) return@withContext
         upd { st -> st.copy(orbit = st.orbit.map { o -> learned[o.id]?.let { o.copy(packageName = it) } ?: o }) }
+        scheduleInstalledSync()
     }
 
-    private suspend fun syncInstalledApps() {
-        backfillOrbitPackages()
-        val all = allApps().filter { !it.packageName.isNullOrBlank() }; if (all.isEmpty()) return
-        val r = syncTargets(all); val now = now(); val d0 = d
+    private suspend fun onPackageRemoved(pkgKey: String) = reconcileMutex.withLock {
+        val dropIds = s.installedBuilds.keys.filter { id ->
+            normalizePackageName(s.resolvedPackageNames[id] ?: lookup[id]?.packageName) == pkgKey || s.packageOwners[pkgKey] == id
+        } + s.installedVersions.keys.filter { id ->
+            normalizePackageName(s.resolvedPackageNames[id] ?: lookup[id]?.packageName) == pkgKey
+        }
+        val dropSet = dropIds.toSet()
+        set { st ->
+            st.copy(
+                installedVersions = st.installedVersions - dropSet,
+                installedBuilds = st.installedBuilds - dropSet,
+                resolvedPackageNames = st.resolvedPackageNames - dropSet,
+                installSources = st.installSources - dropSet,
+                packageOwners = st.packageOwners - pkgKey,
+            )
+        }
+        upd { it.clearPendingForPackage(pkgKey) }
+        installedPackagesMap = installedPackagesMap - pkgKey
+        expectations -= pkgKey
+    }
+
+    fun resetBuildTracking() {
+        set { it.resetRebuildTracking() }
+        upd { it.copy(pendingBuildInstalls = emptyMap()) }
+        refreshInstalledNow()
+        haptic(H.SUCCESS)
+        toast(ctx.getString(R.string.vm_build_tracking_reset))
+    }
+
+    private suspend fun syncInstalledApps() = reconcileMutex.withLock {
+        val all = allApps().filter { !it.packageName.isNullOrBlank() }; if (all.isEmpty()) return@withLock
+        val r = syncTargets(all); val now = now(); val d0 = d; val st0 = s
         val installed = mutableListOf<Triple<String, String, String?>>(); val doneReady = mutableSetOf<String>(); val cleanup = mutableMapOf<String, CleanupEntry>()
         val remote = mutableMapOf<String, String>(); val owners = mutableMapOf<String, String>()
         val builds = mutableMapOf<String, InstalledBuild>()
+        val committedPkgs = mutableSetOf<String>()
         all.forEach { a ->
             val (inst, v) = r[a.id] ?: (false to ""); val file = d0.readyToInstall[a.id]
             if (inst && installingId != a.id) installed += Triple(a.id, v, file ?: d0.appLibrary[a.id]?.fileName)
             if (!inst || installingId == a.id) return@forEach
-            if (file != null) {
-                val (exp, ch) = versionMetaFromFileName(a, file, s.streamFor(a))
-                if (exp.isNotEmpty() && isComparableVersion(exp) && compareVersions(v, exp) < 0) return@forEach
-                doneReady += a.id; if (v.isNotEmpty()) remote[a.id] = v
-                val relDate = (a.availableVersions.firstOrNull { it.type == ch && (it.displayVersion() == exp || it.version == exp) }
-                    ?: preferredVersionOption(a, s.streamFor(a)))?.date?.take(10).orEmpty()
-                if (v.isNotEmpty() && exp.isNotEmpty()) builds[a.id] = InstalledBuild(v, exp, relDate)
-                normalizePackageName(a.packageName).let { owners[it] = a.id; expectations -= it }
-                if (a.id !in d0.pendingCleanup) cleanup[a.id] = CleanupEntry(file, now)
-            } else {
-                // System installer finished after verify() timeout or cleanup already ran: sync the offered build once caught up
-                val meta = d0.pendingCleanup[a.id]?.fileName?.let { versionMetaFromFileName(a, it, s.streamFor(a)) }
-                val exp = meta?.first ?: preferredVersion(a, s.streamFor(a))
-                val optDate = (meta?.let { m -> a.availableVersions.firstOrNull { it.type == m.second && (it.displayVersion() == m.first || it.version == m.first) } }
-                    ?: preferredVersionOption(a, s.streamFor(a)))?.date?.take(10).orEmpty()
-                if (v.isNotEmpty() && exp.isNotEmpty() && compareVersions(v, exp) >= 0) {
-                    remote[a.id] = v
-                    val prevDate = s.installedBuilds[a.id]?.takeIf { b -> b.versionName == v }?.releaseDate?.ifEmpty { null }
-                        ?: optDate
-                    builds[a.id] = InstalledBuild(v, exp, prevDate)
+
+            val hitPkg = normalizePackageName(st0.resolvedPackageNames[a.id] ?: a.packageName)
+            val pkgInfo = if (hitPkg.isNotEmpty()) installedPackagesMap[hitPkg] ?: withContext(Dispatchers.IO) { tracker.freshPkgInfo(hitPkg) } else PkgInfo(false)
+            val installerPkg = st0.installSources[a.id] ?: if (hitPkg.isNotEmpty()) withContext(Dispatchers.IO) { tracker.installerOf(hitPkg) } else ""
+            val meta = file?.let { versionMetaFromFileName(a, it, st0.streamFor(a)) }
+                ?: d0.pendingCleanup[a.id]?.fileName?.let { versionMetaFromFileName(a, it, st0.streamFor(a)) }
+            // The offer recorded for this build must name the build that is on the phone. `preferredVersion` names the
+            // newest build on the active channel, which on a pre-release channel is a preview ahead of a stable install.
+            val fallbackOffered = meta?.first
+                ?: a.availableVersions.firstOrNull { compareVersions(it.displayVersion(), v) == 0 }?.displayVersion()
+                ?: preferredVersion(a, st0.streamFor(a))
+            val pendingForPkg = d0.pendingBuildInstalls.values.filter { normalizePackageName(it.packageName) == hitPkg }
+
+            val rec = reconcileInstalledBuild(
+                appId = a.id,
+                freshVersion = v,
+                freshLastUpdateTime = pkgInfo.lastUpdateTime,
+                freshApkSize = pkgInfo.baseApkSize,
+                freshIsSplit = pkgInfo.isSplit,
+                installerPkg = installerPkg,
+                existing = st0.installedBuilds[a.id],
+                pendingForPackage = pendingForPkg,
+                now = now,
+                fallbackOffered = fallbackOffered,
+            )
+            builds[a.id] = rec.build
+            if (rec.matchedPending) {
+                committedPkgs += hitPkg
+                if (rec.ownerAppId == a.id) {
+                    owners[hitPkg] = a.id
+                    expectations -= hitPkg
+                    if (file != null) {
+                        doneReady += a.id
+                        if (a.id !in d0.pendingCleanup) cleanup[a.id] = CleanupEntry(file, now)
+                    }
                 }
             }
+            if (v.isNotEmpty() && (rec.matchedPending || fallbackOffered.isEmpty() || !isComparableVersion(fallbackOffered) || compareVersions(v, fallbackOffered) >= 0)) {
+                remote[a.id] = v
+            }
         }
-        upd { st -> installed.fold(st) { acc, (id, v, f) -> acc.recordInstalled(id, v, f, now) }.copy(readyToInstall = st.readyToInstall - doneReady, pendingCleanup = st.pendingCleanup + cleanup) }
+        val expiredIds = d0.pendingBuildInstalls.filterValues { p ->
+            val ttl = if (p.isSilent) 15 * 60_000L else 2 * 60 * 60_000L
+            now - p.startedAtMs !in 0L..ttl || normalizePackageName(p.packageName) in committedPkgs
+        }.keys
+        upd { st ->
+            installed.fold(st) { acc, (id, v, f) -> acc.recordInstalled(id, v, f, now) }
+                .copy(readyToInstall = st.readyToInstall - doneReady, pendingCleanup = st.pendingCleanup + cleanup, pendingBuildInstalls = st.pendingBuildInstalls - expiredIds)
+        }
         if (s.deleteApk) cleanup.forEach { (id, e) -> purgeApk(id, e.fileName) }
         if (remote.isNotEmpty() || owners.isNotEmpty() || builds.isNotEmpty()) set {
             it.copy(
@@ -1599,6 +2220,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (elevated && !confirmed) { uninstallAsk = app; haptic(H.WARNING); return@launch }
         haptic(H.MEDIUM)
         if (removeApp(app, pkg, dhizuku, elevated)) { toast(ctx.getString(R.string.vm_app_uninstalled, app.name)); haptic(H.SUCCESS); sound(SoundEvent.APP_UNINSTALL) }
+    }
+
+    /** Uninstalls a conflicting foreign-store package after user confirmation, then downloads [app] cleanly. */
+    fun switchToBuild(app: AppItem) = viewModelScope.launch {
+        val pkg = (s.resolvedPackageNames[app.id] ?: app.packageName)?.takeIf { it.isNotBlank() } ?: return@launch
+        val dhizuku = s.useDhizuku && !s.rootMode && DhizukuBridge.granted(ctx)
+        val elevated = dhizuku || (s.useShizuku || s.rootMode) && tracker.elevatedReady()
+        haptic(H.MEDIUM)
+        if (removeApp(app, pkg, dhizuku, elevated)) {
+            onPackageRemoved(normalizePackageName(pkg))
+            download(app)
+        }
     }
 
     private suspend fun removeApp(app: AppItem, pkg: String, dhizuku: Boolean, elevated: Boolean): Boolean {
@@ -1694,17 +2327,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Orbit entries always refresh directly from their upstream source, never from Orion-Data's batch mirror.
         if (Orbit.owns(current.id)) {
-            val stale = d.orbit.firstOrNull { it.id == current.id }?.let { now() - it.checkedAt > 60_000L } ?: true
-            if (current.id !in orbitResolvedInSession || stale) viewModelScope.launch {
+            val entry = d.orbit.firstOrNull { it.id == current.id }
+            val stale = entry?.let { now() - it.checkedAt > 60_000L } ?: true
+            val missingPre = (s.orbitIncludePre || entry?.includePre == true) && current.availableVersions.none { it.type != "Stable" } && current.id !in orbitPreCheckedInSession
+            if (current.id !in orbitResolvedInSession || stale || missingPre) viewModelScope.launch {
                 resolvingVersionId = current.id
                 try { orbitRefreshSingle(current.id) } finally { if (resolvingVersionId == current.id) resolvingVersionId = null }
             }
-        } else if (!current.id.startsWith("shizu:") && !current.id.startsWith("magisk:") && appRepo(current) != null && (current.availableVersions.isEmpty() || current.id !in resolvedInSession)) viewModelScope.launch {
+        } else if (!current.id.startsWith("shizu:") && !current.id.startsWith("magisk:") && appRepo(current) != null &&
+            (current.availableVersions.isEmpty() || current.id !in resolvedInSession || (!s.stableOnly && current.id !in libraryUpstreamResolved))) viewModelScope.launch {
             resolvingVersionId = current.id
             try {
-                val resolved = resolveReleases(current) ?: return@launch
-                applyResolved(mapOf(resolved.id to resolved))
-                scheduleCacheSave()
+                var didChange = false
+                if (current.availableVersions.isEmpty() || current.id !in resolvedInSession) {
+                    resolveReleases(current, allowUpstream = false)?.let { quick ->
+                        if (applyResolved(mapOf(quick.id to quick))) didChange = true
+                    }
+                }
+                val latestCur = findAnyApp(current.id) ?: selectedApp?.takeIf { it.id == current.id } ?: current
+                if (!s.stableOnly && current.id !in libraryUpstreamResolved) {
+                    resolveReleases(latestCur, allowUpstream = true)?.let { resolved ->
+                        if (applyResolved(mapOf(resolved.id to resolved), fromUpstream = true)) didChange = true
+                    }
+                }
+                if (didChange) scheduleCacheSave()
             } finally {
                 if (resolvingVersionId == current.id) resolvingVersionId = null
             }
@@ -1724,40 +2370,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      *  (from disk only on metered networks), so the first switch to PC or TV doesn't decode a whole page at once. Hero and
      *  first-lane screenshots follow on unmetered networks. */
     private fun warmStorefront(f: Map<String, Pair<List<StoreCollection>, List<String>>>) = viewModelScope.launch {
-        delay(2500)
+        delay(4000)
         val perf = s.perf
         val metered = runCatching { ctx.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered }.getOrDefault(true)
         val loader = ctx.imageLoader
-        if (perf == "lite") {
-            // Low-RAM devices keep the small memory cache for the visible platform instead of pre-loading across every tab
+        if (perf == "lite" || Device.lowEnd) {
             val cur = tab.key()
             val front = f[cur]?.first.orEmpty()
             (front.take(2).flatMap { it.apps.take(4) } + visibleBy[cur].orEmpty().take(6))
-                .mapNotNull { it.icon.takeIf(String::isNotEmpty) }.distinct().forEach { icon ->
+                .mapNotNull { it.icon.takeIf(String::isNotEmpty) }.distinct().take(10).forEach { icon ->
                     loader.enqueue(ImageRequest.Builder(ctx).data(optimizedImageUrl(icon, 256, 256)).size(160)
                         .networkCachePolicy(CachePolicy.DISABLED).build())
                 }
             return@launch
         }
-        f.forEach { (p, front) ->
-            (front.first.take(4).flatMap { it.apps.take(8) } + visibleBy[p].orEmpty().take(12)).mapNotNull { it.icon.takeIf(String::isNotEmpty) }.distinct().forEach { icon ->
-                // Same data as RemoteIcon, so the cached bitmap is the one the tile asks for
-                loader.enqueue(ImageRequest.Builder(ctx).data(optimizedImageUrl(icon, 256, 256)).size(160)
-                    .networkCachePolicy(if (metered) CachePolicy.DISABLED else CachePolicy.ENABLED).build())
-            }
+        val activeTab = tab.key()
+        f[activeTab]?.let { front ->
+            (front.first.take(3).flatMap { it.apps.take(6) } + visibleBy[activeTab].orEmpty().take(10))
+                .mapNotNull { it.icon.takeIf(String::isNotEmpty) }.distinct().take(24).forEach { icon ->
+                    loader.enqueue(ImageRequest.Builder(ctx).data(optimizedImageUrl(icon, 256, 256)).size(160)
+                        .networkCachePolicy(if (metered) CachePolicy.DISABLED else CachePolicy.ENABLED).build())
+                }
         }
         if (metered) return@launch
-        prefetchShots(f.values.flatMap { (cols, _) -> cols.filter { it.type == CollectionType.HERO }.flatMap { c -> c.apps.flatMap { it.screenshots.take(2) } } }.distinct())
+        prefetchShots(f[activeTab]?.first.orEmpty().filter { it.type == CollectionType.HERO }.flatMap { c -> c.apps.take(2).flatMap { it.screenshots.take(1) } }.distinct())
     }
 
     /** Preloads top Relay (Shizuku Store) icons into Coil memory cache off the UI transition path. */
     private fun warmRelayIcons(prep: RelayPrepared) = viewModelScope.launch {
-        delay(800)
+        delay(2000)
         val metered = runCatching { ctx.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered }.getOrDefault(true)
         val loader = ctx.imageLoader
         val policy = if (s.perf == "lite" || metered) CachePolicy.DISABLED else CachePolicy.ENABLED
-        val limit = if (s.perf == "lite") 8 else 18
-        prep.homeCols.take(4).flatMap { it.apps.take(8) }
+        val limit = if (s.perf == "lite") 8 else 14
+        prep.homeCols.take(3).flatMap { it.apps.take(6) }
             .mapNotNull { it.icon.takeIf(String::isNotEmpty) }
             .distinct()
             .take(limit)
@@ -1908,13 +2554,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleOrbitPre() {
         val next = !s.orbitIncludePre
-        set { it.copy(orbitIncludePre = next, stableOnly = if (next) false else it.stableOnly) }
+        orbitResolvedInSession.clear()
+        orbitPreCheckedInSession.clear()
+        set { it.copy(orbitIncludePre = next) }
         Store.flush()
         haptic(H.SELECTION)
         selectedApp?.let { sel ->
             if (Orbit.owns(sel.id)) orbitItems().firstOrNull { it.id == sel.id }?.let { selectedApp = it }
         }
-        orbitRefresh(force = true)
     }
 
     /** Copies a user-picked local image into app storage so Orbit icons survive URI grant expiration. */
@@ -1969,31 +2616,52 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun orbitProbe(url: String, base: OrbitApp? = null) =
-        withContext(Dispatchers.IO) { Orbit.probe(url, s.orbitTokens(), now(), base, !s.stableOnly && s.orbitIncludePre) }
+        withContext(Dispatchers.IO) { Orbit.probe(url, s.orbitTokens(), now(), base, s.orbitIncludePre) }
 
     private var orbitRefreshJob: Job? = null
     private var orbitRefreshGen = 0
 
-    fun maybeRefreshOrbit(minAgeMs: Long = 2 * 60_000L) {
-        if (orbitRefreshing) return
+    fun maybeRefreshOrbit(minAgeMs: Long = 5 * 60_000L, forcePreCheck: Boolean = false) {
+        if (orbitRefreshing || d.orbit.isEmpty()) return
+        if (!upstreamCacheReady.isCompleted) {
+            viewModelScope.launch {
+                upstreamCacheReady.join()
+                maybeRefreshOrbit(minAgeMs, forcePreCheck)
+            }
+            return
+        }
         val t = now()
-        val staleIds = d.orbit.filter { !it.paused && (it.id !in orbitResolvedInSession || it.error != null || t - it.checkedAt > minAgeMs) }.map { it.id }.toSet()
+        val staleIds = d.orbit.filter {
+            if (it.paused) return@filter false
+            val effectiveCheckedAt = maxOf(it.checkedAt, Orbit.lastUpstreamCheckAt("orbit:${it.id}"))
+            val emptyOrDue = it.versions.isEmpty() || (t - effectiveCheckedAt) >= minAgeMs
+            val retryErrorDue = it.error != null && (t - effectiveCheckedAt) >= maxOf(minAgeMs, 2 * 60_000L)
+            val missingPre = forcePreCheck && (s.orbitIncludePre || it.includePre) &&
+                it.versions.none { v -> v.type != "Stable" } && it.id !in orbitPreCheckedInSession
+            emptyOrDue || retryErrorDue || missingPre
+        }.map { it.id }.toSet()
         if (staleIds.isNotEmpty()) orbitRefresh(staleIds, force = false)
     }
 
     /** Direct single-app check straight against the Orbit entry's original upstream source. */
     private suspend fun orbitRefreshSingle(id: String): AppItem? {
+        upstreamCacheReady.join()
         val cur = d.orbit.firstOrNull { it.id == id } ?: return null
+        val checkedPre = s.orbitIncludePre || cur.includePre
         val fresh = withContext(Dispatchers.IO) {
-            runCatching { Orbit.refresh(cur, s.orbitTokens(), now(), !s.stableOnly && s.orbitIncludePre) }.getOrNull()
+            runCatching { Orbit.refresh(cur, s.orbitTokens(), now(), s.orbitIncludePre) }.getOrNull()
         } ?: return null
+        Orbit.markUpstreamChecked("orbit:${cur.id}", fresh.checkedAt)
         var updatedEntry: OrbitApp? = null
+        var materiallyChanged = false
         upd { st ->
-            st.copy(orbit = st.orbit.map { existing ->
+            materiallyChanged = false
+            val nextOrbit = st.orbit.map { existing ->
                 if (existing.id != id) existing
                 else if (existing.url == fresh.url && existing.apkFilter == fresh.apkFilter && existing.versionRegex == fresh.versionRegex &&
-                    existing.releaseFilter == fresh.releaseFilter && existing.includePre == fresh.includePre && existing.verifyLatestTag == fresh.verifyLatestTag) {
-                    existing.copy(
+                    existing.releaseFilter == fresh.releaseFilter && existing.includePre == fresh.includePre && existing.verifyLatestTag == fresh.verifyLatestTag &&
+                    existing.token == fresh.token) {
+                    val merged = existing.copy(
                         name = existing.name.ifBlank { fresh.name },
                         author = existing.author.ifBlank { fresh.author },
                         icon = existing.icon.ifBlank { fresh.icon },
@@ -2004,14 +2672,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         downloads = maxOf(existing.downloads, fresh.downloads),
                         checkedAt = fresh.checkedAt,
                         error = fresh.error,
-                    ).also { updatedEntry = it }
+                    )
+                    val changed = merged.copy(checkedAt = existing.checkedAt) != existing
+                    if (changed) materiallyChanged = true
+                    updatedEntry = if (changed) merged else existing
+                    if (changed) merged else existing
                 } else existing
-            })
+            }
+            if (materiallyChanged) st.copy(orbit = nextOrbit) else st
         }
-        val finalEntry = updatedEntry ?: return null
-        if (finalEntry.error == null) orbitResolvedInSession += id else orbitResolvedInSession -= id
+        val finalEntry = updatedEntry ?: cur
+        if (finalEntry.error == null) {
+            orbitResolvedInSession += id
+            if (checkedPre) orbitPreCheckedInSession += id
+        } else orbitResolvedInSession -= id
         val st = s
-        val item = finalEntry.toItem(st.daysFor(finalEntry), st.orbitStreamOf(finalEntry), allowPre = !st.stableOnly && (finalEntry.includePre || st.orbitIncludePre))
+        val item = finalEntry.toItem(st.daysFor(finalEntry), st.orbitStreamOf(finalEntry), allowPre = finalEntry.includePre || st.orbitIncludePre)
         if (selectedApp?.id == id) selectedApp = item
         return item
     }
@@ -2026,18 +2702,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             orbitRefreshing = true
             if (ids == null) orbitResolvedInSession.clear() else orbitResolvedInSession.removeAll(ids)
             try {
+                upstreamCacheReady.join()
+                // Opening Orbit starts a refresh of tracked entries. Let tab transition finish first so frames stay smooth.
+                delay(ORBIT_REFRESH_START_DELAY_MS)
                 val targetList = d.orbit.filter { ids == null || it.id in ids }
                 val fresh = withContext(Dispatchers.IO) {
-                    Orbit.refreshAll(targetList, s.orbitTokens(), now(), !s.stableOnly && s.orbitIncludePre)
+                    Orbit.refreshAll(targetList, s.orbitTokens(), now(), s.orbitIncludePre)
                 }.associateBy { it.id }
                 val updatedEntries = mutableMapOf<String, OrbitApp>()
+                var materiallyChanged = false
                 upd { st ->
-                    st.copy(orbit = st.orbit.map { cur ->
+                    materiallyChanged = false
+                    updatedEntries.clear()
+                    val nextOrbit = st.orbit.map { cur ->
                         fresh[cur.id]?.takeIf { f ->
                             cur.url == f.url && cur.apkFilter == f.apkFilter && cur.versionRegex == f.versionRegex &&
-                                cur.releaseFilter == f.releaseFilter && cur.includePre == f.includePre && cur.verifyLatestTag == f.verifyLatestTag
+                                cur.releaseFilter == f.releaseFilter && cur.includePre == f.includePre && cur.verifyLatestTag == f.verifyLatestTag &&
+                                cur.token == f.token
                         }?.let { f ->
-                            cur.copy(
+                            Orbit.markUpstreamChecked("orbit:${cur.id}", f.checkedAt)
+                            val merged = cur.copy(
                                 name = cur.name.ifBlank { f.name },
                                 author = cur.author.ifBlank { f.author },
                                 icon = cur.icon.ifBlank { f.icon },
@@ -2048,16 +2732,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 downloads = maxOf(cur.downloads, f.downloads),
                                 checkedAt = f.checkedAt,
                                 error = f.error,
-                            ).also { updatedEntries[it.id] = it }
+                            )
+                            val changed = merged.copy(checkedAt = cur.checkedAt) != cur
+                            if (changed) materiallyChanged = true
+                            val out = if (changed) merged else cur
+                            updatedEntries[cur.id] = out
+                            out
                         } ?: cur
-                    })
+                    }
+                    if (materiallyChanged) st.copy(orbit = nextOrbit) else st
                 }
-                Store.flush()
+                if (materiallyChanged) Store.flush()
                 orbitResolvedInSession.addAll(updatedEntries.values.filter { it.error == null }.map { it.id })
+                if (s.orbitIncludePre) orbitPreCheckedInSession.addAll(updatedEntries.values.filter { it.error == null }.map { it.id })
                 selectedApp?.let { sel ->
                     updatedEntries[sel.id]?.let { entry ->
                         val st = s
-                        selectedApp = entry.toItem(st.daysFor(entry), st.orbitStreamOf(entry), allowPre = !st.stableOnly && (entry.includePre || st.orbitIncludePre))
+                        selectedApp = entry.toItem(st.daysFor(entry), st.orbitStreamOf(entry), allowPre = entry.includePre || st.orbitIncludePre)
                     }
                 }
             } finally {
@@ -2086,7 +2777,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         upd { st -> st.copy(orbit = st.orbit + ok) }; haptic(H.SUCCESS); sound(SoundEvent.ORBIT_ADD); toast(if (ok.size == 1) ctx.getString(R.string.vm_joined_orbit_single, ok[0].name.ifBlank { ctx.getString(R.string.vm_one_app) }) else ctx.getString(R.string.vm_joined_orbit_many, ok.size))
         considerSharePrompt()
-        val globalPre = !s.stableOnly && s.orbitIncludePre
+        val globalPre = s.orbitIncludePre
         ok.chunked(3).forEach { batch ->
             val done = batch.map { o -> async(Dispatchers.IO) { runCatching { Orbit.probe(o.url, s.orbitTokens(), now(), o, globalPre) }.getOrDefault(o) } }.awaitAll()
             val drop = done.filter { Orbit.refused(it.url, it.name, it.packageName.orEmpty(), it.author) != null }
@@ -2413,7 +3104,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         haptic(H.LIGHT); val was = tab; tab = t
         activeDock = if (t != Tab.ABOUT && k in d2) 1 else 0
         if (t == Tab.SHIZU) ensureShizuLoaded()
-        if (t == Tab.ORBIT) maybeRefreshOrbit(minAgeMs = 60_000L)
+        if (t == Tab.ORBIT) maybeRefreshOrbit(minAgeMs = 2 * 60_000L)
         if (t != was && t.platform != null) followTab()
     }
 
@@ -2492,7 +3183,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             showAllSorted = false; viewAllApps = null; expandedView = "new_updated"; expandedApps = list; return
         }
         expandedView = null; expandedApps = emptyList()
-        viewAllApps = if (c.id == "updates-available") updates.filter { it.platform == tab.targetPlatform() } else c.apps
+        viewAllApps = if (c.id == "updates-available") storeUpdatesFor(tab.targetPlatform()) else c.apps
         showAllSorted = true
     }
     fun expandedMore() { returnToExpanded = expandedView; expandedView = null; viewAllApps = platformApps().reversed(); showAllSorted = true; tabUpd { it.copy(sort = SortOption.NEWEST) } }
@@ -2509,19 +3200,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun classicApps() = if (showAllSorted) viewAllApps ?: visibleForTab() else visibleForTab()
     fun showModernHome() = s.storeLayout == "modern" && isModernHome(tabState)
 
+    private var modernColsKey: List<Any?>? = null
+    private var modernColsCache: List<StoreCollection> = emptyList()
     fun modernCollections(): List<StoreCollection> {
         if (showAllSorted || !showModernHome()) return emptyList()
         val sort = effectiveSort
-        if (sort != SortOption.HOME) return sortedModernCollections(visibleForTab(), sort, ctx = resCtx)
-        val withUpdates = injectAfterHero(collections, if (tab == Tab.ANDROID || tab == Tab.TV && Device.isTv) updatesCollection(updates.filter { it.platform == tab.targetPlatform() }, resCtx) else null)
-        if (s.customBundles.isEmpty()) return withUpdates
-        // The id map is already built off the main thread; only the platform check is left per app
         val p = tab.targetPlatform()
-        val local = s.customBundles.map { cb -> BundleItem(cb.id, cb.title, cb.description, cb.appIds, cb.appIds.mapNotNull { id -> lookup[id]?.takeIf { it.platform == p } }, badge = ctx.getString(R.string.vm_local), icon = cb.icon) }.filter { it.apps.isNotEmpty() }
-        if (local.isEmpty()) return withUpdates
-        val idx = withUpdates.indexOfFirst { it.type == CollectionType.RECOMMENDATION_BUNDLES }
-        if (idx == -1) return injectAfterHero(withUpdates, StoreCollection("recommendation_bundles_local", ctx.getString(R.string.vm_recommended_app_bundles), CollectionType.RECOMMENDATION_BUNDLES, ctx.getString(R.string.vm_curated_picks_for_your_platform), bundles = local))
-        return withUpdates.toMutableList().also { l -> val t = l[idx]; val ids = t.bundles.map { it.id }.toSet(); l[idx] = t.copy(bundles = t.bundles + local.filter { it.id !in ids }) }
+        val vis = visibleForTab()
+        val cols = collections
+        val updatesForP = storeUpdatesFor(p)
+        val bundles = s.customBundles
+        val ctxNow = resCtx
+        val key = listOf(tab, sort, cols, updatesForP, bundles, vis, ctxNow, d.apps, lookup, s.removedBundleApps, s.extraBundleApps)
+        if (modernColsKey == key) return modernColsCache
+        val result = if (sort != SortOption.HOME) {
+            sortedModernCollections(vis, sort, ctx = ctxNow)
+        } else {
+            val withUpdates = injectAfterHero(cols, if (tab == Tab.ANDROID || tab == Tab.TV && Device.isTv) updatesCollection(updatesForP, ctxNow) else null)
+            if (bundles.isEmpty()) withUpdates
+            else {
+                val local = bundles.map { cb ->
+                    val resolved = cb.appIds.mapNotNull { id -> (lookup[id] ?: findAnyApp(id))?.takeIf { it.platform == p } }
+                    BundleItem(cb.id, cb.title, cb.description, cb.appIds, resolved, badge = ctx.getString(R.string.vm_local), icon = cb.icon)
+                }.filter { resolveBundleApps(it).any { app -> app.platform == p } }
+                if (local.isEmpty()) withUpdates
+                else {
+                    val idx = withUpdates.indexOfFirst { it.type == CollectionType.RECOMMENDATION_BUNDLES }
+                    if (idx == -1) injectAfterHero(withUpdates, StoreCollection("recommendation_bundles_local", ctx.getString(R.string.vm_recommended_app_bundles), CollectionType.RECOMMENDATION_BUNDLES, ctx.getString(R.string.vm_curated_picks_for_your_platform), bundles = local))
+                    else withUpdates.toMutableList().also { l -> val t = l[idx]; val ids = t.bundles.map { it.id }.toSet(); l[idx] = t.copy(bundles = t.bundles + local.filter { it.id !in ids }) }
+                }
+            }
+        }
+        modernColsKey = key
+        modernColsCache = result
+        return result
     }
 
     fun canResetBrowse() = expandedView != null || if (s.storeLayout == "modern") effectiveSort != SortOption.HOME

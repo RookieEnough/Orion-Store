@@ -86,8 +86,9 @@ fun StoreTab(vm: MainViewModel, platform: String, contentPadding: PaddingValues)
             browseGrid.scrollToItem(0)
         }
     }
-    // Pre-warm Tier-3 release metadata for visible cards so tapping any app opens Detail with latest version & exact size immediately.
-    LaunchedEffect(view, list, modernHome) {
+    // Pre-warm Tier-3 release metadata for visible cards only when missing, without restarting mid-scroll.
+    LaunchedEffect(view, vm.tabReady, vm.loading, modern) {
+        if (!vm.tabReady || vm.loading) return@LaunchedEffect
         val sample = if (modern && modernHome.isNotEmpty() && vm.showModernHome() && !vm.showAllSorted && vm.expandedView == null) {
             modernHome.flatMap { it.apps.take(4) }
         } else {
@@ -123,12 +124,19 @@ fun StoreTab(vm: MainViewModel, platform: String, contentPadding: PaddingValues)
                 }
             }
         }
-        val showTop by remember(grid) { derivedStateOf { grid.firstVisibleItemIndex > 8 } }
-        // Sits just above the dock, and drops to the corner when the dock slides away, instead of floating at a fixed dock-clearing height.
-        val lift by animateDpAsState(if (vm.navShown && navPlacement() == "bottom") 88.dp else 16.dp, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "fab")
-        AnimatedVisibility(showTop, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = lift), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
-            SmallFloatingActionButton({ scope.launch { grid.toTop() }; vm.haptic(H.LIGHT) }) { Icon(Sym.KeyboardArrowUp, stringResource(R.string.store_scroll_to_top)) }
-        }
+        StoreScrollTopFab(vm, grid)
+    }
+}
+
+/** Isolated scroll-to-top FAB so reading scroll index, dock visibility, and spring height never recomposes StoreTab. */
+@Composable
+private fun BoxScope.StoreScrollTopFab(vm: MainViewModel, grid: LazyGridState) {
+    val scope = rememberCoroutineScope()
+    val showTop by remember(grid) { derivedStateOf { grid.firstVisibleItemIndex > 8 } }
+    val bottomDock = navPlacement() == "bottom"
+    val lift by animateDpAsState(if (vm.navShown && bottomDock) 88.dp else 16.dp, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "fab")
+    AnimatedVisibility(showTop, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = lift), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+        SmallFloatingActionButton({ scope.launch { grid.toTop() }; vm.haptic(H.LIGHT) }) { Icon(Sym.KeyboardArrowUp, stringResource(R.string.store_scroll_to_top)) }
     }
 }
 
@@ -615,7 +623,10 @@ private fun UpdateDeck(
         FilledTonalButton({
             vm.haptic(H.MEDIUM)
             if (onUpdateAll != null) onUpdateAll()
-            else vm.updates.filter { it.installsHere() && it.platform == c.apps.firstOrNull()?.platform && it.id !in d.activeDownloads && it.id !in d.readyToInstall }.forEach { vm.download(it) }
+            else {
+                val targetList = vm.storeUpdatesFor(c.apps.firstOrNull()?.platform ?: vm.tab.targetPlatform())
+                targetList.filter { it.installsHere() && it.id !in d.activeDownloads && it.id !in d.readyToInstall }.forEach { vm.download(it) }
+            }
         },
             shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text(stringResource(R.string.store_update_all)) }
     }
@@ -725,7 +736,7 @@ private fun Categories(
 /** Bundles as app folders: the bundle's own color with its apps tumbling inside. */
 @Composable
 private fun Bundles(vm: MainViewModel, c: StoreCollection, modifier: Modifier) = Column(modifier.padding(top = 20.dp)) {
-    val s = LocalS.current; val cs = MaterialTheme.colorScheme
+    val s = LocalS.current; val d = LocalD.current; val cs = MaterialTheme.colorScheme
     val folder = RoundedCornerShape(40.dp)
     SectionTitle(c.title, subtitle = c.subtitle)
     // Wider windows: folders grow to share the row when there are only a few, so the shelf never ends in a dead gap
@@ -737,14 +748,18 @@ private fun Bundles(vm: MainViewModel, c: StoreCollection, modifier: Modifier) =
     HorizontalScrollSound(row, vm, SoundEvent.CARD_ROW_SCROLL)
     LazyRow(state = row, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         itemsIndexed(c.bundles, key = { _, b -> b.id }) { i, b ->
-            val removed = s.removedBundleApps[b.id].orEmpty()
-            val count = (b.apps.map { it.id }.filter { it !in removed } + s.extraBundleApps[b.id].orEmpty()).toSet().size
+            val extraForBundle = s.extraBundleApps[b.id]
+            val orbitKey = if (b.apps.any { Orbit.owns(it.id) } || extraForBundle.orEmpty().any { Orbit.owns(it) }) d.orbit else Unit
+            val bundleApps = remember(b, s.removedBundleApps[b.id], extraForBundle, d.apps, d.importedApps, orbitKey, vm.shizuCache, vm.shizuDetailVersion) {
+                vm.resolveBundleApps(b)
+            }
+            val count = bundleApps.size
             if (count == 0) return@itemsIndexed
             val (bg, _) = b.color?.let { tonal(hex(it, cs.primary)) } ?: listOf(cs.primaryContainer, cs.tertiaryContainer, cs.secondaryContainer)[i % 3].let { it to it }
             Column(Modifier.width(itemW).springClick(RoundedCornerShape(28.dp)) { vm.selectedBundle = b }.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)) {
                 Box(Modifier.size(box).clip(folder).background(bg), contentAlignment = Alignment.Center) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        b.apps.filter { it.id !in removed }.take(4).chunked(2).forEachIndexed { r, row ->
+                        bundleApps.take(4).chunked(2).forEachIndexed { r, row ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 row.forEachIndexed { k, a -> AppIcon(a, icon, Modifier.graphicsLayer { rotationZ = FAN[(r * 2 + k) % FAN.size] }) }
                             }

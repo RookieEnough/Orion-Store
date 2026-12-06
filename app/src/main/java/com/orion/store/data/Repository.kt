@@ -62,8 +62,13 @@ object Net {
     /** Called from OrionApp before anything fetches, so the catalog client gets its disk cache. */
     fun init(ctx: Context) { cacheDir = File(ctx.cacheDir, "http") }
 
-    val client: OkHttpClient = OkHttpClient.Builder().dns(FallbackDns).connectTimeout(Defaults.NETWORK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-        .readTimeout(Defaults.NETWORK_TIMEOUT_MS, TimeUnit.MILLISECONDS).callTimeout(Defaults.NETWORK_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
+    /** Built on first use, not in [init]: constructing the client (and the TLS/DNS stack behind it) was part of the
+     *  work `Application.onCreate` did on the main thread before the first frame. The first caller is always a fetch
+     *  on Dispatchers.IO, and the image loader's call factory runs off the main thread too. */
+    val client: OkHttpClient by lazy {
+        OkHttpClient.Builder().dns(FallbackDns).connectTimeout(Defaults.NETWORK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .readTimeout(Defaults.NETWORK_TIMEOUT_MS, TimeUnit.MILLISECONDS).callTimeout(Defaults.NETWORK_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
+    }
 
     /** Catalog and mirror bodies are big on slow mobile data: no 8 second cap on the whole call, only a stall timeout.
      *  The disk cache lets the mirror revalidate with its ETag (a 304 when nothing changed) and serves the last good copy offline. */
@@ -99,11 +104,38 @@ object Net {
     }
 
     data class Page(val url: String, val code: Int, val type: String, val body: String)
+    data class ConditionalResponse(val notModified: Boolean, val body: String = "", val etag: String? = null, val lastModified: String? = null)
 
     suspend fun text(url: String, headers: Map<String, String> = emptyMap(), noStore: Boolean = false, c: OkHttpClient = client): String = withContext(Dispatchers.IO) {
         val rb = Request.Builder().url(url); headers.forEach(rb::header)
         if (noStore) rb.cacheControl(CacheControl.FORCE_NETWORK).header("Cache-Control", "no-store")
         c.newCall(rb.build()).execute().use { r -> val b = r.body.string(); if (!r.isSuccessful) throw HttpError(r.code, b); b }
+    }
+
+    /** Sends conditional validation headers (`If-None-Match` / `If-Modified-Since`) straight to upstream so unchanged feeds short-circuit on HTTP 304. */
+    suspend fun textConditional(
+        url: String,
+        etag: String? = null,
+        lastModified: String? = null,
+        headers: Map<String, String> = emptyMap(),
+        c: OkHttpClient = client,
+    ): ConditionalResponse = withContext(Dispatchers.IO) {
+        val rb = Request.Builder().url(url).cacheControl(CacheControl.FORCE_NETWORK)
+        headers.forEach(rb::header)
+        if (!etag.isNullOrBlank()) rb.header("If-None-Match", etag)
+        if (!lastModified.isNullOrBlank()) rb.header("If-Modified-Since", lastModified)
+        c.newCall(rb.build()).execute().use { r ->
+            if (r.code == 304) {
+                return@use ConditionalResponse(
+                    notModified = true,
+                    etag = r.header("ETag") ?: etag,
+                    lastModified = r.header("Last-Modified") ?: lastModified,
+                )
+            }
+            val b = r.body.string()
+            if (!r.isSuccessful) throw HttpError(r.code, b)
+            ConditionalResponse(false, b, r.header("ETag"), r.header("Last-Modified"))
+        }
     }
 
     suspend fun retry(url: String, retries: Int = 3, backoff: Long = 1000, noStore: Boolean = false, c: OkHttpClient = client): String {

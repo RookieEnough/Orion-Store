@@ -77,8 +77,21 @@ class OrionActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handle(intent) }
 
+    private fun isTelevision(): Boolean {
+        if (Device.isTv ||
+            (resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION ||
+            @Suppress("DEPRECATION") packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+        ) return true
+        val multiWindow = Build.VERSION.SDK_INT >= 24 && isInMultiWindowMode
+        return !multiWindow && !packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+    }
+
     private fun lockOrientation() {
-        requestedOrientation = if (phoneShaped()) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        requestedOrientation = when {
+            isTelevision() -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            phoneShaped() -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
     }
 
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {

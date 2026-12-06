@@ -72,29 +72,45 @@ object AutoUpdate {
         Downloads.init(ctx, s0.forcedStoreUpdate?.downloadFileName)
         val tracker = AppTracker(ctx).apply { root = s0.rootMode }
         val apps = catalog(ctx, s0); if (apps.isEmpty()) return
+        val sNow = Store.settings.value
         val now = System.currentTimeMillis()
         // Trust Android, not the last sync: the user may have updated or removed apps since Orion last ran
         val installedMap = tracker.installedInfos()
         val installedKeys = installedMap?.keys.orEmpty()
         val declaredPkgs = apps.mapNotNull { normalizePackageName(it.packageName).takeIf { p -> p.isNotEmpty() } }.toSet()
-        val live = s0.installedVersions.mapNotNull { (id, _) ->
+        val live = mutableMapOf<String, String>()
+        val detailedPkgs = mutableMapOf<String, com.orion.store.platform.PkgInfo>()
+        val liveSources = sNow.installSources.toMutableMap()
+        val liveResolved = sNow.resolvedPackageNames.toMutableMap()
+        sNow.installedVersions.forEach { (id, _) ->
             val app = apps.firstOrNull { it.id == id }
-            val cands = if (app != null) packageCandidates(app, s0.resolvedPackageNames[id], installedKeys, declaredPkgs - normalizePackageName(app.packageName))
-                else listOfNotNull(s0.resolvedPackageNames[id])
-            val hitInfo = if (installedMap != null) cands.firstNotNullOfOrNull { installedMap[it]?.takeIf { p -> p.installed } }
-                else cands.firstNotNullOfOrNull { tracker.appInfo(it).takeIf { p -> p.installed } }
-            hitInfo?.let { id to it.version }
-        }.toMap()
-        val todo = availableUpdates(apps, s0.copy(installedVersions = live), now)
-            .filter { it.installsHere() && it.id !in s0.autoSkip && it.id !in Store.data.value.activeDownloads && (s0.resolvedPackageNames[it.id] ?: it.packageName) != ctx.packageName }
+            val cands = if (app != null) packageCandidates(app, sNow.resolvedPackageNames[id], installedKeys, declaredPkgs - normalizePackageName(app.packageName))
+                else listOfNotNull(sNow.resolvedPackageNames[id])
+            val hitPkg = if (installedMap != null) cands.firstOrNull { installedMap[it]?.installed == true }
+                else cands.firstOrNull { tracker.appInfo(it).installed }
+            if (hitPkg != null) {
+                val freshPkg = tracker.freshPkgInfo(hitPkg)
+                if (freshPkg.installed) {
+                    val normPkg = normalizePackageName(hitPkg)
+                    live[id] = freshPkg.version
+                    detailedPkgs[normPkg] = freshPkg
+                    liveResolved[id] = hitPkg
+                    liveSources[id] = tracker.installerOf(hitPkg)
+                }
+            }
+        }
+        val (rawArch, abis) = tracker.deviceArch()
+        val evalSettings = sNow.copy(installedVersions = live, installSources = liveSources, resolvedPackageNames = liveResolved)
+        val todo = availableUpdates(apps, evalSettings, now, detailedPkgs, rawArch, abis)
+            .filter { it.installsHere() && it.id !in sNow.autoSkip && it.id !in Store.data.value.activeDownloads && (liveResolved[it.id] ?: it.packageName) != ctx.packageName }
         val log = mutableListOf<AutoResult>()
         for (app in todo) {
             if (uiVisible) break
-            val targetVer = downloadVersionMeta(app, null, s0.streamFor(app)).first
+            val targetVer = downloadVersionMeta(app, null, evalSettings.streamFor(app)).first
             val readyFile = Store.data.value.readyToInstall[app.id]?.let(Downloads::file)
             // Already downloaded & awaiting user confirmation for this exact version: don't re-notify or duplicate autoLog
-            if (s0.autoLog.any { it.appId == app.id && !it.ok && it.version == targetVer } && readyFile?.exists() == true) continue
-            val r = update(ctx, tracker, app, s0)
+            if (sNow.autoLog.any { it.appId == app.id && !it.ok && it.version == targetVer } && readyFile?.exists() == true) continue
+            val r = update(ctx, tracker, app, evalSettings)
             if (r != null) log += r
         }
         if (log.isNotEmpty()) Store.settings.update { it.copy(autoLog = mergeAutoLog(it.autoLog, log)) }
@@ -107,11 +123,12 @@ object AutoUpdate {
         val repo = Repository(ctx)
         val fresh = runCatching {
             val r = repo.loadCatalog(s, false); val m = r.mirror.orEmpty()
+            r.config?.let { cfg -> Store.settings.update { st -> if (st.enableRebuildDateCheck == cfg.enableRebuildDateCheck) st else st.copy(enableRebuildDateCheck = cfg.enableRebuildDateCheck) } }
             if (r.failed || m.isEmpty()) null else CatalogProcessor.process(r.rawApps, m) + Store.data.value.importedApps.map { CatalogProcessor.processItem(it, m) }
         }.getOrNull()
         val base = fresh?.takeIf { it.isNotEmpty() } ?: (repo.cached()?.apps.orEmpty() + Store.data.value.importedApps)
         base + Store.data.value.orbit.filter { !it.paused && !it.trackOnly }.map {
-            val allowPre = !s.stableOnly && (it.includePre || s.orbitIncludePre)
+            val allowPre = it.includePre || s.orbitIncludePre
             it.toItem(s.daysFor(it), s.orbitStreamOf(it), allowPre = allowPre)
         }
     }
@@ -119,24 +136,27 @@ object AutoUpdate {
     /** Orbit sources are read on every pass, whether or not the downloads themselves are turned on. */
     private suspend fun refreshOrbit(s: Settings) {
         val now = System.currentTimeMillis()
-        val orbit = runCatching { Orbit.refreshAll(Store.data.value.orbit, s.orbitTokens(), now, !s.stableOnly && s.orbitIncludePre) }.getOrNull()?.associateBy { it.id } ?: return
+        val orbit = runCatching { Orbit.refreshAll(Store.data.value.orbit, s.orbitTokens(), now, s.orbitIncludePre) }.getOrNull()?.associateBy { it.id } ?: return
         Store.data.update { st -> st.copy(orbit = st.orbit.map { cur -> orbit[cur.id]?.let { f -> cur.copy(versions = f.versions, checkedAt = f.checkedAt, error = f.error) } ?: cur }) }
     }
 
     /** One app: download (or reuse a finished download), verify, install. Null = nothing worth reporting (download-only mode). */
     private suspend fun update(ctx: Context, tracker: AppTracker, app: AppItem, s: Settings): AutoResult? {
         val pkg = s.resolvedPackageNames[app.id] ?: app.packageName.orEmpty()
-        val version = downloadVersionMeta(app, null, s.streamFor(app)).first
-        fun result(ok: Boolean, error: String? = null) = AutoResult(app.id, app.name, version, ok, error, System.currentTimeMillis())
-        // The build of the app's own channel: a Beta user gets the next Beta, not the Stable APK under a Beta version
-        val variants = app.availableVersions.firstOrNull { it.version == version || it.displayVersion() == version }?.variants?.ifEmpty { null } ?: app.variants
+        val stream = s.streamFor(app)
         val (rawArch, abis) = tracker.deviceArch()
-        val raw = pickVariant(variants, s, rawArch, abis)?.url ?: app.downloadUrl
-        val url = sanitizeDownloadUrl(try { Orbit.privateDownloadUrl(raw, s.orbitTokens()) } catch (_: Exception) { raw })
+        val target = resolveTargetVariant(app, stream, s.installedBuilds[app.id]?.variantKey, s, rawArch, abis)
+        val version = target.option?.displayVersion() ?: downloadVersionMeta(app, null, stream).first
+        fun result(ok: Boolean, error: String? = null) = AutoResult(app.id, app.name, version, ok, error, System.currentTimeMillis())
+        val raw = target.variant?.url ?: app.downloadUrl
+        val appToken = Store.data.value.orbit.firstOrNull { it.id == app.id }?.token.orEmpty()
+        val url = sanitizeDownloadUrl(try { Orbit.privateDownloadUrl(raw, s.orbitTokens(), appToken) } catch (_: Exception) { raw })
         if (url == "#" || !url.startsWith("http")) return result(false, ctx.getString(R.string.autoupdate_no_direct_apk_download_for_this))
         val name = apkFileName(app, version, raw)
         val f = Downloads.file(name) ?: return result(false, ctx.getString(R.string.autoupdate_invalid_file_name))
+        val dlMeta = DownloadTargetMeta(app.id, version, target.releaseDate, target.variantKey, target.assetSize)
         if (!f.exists() || f.length() == 0L) {
+            Store.data.update { it.copy(downloadTargets = it.downloadTargets + (app.id to dlMeta)) }
             runCatching { Downloads.start(url, name) }.onFailure { return result(false, ctx.getString(R.string.autoupdate_download_could_not_start)) }
             val st = withTimeoutOrNull(20 * 60_000L) { Downloads.state.first { it[name]?.status != DlStatus.RUNNING } }?.get(name)?.status
             Downloads.forget(name)
@@ -149,21 +169,68 @@ object AutoUpdate {
         val now = System.currentTimeMillis()
         Store.data.update { cur ->
             val prev = cur.readyToInstall[app.id]
-            if (prev == name) cur else {
+            val base = if (prev == name) cur else {
                 prev?.let { Downloads.file(it)?.delete() }
                 cur.completeDownload(app.id, name, now)
             }
+            base.copy(downloadTargets = base.downloadTargets + (app.id to dlMeta))
         }
         if (!s.autoInstall) { notifyReady(ctx, app, name); return null }
 
+        val normPkg = normalizePackageName(actual)
+        val preInfo = withContext(Dispatchers.IO) { tracker.freshPkgInfo(actual) }
+        val dlSize = withContext(Dispatchers.IO) { tracker.singleApkSize(f) }
+        val pending = PendingBuildInstall(
+            packageName = normPkg,
+            appId = app.id,
+            expectedVersionName = version,
+            targetReleaseDate = target.releaseDate,
+            variantKey = target.variantKey,
+            downloadedApkSize = dlSize,
+            previousLastUpdateTime = if (preInfo.installed) preInfo.lastUpdateTime else 0L,
+            startedAtMs = now,
+            isSilent = true,
+        )
+        Store.data.update { it.withPendingBuildInstall(pending) }
+        Store.data.save()
+
         val error = install(ctx, tracker, s, f, actual, app.name)
-        if (error != null) { notifyReady(ctx, app, name, error); return result(false, error) }
-        val ver = tracker.appInfo(actual).version
-        val relDate = (app.availableVersions.firstOrNull { (it.displayVersion() == version || it.version == version) }
-            ?: preferredVersionOption(app, s.streamFor(app)))?.date?.take(10).orEmpty()
-        Store.settings.update { it.copy(installedVersions = it.installedVersions + (app.id to ver), lastRemoteVersions = it.lastRemoteVersions + (app.id to ver),
-            installedBuilds = it.installedBuilds + (app.id to InstalledBuild(ver, version, relDate)), packageOwners = it.packageOwners + (normalizePackageName(actual) to app.id)) }
-        Store.data.update { it.recordInstalled(app.id, ver, null, now).copy(readyToInstall = it.readyToInstall - app.id) }
+        if (error != null) {
+            Store.data.update { it.copy(pendingBuildInstalls = it.pendingBuildInstalls - app.id) }
+            notifyReady(ctx, app, name, error); return result(false, error)
+        }
+        val freshPkg = withContext(Dispatchers.IO) { tracker.freshPkgInfo(actual) }
+        val instSrc = withContext(Dispatchers.IO) { tracker.installerOf(actual) }
+        val committedAt = System.currentTimeMillis()
+        val rec = reconcileInstalledBuild(
+            appId = app.id,
+            freshVersion = freshPkg.version,
+            freshLastUpdateTime = freshPkg.lastUpdateTime,
+            freshApkSize = freshPkg.baseApkSize,
+            freshIsSplit = freshPkg.isSplit,
+            installerPkg = instSrc,
+            existing = s.installedBuilds[app.id],
+            pendingForPackage = listOf(pending),
+            now = committedAt,
+            preferredAppId = app.id,
+            fallbackOffered = version,
+        )
+        val ver = rec.build.versionName
+        Store.settings.update {
+            it.copy(
+                installedVersions = it.installedVersions + (app.id to ver),
+                lastRemoteVersions = it.lastRemoteVersions + (app.id to ver),
+                installedBuilds = it.installedBuilds + (app.id to rec.build),
+                packageOwners = it.packageOwners + (normPkg to app.id),
+                installSources = it.installSources + (app.id to instSrc),
+                resolvedPackageNames = it.resolvedPackageNames + (app.id to actual),
+            )
+        }
+        Store.data.update {
+            it.recordInstalled(app.id, ver, null, committedAt)
+                .clearPendingForPackage(actual)
+                .let { st -> st.copy(readyToInstall = st.readyToInstall - app.id) }
+        }
         f.delete()
         return result(true)
     }

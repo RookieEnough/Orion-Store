@@ -239,7 +239,7 @@ fun iconColor(app: AppItem): Color? {
     val ctx = LocalContext.current
     val c by produceState(iconColors.get(app.icon), app.icon) {
         if (value != null || app.icon.isEmpty()) return@produceState
-        val r = ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(optimizedImageUrl(app.icon, 256, 256)).size(128, 128).precision(Precision.INEXACT).allowHardware(false).build())
+        val r = ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(optimizedImageUrl(app.icon, 256, 256)).size(48, 48).precision(Precision.INEXACT).allowHardware(false).build())
         val bmp = (r as? SuccessResult)?.image?.toBitmap() ?: return@produceState
         value = withContext(Dispatchers.Default) { dominant(bmp) }?.also { iconColors.put(app.icon, it) }
     }
@@ -248,9 +248,11 @@ fun iconColor(app: AppItem): Color? {
 
 private fun dominant(src: android.graphics.Bitmap): Color? {
     val soft = if (Build.VERSION.SDK_INT >= 26 && src.config == android.graphics.Bitmap.Config.HARDWARE) src.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else src
-    val b = android.graphics.Bitmap.createScaledBitmap(soft, 24, 24, true)
-    val pixels = IntArray(24 * 24)
-    b.getPixels(pixels, 0, 24, 0, 0, 24, 24)
+    val b = if (soft.width <= 32 && soft.height <= 32) soft else android.graphics.Bitmap.createScaledBitmap(soft, 24, 24, true)
+    val bw = b.width
+    val bh = b.height
+    val pixels = IntArray(bw * bh)
+    b.getPixels(pixels, 0, bw, 0, 0, bw, bh)
     if (b !== soft && b !== src) b.recycle()
     if (soft !== src) soft.recycle()
     val w = FloatArray(12); val rgb = Array(12) { FloatArray(3) }; val hsv = FloatArray(3)
@@ -266,19 +268,65 @@ private fun dominant(src: android.graphics.Bitmap): Color? {
 
 enum class CardState { NONE, INSTALLED, UPDATE, DOWNLOADING, READY }
 
-fun cardStateOf(app: AppItem, s: Settings, d: DataState, dlProgress: Map<String, Float>): Pair<CardState, Float> {
+fun cardStateOf(
+    app: AppItem,
+    s: Settings,
+    d: DataState,
+    dlProgress: Map<String, Float>,
+    pkgInfo: com.orion.store.platform.PkgInfo? = null,
+    deviceArch: String = "Universal",
+    abis: List<String> = emptyList(),
+): Pair<CardState, Float> {
     val local = s.installedVersions[app.id]
+    val build = s.installedBuilds[app.id]
+    val installer = s.installSources[app.id].orEmpty()
+    val isUpdatable = hasAvailableUpdate(
+        app = app,
+        installed = local,
+        stream = s.streamFor(app),
+        build = build,
+        installedVersionCode = pkgInfo?.versionCode ?: 0L,
+        installedLastUpdateTime = pkgInfo?.lastUpdateTime ?: build?.lastUpdateTime ?: 0L,
+        installedApkSize = pkgInfo?.baseApkSize ?: build?.apkSize ?: 0L,
+        installedIsSplit = pkgInfo?.isSplit ?: false,
+        installerPkg = installer,
+        enableRebuildDateCheck = s.enableRebuildDateCheck,
+        deviceArch = deviceArch,
+        abis = abis,
+        settings = s,
+    )
     return when {
         app.id in d.activeDownloads -> CardState.DOWNLOADING to (dlProgress[app.id] ?: d.downloadProgress[app.id] ?: 0f)
         app.id in d.readyToInstall -> CardState.READY to 1f
-        hasAvailableUpdate(app, local, s.streamFor(app), s.installedBuilds[app.id]) -> CardState.UPDATE to 0f
+        isUpdatable -> CardState.UPDATE to 0f
         !local.isNullOrEmpty() -> CardState.INSTALLED to 0f
         else -> CardState.NONE to 0f
     }
 }
 
 @Composable
-fun cardState(app: AppItem): Pair<CardState, Float> = cardStateOf(app, LocalS.current, LocalD.current, LocalVm.current.dlProgress)
+fun cardState(app: AppItem): Pair<CardState, Float> {
+    val vm = LocalVm.current
+    val s = LocalS.current
+    val d = LocalD.current
+    val installedVer = s.installedVersions[app.id]
+    val active = d.activeDownloads[app.id]
+    val ready = d.readyToInstall[app.id]
+    if (installedVer.isNullOrEmpty() && active == null && ready == null) return CardState.NONE to 0f
+    val (arch, abis) = remember { vm.tracker.deviceArch() }
+    val pkg = remember(app.id, s.resolvedPackageNames[app.id], vm.installedPackagesMap) { vm.pkgInfoFor(app) }
+    val build = s.installedBuilds[app.id]
+    val installer = s.installSources[app.id]
+    val stream = s.streamFor(app)
+    val dlProg = if (active != null) (vm.dlProgress[app.id] ?: d.downloadProgress[app.id]) else null
+    return remember(
+        app, installedVer, build, installer, stream,
+        s.enableRebuildDateCheck, s.stableOnly, s.includePreReleases, s.orbitIncludePre,
+        active, ready, dlProg, pkg, arch, abis,
+    ) {
+        cardStateOf(app, s, d, vm.dlProgress, pkg, arch, abis)
+    }
+}
 
 private val MAGISK_TONES = listOf(Color(0xFF009688), Color(0xFF3F51B5), Color(0xFF673AB7), Color(0xFF0288D1), Color(0xFF2E7D32), Color(0xFFD81B60))
 
@@ -286,7 +334,15 @@ internal fun magiskTone(id: String): Color = MAGISK_TONES[kotlin.math.abs(id.has
 
 /** App icon. With [state], download progress wraps the icon as a wavy ring and install state sits in a cut-out corner badge. */
 @Composable
-fun AppIcon(app: AppItem, size: Dp, modifier: Modifier = Modifier, state: Boolean = false, from: String? = null, target: Boolean = false) {
+fun AppIcon(
+    app: AppItem,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    state: Boolean = false,
+    from: String? = null,
+    target: Boolean = false,
+    card: Pair<CardState, Float>? = null,
+) {
     val vm = LocalVm.current
     val visible = if (target) vm.selectedApp?.id == app.id else !(vm.selectedApp?.id == app.id && vm.openFrom == from)
     val shared = Modifier.sharedIcon(from?.let { "$it|${app.id}" }, visible)
@@ -303,7 +359,7 @@ fun AppIcon(app: AppItem, size: Dp, modifier: Modifier = Modifier, state: Boolea
         }
     }
     if (!state) return Art(size, modifier.then(shared))
-    val (st, p) = cardState(app)
+    val (st, p) = card ?: cardState(app)
     val cs = MaterialTheme.colorScheme
     val dl = st == CardState.DOWNLOADING
     val calm = LocalS.current.calm
@@ -341,7 +397,7 @@ fun statusTextOf(app: AppItem, cs: ColorScheme, s: Settings, card: Pair<CardStat
     return when (st) {
         CardState.DOWNLOADING -> (if (p > 0f) stringResource(R.string.common_downloading, p.toInt()) else stringResource(R.string.common_starting_download)) to cs.primary
         CardState.READY -> stringResource(R.string.logic_ready_to_install) to cs.primary
-        CardState.UPDATE -> stringResource(R.string.common_update_v, preferredVersion(app, s.streamFor(app)).removePrefix("v")) to cs.tertiary
+        CardState.UPDATE -> stringResource(R.string.common_update_v, (preferredVersionOption(app, s.streamFor(app))?.displayVersion() ?: preferredVersion(app, s.streamFor(app))).removePrefix("v")) to cs.tertiary
         CardState.INSTALLED -> stringResource(R.string.common_installed_v, local.orEmpty().removePrefix("v")) to cs.onSurfaceVariant
         CardState.NONE -> null
     }

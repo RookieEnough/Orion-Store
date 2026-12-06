@@ -2970,4 +2970,15 @@
     <string name="apptracker_restore_blocked_shizuku">Android заблокировал восстановление %1$s через Shizuku. Включите приложение в настройках системы или используйте Root-режим.</string>
     <string name="detail_other_sources">Другие источники</string>
     <string name="cat_browsers">Браузеры</string>
+    <string name="detail_installed_via_other_store">Установлено из другого магазина</string>
+    <string name="detail_switch_to_this_build">Переключиться на эту сборку</string>
+    <string name="detail_switch_build_title">Переключиться на %1$s?</string>
+    <string name="detail_switch_build_body">Это приложение установлено из другого магазина с другим сертификатом подписи. Для переключения необходимо сначала удалить текущее приложение, что сотрёт его локальные данные.</string>
+    <string name="detail_uninstall_and_install">Удалить и установить</string>
+    <string name="settings_reset_build_tracking">Сбросить отслеживание сборок</string>
+    <string name="settings_reset_build_tracking_desc">Очистить сохранённые даты сборок и ожидающие установки</string>
+    <string name="vm_build_tracking_reset">Отслеживание сборок сброшено</string>
+    <string name="detail_show_all_apks">Показать все APK (скрыто: %1$d)</string>
+    <string name="detail_hide_extra_apks">Скрыть лишние APK</string>
+    <string name="detail_extra_apk_hint">Скрыты по умолчанию для этого приложения</string>
 </resources>

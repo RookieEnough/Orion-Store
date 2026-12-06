@@ -371,9 +371,9 @@ fun BundlePreviewSheet(vm: MainViewModel, b: BundleItem, onDismiss: () -> Unit) 
         if (isShizuBundle) vm.shizuItemsForBundles() else (d.apps + d.importedApps).distinctBy { it.id }
     }
     val byId = remember(all) { all.associateBy { it.id } }
-    val apps = (b.apps.filter { it.id !in removed } + extras.mapNotNull { byId[it] }).distinctBy { it.id }
+    val apps = remember(b, removed, extras, byId) { resolveBundleApps(b.apps, removed, extras) { byId[it] ?: vm.findAnyApp(it) } }
     val present = apps.map { it.id }.toSet()
-    val local = b.badge == "Local"; val customized = removed.isNotEmpty() || extras.isNotEmpty()
+    val local = b.id.startsWith("custom:") || b.id.startsWith("cb_") || s.customBundles.any { it.id == b.id } || b.badge == stringResource(R.string.vm_local); val customized = removed.isNotEmpty() || extras.isNotEmpty()
     val first = remember { apps.firstOrNull()?.id }
     var picking by rememberSaveable { mutableStateOf(false) }; var ask by remember { mutableStateOf<String?>(null) }
     val deleteBundleMsg = stringResource(R.string.sheets_delete_this_bundle)
@@ -893,8 +893,8 @@ private suspend fun resolveDevAvatarUrl(name: String, apps: List<AppItem>, autho
 fun DevSheet(vm: MainViewModel, dev: String, onDismiss: () -> Unit) = OrionSheet(onDismiss) {
     val d = LocalD.current; val cs = MaterialTheme.colorScheme; val ty = MaterialTheme.typography; val s = LocalS.current
     val name = dev.trim()
-    val orbitApps = remember(d.orbit, s.orbitMinAgeDays, s.stableOnly, s.orbitIncludePre, s.appStreams, s.installedVersions) {
-        d.orbit.map { it.toItem(s.daysFor(it), s.orbitStreamOf(it), allowPre = !s.stableOnly && (it.includePre || s.orbitIncludePre)) }
+    val orbitApps = remember(d.orbit, s.orbitMinAgeDays, s.orbitIncludePre, s.appStreams, s.installedVersions) {
+        d.orbit.map { it.toItem(s.daysFor(it), s.orbitStreamOf(it), allowPre = it.includePre || s.orbitIncludePre) }
     }
     val extApps = remember(vm.shizuCache, vm.magiskCache, vm.selectedApp) { vm.allExternalCatalogApps() }
     val apps = remember(d.apps, d.importedApps, orbitApps, extApps, vm.selectedApp, name) {

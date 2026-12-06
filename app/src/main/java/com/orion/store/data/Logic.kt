@@ -2,6 +2,7 @@ package com.orion.store.data
 
 import android.content.Context
 import com.orion.store.R
+import com.orion.store.platform.PkgInfo
 
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -22,72 +23,227 @@ fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20").r
 fun sha256Hex(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
 // region versioning
+private val PAREN_BRACKET_NOISE = Regex("""\([^)]*\)|\[[^\]]*]""")
+private val PKG_EXT_SUFFIX = Regex("""\.(?:apk[sm]?|xapk)$""", RegexOption.IGNORE_CASE)
+private val SIMPLE_REV_R = Regex("""^r(\d+)$""", RegexOption.IGNORE_CASE)
+private val LEADING_VERSION_PREFIX = Regex("""^(?:(?:[a-z0-9._-]+[-_. ])?(?:v|ver|version|rel|release)[-_. ]*)(?=\d)""", RegexOption.IGNORE_CASE)
+private val LEADING_SLUG_V_PREFIX = Regex("""^[a-z0-9._-]+[-_. ]+v(?=\d)""", RegexOption.IGNORE_CASE)
+private val LEADING_WORDS_NO_PRE = setOf("dev", "nightly", "daily", "canary", "snapshot", "ci", "git", "debug", "alpha", "beta", "pre", "preview", "rc", "test", "experimental")
+private val ISO_DATE_ONLY = Regex("""^(\d{4})-(\d{2})-(\d{2})$""")
+private val DOTTED_VER_TOKEN = Regex("""\d+\.\d+""")
+private val CORE_NUM_SPLIT = Regex("""^(\d+(?:\.\d+)*)(.*)$""")
+private val OPAQUE_SEG_SPLIT = Regex("""\d+|[a-z]+""", RegexOption.IGNORE_CASE)
+
+private val UNSTABLE_RANKS = mapOf(
+    "dev" to 1, "nightly" to 2, "daily" to 2, "canary" to 3, "snapshot" to 4, "ci" to 5, "git" to 6, "debug" to 7,
+)
+private val PRERELEASE_RANKS = mapOf(
+    "alpha" to 1, "a" to 1, "beta" to 2, "b" to 2, "pre" to 3, "preview" to 3, "test" to 4, "experimental" to 4, "rc" to 5,
+)
+private val GA_WORDS = setOf(
+    "release", "prod", "stable", "final", "ga", "official",
+    "universal", "all", "arm", "arm64", "armeabi", "armv7", "arm7", "arm8", "v7a", "v8a",
+    "x86", "x64", "i386", "i686", "amd64", "tv", "androidtv", "fdroid", "foss", "play", "gplay",
+    "gms", "microg", "signed", "unsigned", "android", "windows", "win32", "win64", "linux", "macos", "osx",
+)
+private val POST_RELEASE_WORDS = mapOf(
+    "fix" to "fix", "patch" to "patch", "hotfix" to "hotfix", "hf" to "hotfix", "sp" to "sp",
+)
+
+private val PRERELEASE_TOKEN = Regex("""[-._ ](prerelease|pre[-._]?release|preview|pre|alpha|beta|nightly|daily|canary|snapshot|experimental|testing|test|debug|dev|rc|a|b)(?=$|[^a-z])(?:[-._]?(\d+(?:\.\d+)*))?(?:$|[+]|[^a-z])""", RegexOption.IGNORE_CASE)
+private val CUSTOM_DASH_TAG = Regex("""\d+(?:\.\d+)+-([a-z]+(?:[._-]?\d+(?:\.\d+)*)?)(?:$|[-+_\s]|[^a-z0-9.])""", RegexOption.IGNORE_CASE)
+private val NON_PRERELEASE_TAGS = GA_WORDS
+private val VERSION_DISPLAY_TOKEN = Regex("""v?(\d+(?:\.\d+)+(?:[-._ ](?:prerelease|pre[-._]?release|preview|pre|alpha|beta|nightly|daily|canary|snapshot|experimental|testing|test|debug|dev|rc|a|b)(?=$|[^a-z])(?:[-._]?\d+(?:\.\d+)*)?|-[a-z]+(?:[._-]?\d+(?:\.\d+)*)?|[-._]\d+(?![a-z0-9]))*)""", RegexOption.IGNORE_CASE)
+
+internal data class ParsedVersion(
+    val core: List<Long>,
+    val tier: Int,
+    val subRank: Int,
+    val tagKey: String,
+    val nums: List<Long>,
+    val opaque: List<String> = emptyList(),
+)
+
+private fun prenormalizeRawVersion(v: String?): String {
+    var s = v?.trim().orEmpty()
+    if (s.isEmpty()) return ""
+    s = PKG_EXT_SUFFIX.replace(s, "")
+    s = PAREN_BRACKET_NOISE.replace(s, "").substringBefore('(').substringBefore('[').substringBefore('+').trim()
+    s = s.replace(Regex("""\s+"""), "-").trim('-', '_', '.')
+    if (s.isEmpty()) return ""
+    if (SIMPLE_REV_R.matches(s)) return s
+    // Strip harmless slug + v prefixes (e.g. "app-v4.2.1-release") without stripping genuine prerelease heads like "beta-2.0"
+    val slugM = LEADING_SLUG_V_PREFIX.find(s)
+    if (slugM != null) {
+        val head = slugM.value.lowercase().split('-', '_', '.').firstOrNull().orEmpty()
+        if (head !in LEADING_WORDS_NO_PRE) s = s.substring(slugM.range.last + 1)
+    }
+    val prefM = LEADING_VERSION_PREFIX.find(s)
+    if (prefM != null) {
+        val head = prefM.value.lowercase().split('-', '_', '.').firstOrNull().orEmpty()
+        if (head !in LEADING_WORDS_NO_PRE) s = s.substring(prefM.range.last + 1)
+    }
+    if (s.startsWith("v", ignoreCase = true) && s.length > 1 && s[1].isDigit()) s = s.substring(1)
+    return s.trim('-', '_', '.')
+}
+
+private fun trimTrailingZeros(nums: List<Long>): List<Long> {
+    var end = nums.size
+    while (end > 1 && nums[end - 1] == 0L) end--
+    return nums.subList(0, end)
+}
+
+private fun parseLongSegments(raw: String): List<Long> =
+    raw.split('.', '-', '_').mapNotNull { it.toLongOrNull() }
+
 /**
- * The comparable form of a version string.
- *
- * A numeric tail after a dash is a build number, and it is what tells one nightly from the next:
- * `4.3.4-4445` and `4.3.4-4545` are different builds of the same release. A worded tail is a
- * prerelease label instead (`1.2.3-beta`), which names the same build as `1.2.3` and is dropped.
+ * Parses any version string into a canonical tuple `(core, tier, subRank, tagKey, nums, opaque)` defining a
+ * strict weak order across the catalog:
+ * Tier 1 = unstable/CI, Tier 2 = named prerelease, Tier 3 = opaque dash tags (`-T112`),
+ * Tier 4 = bare / GA (`-release`, `-prod.01`, `-stable`), Tier 5 = post-release (`1.2.3a`, `-hotfix`, `_83`).
+ */
+internal fun parseVersionSpec(v: String?): ParsedVersion? {
+    val s = prenormalizeRawVersion(v)
+    if (s.isEmpty()) return null
+    SIMPLE_REV_R.matchEntire(s)?.let { m ->
+        val n = m.groupValues[1].toLongOrNull() ?: return null
+        return ParsedVersion(listOf(n), 4, 0, "", emptyList())
+    }
+    ISO_DATE_ONLY.matchEntire(s)?.let { dm ->
+        val y = dm.groupValues[1].toLongOrNull() ?: return null
+        val mo = dm.groupValues[2].toLongOrNull() ?: return null
+        val d = dm.groupValues[3].toLongOrNull() ?: return null
+        return ParsedVersion(trimTrailingZeros(listOf(y, mo, d)), 4, 0, "", emptyList())
+    }
+    val m = CORE_NUM_SPLIT.find(s) ?: return null
+    val rawCore = m.groupValues[1].split('.').mapNotNull { it.toLongOrNull() }.toMutableList()
+    if (rawCore.isEmpty()) return null
+    var rest = m.groupValues[2]
+
+    // Legacy numeric dash tail (e.g. "4.3.4-4445") folds into core build digits without swallowing hex git SHAs ("-11507ac..."); underscore `_83` stays Tier 5c.
+    if (rest.startsWith("-") && rest.length > 1 && rest[1].isDigit()) {
+        val buildM = Regex("""^-(\d+(?:\.\d+)*)(?=$|[^a-z0-9])(.*)$""", RegexOption.IGNORE_CASE).find(rest)
+        if (buildM != null) {
+            buildM.groupValues[1].split('.').mapNotNull { it.toLongOrNull() }.forEach { rawCore += it }
+            rest = buildM.groupValues[2]
+        }
+    }
+    val core = trimTrailingZeros(rawCore)
+    if (rest.isEmpty()) return ParsedVersion(core, 4, 0, "", emptyList())
+
+    // 5a: Single attached letter with no separator and no trailing digits ("1.2.3a", "v0.5.5j") -> post-release above bare.
+    if (rest.length == 1 && rest[0].isLetter()) {
+        return ParsedVersion(core, 5, 1, rest.lowercase(), emptyList())
+    }
+    // 5c: Underscore numeric build revision ("5.7.0_83") -> post-release above bare & hotfix.
+    Regex("""^_(\d+(?:[._]\d+)*)$""").matchEntire(rest)?.let { um ->
+        return ParsedVersion(core, 5, 3, "", parseLongSegments(um.groupValues[1]))
+    }
+    // Attached short prerelease "a1"/"b2" directly following digits ("1.2.3a1").
+    Regex("""^([ab])[._-]?(\d+(?:\.\d+)*)(?:[-_.].*)?$""", RegexOption.IGNORE_CASE).matchEntire(rest)?.let { am ->
+        val key = am.groupValues[1].lowercase()
+        val sub = if (key == "a") 1 else 2
+        return ParsedVersion(core, 2, sub, "", parseLongSegments(am.groupValues[2]))
+    }
+
+    val body = rest.trimStart('-', '_', '.', ' ').lowercase()
+    if (body.isEmpty()) return ParsedVersion(core, 4, 0, "", emptyList())
+
+    val kwMatch = Regex("""^([a-z]+)(?:[-_.]?(\d+(?:\.\d+)*))?(.*)$""").matchEntire(body)
+    if (kwMatch != null) {
+        val word = kwMatch.groupValues[1]
+        val numStr = kwMatch.groupValues[2]
+        val tail = kwMatch.groupValues[3]
+        val nums = if (numStr.isNotEmpty()) parseLongSegments(numStr) else emptyList()
+
+        UNSTABLE_RANKS[word]?.let { r ->
+            return ParsedVersion(core, 1, r, "", nums)
+        }
+        PRERELEASE_RANKS[word]?.let { r ->
+            return ParsedVersion(core, 2, r, "", nums)
+        }
+        if (word in GA_WORDS || word.startsWith("arm") || word.startsWith("x86") || word.startsWith("win")) {
+            // If trailing tail has a real prerelease/build marker (e.g. "android-beta.2"), evaluate tail instead of discarding it
+            val innerPre = tail.takeIf { it.isNotBlank() }?.let { PRERELEASE_TOKEN.find("0$it") }
+            if (innerPre != null) {
+                val innerWord = innerPre.groupValues[1].lowercase()
+                val innerNums = innerPre.groupValues[2].takeIf { it.isNotEmpty() }?.let(::parseLongSegments).orEmpty()
+                UNSTABLE_RANKS[innerWord]?.let { return ParsedVersion(core, 1, it, "", innerNums) }
+                PRERELEASE_RANKS[innerWord]?.let { return ParsedVersion(core, 2, it, "", innerNums) }
+            }
+            return ParsedVersion(core, 4, 0, "", emptyList())
+        }
+        POST_RELEASE_WORDS[word]?.let { canonical ->
+            return ParsedVersion(core, 5, 2, canonical, nums)
+        }
+    }
+
+    // Tier 3: Opaque dash/underscore tag (e.g. "-T112", "-T115", "-t6cac91817"). Tokenize strictly for total weak order.
+    val segs = OPAQUE_SEG_SPLIT.findAll(body).map { it.value.lowercase() }.toList()
+    return ParsedVersion(core, 3, 0, segs.firstOrNull { it.first().isLetter() }.orEmpty(), emptyList(), segs)
+}
+
+private fun compareParsedVersions(a: ParsedVersion, b: ParsedVersion): Int {
+    for (i in 0 until maxOf(a.core.size, b.core.size)) {
+        val m = a.core.getOrNull(i) ?: 0L
+        val n = b.core.getOrNull(i) ?: 0L
+        if (m != n) return m.compareTo(n)
+    }
+    if (a.tier != b.tier) return a.tier.compareTo(b.tier)
+    if (a.subRank != b.subRank) return a.subRank.compareTo(b.subRank)
+    if (a.tier == 3 && (a.opaque.isNotEmpty() || b.opaque.isNotEmpty())) {
+        for (i in 0 until maxOf(a.opaque.size, b.opaque.size)) {
+            val s1 = a.opaque.getOrNull(i) ?: return -1
+            val s2 = b.opaque.getOrNull(i) ?: return 1
+            val n1 = s1.toLongOrNull(); val n2 = s2.toLongOrNull()
+            val cmp = when {
+                n1 != null && n2 != null -> n1.compareTo(n2)
+                n1 != null -> -1
+                n2 != null -> 1
+                else -> s1.compareTo(s2)
+            }
+            if (cmp != 0) return cmp
+        }
+        return 0
+    }
+    if (a.tagKey != b.tagKey) return a.tagKey.compareTo(b.tagKey)
+    for (i in 0 until minOf(a.nums.size, b.nums.size)) {
+        val c = a.nums[i].compareTo(b.nums[i])
+        if (c != 0) return c
+    }
+    return a.nums.size.compareTo(b.nums.size)
+}
+
+/**
+ * The comparable core form of a version string (preserving stated core zeros like `17.3.0`).
  */
 fun normalizeVersion(v: String?): String {
     var s = (v ?: "").lowercase().trim().removePrefix("v").substringBefore('+')
-        .replace(Regex("""\([^)]*\)|\[[^\]]*]"""), "").substringBefore('(').substringBefore('[')
+        .replace(PAREN_BRACKET_NOISE, "").substringBefore('(').substringBefore('[')
+    val pre = LEADING_VERSION_PREFIX.find(s)
+    if (pre != null) {
+        val head = pre.value.lowercase().split('-', '_', '.').firstOrNull().orEmpty()
+        if (head !in LEADING_WORDS_NO_PRE) s = s.substring(pre.range.last + 1)
+    }
+    if (ISO_DATE_ONLY.matches(s)) return s.replace('-', '.')
     val dash = s.indexOf('-')
     if (dash > 0) {
         val tail = s.substring(dash + 1)
         s = if (tail.isNotEmpty() && tail.first().isDigit()) s.replace('-', '.') else s.substring(0, dash)
     }
-    return s.replace(Regex("[^0-9.]"), "").trim().trim('.')
+    return s.substringBefore('_').replace(Regex("[^0-9.]"), "").trim().trim('.')
 }
 
-fun isComparableVersion(v: String?) = normalizeVersion(v).isNotEmpty()
+fun isComparableVersion(v: String?) = parseVersionSpec(v) != null || normalizeVersion(v).isNotEmpty()
 
-private val PRERELEASE_TOKEN = Regex("""[-._ ](alpha|a|dev|pre|preview|beta|b|rc|canary|nightly|snapshot|debug)(?:[-._]?(\d+(?:\.\d+)*))?(?:$|[+]|[^a-z])""", RegexOption.IGNORE_CASE)
-private val CUSTOM_DASH_TAG = Regex("""\d+(?:\.\d+)+-([a-z]+(?:[._-]?\d+(?:\.\d+)*)?)(?:$|[-+_\s]|[^a-z0-9.])""", RegexOption.IGNORE_CASE)
-private val NON_PRERELEASE_TAGS = setOf(
-    "universal", "all", "arm", "arm64", "armeabi", "armv7", "arm7", "arm8", "v7a", "v8a",
-    "x86", "x64", "i386", "i686", "amd64", "tv", "androidtv", "fdroid", "foss", "play", "gplay",
-    "gms", "microg", "signed", "unsigned", "release", "android", "windows", "win32", "win64",
-    "linux", "macos", "osx",
-)
-private val VERSION_DISPLAY_TOKEN = Regex("""v?(\d+(?:\.\d+)+(?:[-._ ](?:alpha|a|dev|pre|preview|beta|b|rc|canary|nightly|snapshot|debug)(?:[-._]?\d+(?:\.\d+)*)?|-[a-z]+(?:[._-]?\d+(?:\.\d+)*)?|[-._]\d+)*)""", RegexOption.IGNORE_CASE)
-
-/** Parses pre-release stage (or custom post-dash build tag) + label + numeric build iteration, e.g. `-dev.3` -> `(2, "", [3])`, `-T115` -> `(0, "t", [115])`. */
+/** Legacy-compatible prerelease triple helper used for display-version extraction and bare/channel matching. */
 internal fun prereleaseSpec(v: String?): Triple<Int, String, List<Long>>? {
-    val s = v?.trim()?.ifEmpty { null } ?: return null
-    val m = PRERELEASE_TOKEN.find(s)
-    if (m != null) {
-        val stage = when (m.groupValues[1].lowercase()) {
-            "alpha", "a" -> 1
-            "dev", "nightly", "daily", "snapshot", "canary", "debug" -> 2
-            "beta", "b", "preview", "pre" -> 3
-            "rc" -> 4
-            else -> 2
-        }
-        val nums = m.groupValues[2].takeIf { it.isNotEmpty() }?.split('.', '-', '_')?.mapNotNull { it.toLongOrNull() }.orEmpty()
-        return Triple(stage, "", nums)
+    val p = parseVersionSpec(v) ?: return null
+    return when (p.tier) {
+        1, 2 -> Triple(if (p.tier == 1) 2 else when (p.subRank) { 1 -> 1; 5 -> 4; else -> 3 }, p.tagKey, p.nums)
+        3 -> Triple(0, p.tagKey, p.opaque.mapNotNull { it.toLongOrNull() })
+        else -> null
     }
-    val cleaned = s.substringBefore('+').replace(Regex("""\([^)]*\)|\[[^\]]*]"""), "").replace(Regex("""\.(?:apk[sm]?|xapk)$""", RegexOption.IGNORE_CASE), "")
-    val cm = CUSTOM_DASH_TAG.find(cleaned) ?: return null
-    val raw = cm.groupValues[1].lowercase()
-    if (raw in NON_PRERELEASE_TAGS || raw.startsWith("arm") || raw.startsWith("x86") || raw.startsWith("win")) return null
-    val prefix = raw.takeWhile { it.isLetter() }
-    val tail = raw.drop(prefix.length).trimStart('.', '-', '_')
-    val nums = tail.takeIf { it.isNotEmpty() }?.split('.', '-', '_')?.mapNotNull { it.toLongOrNull() }.orEmpty()
-    return Triple(0, prefix, nums)
-}
-
-private fun comparePrerelease(a: Triple<Int, String, List<Long>>?, b: Triple<Int, String, List<Long>>?): Int {
-    if (a == null && b == null) return 0
-    if (a == null) return 1
-    if (b == null) return -1
-    if (a.first != b.first) return a.first.compareTo(b.first)
-    if (a.second != b.second) return a.second.compareTo(b.second)
-    for (i in 0 until maxOf(a.third.size, b.third.size)) {
-        val m = a.third.getOrNull(i) ?: 0L; val n = b.third.getOrNull(i) ?: 0L
-        if (m != n) return m.compareTo(n)
-    }
-    return 0
 }
 
 fun VersionOption.rawVersion(): String = tag.takeIf { it.isNotBlank() } ?: variants.firstOrNull()?.name?.takeIf { it.isNotBlank() } ?: version
@@ -107,68 +263,317 @@ fun isDedicatedChannelOption(v: VersionOption): Boolean {
 
 fun isSameVersion(a: String?, b: String?): Boolean {
     if (a.isNullOrEmpty() || b.isNullOrEmpty()) return false
-    val na = normalizeVersion(a); val nb = normalizeVersion(b)
-    if (na.isEmpty() || na != nb) return false
-    val pa = prereleaseSpec(a); val pb = prereleaseSpec(b)
-    if (pa == pb) return true
-    // Keep bare label equivalence ("v2.0" == "2.0-rc") while separating numbered tags and pre-releases (dev.2 != dev.3, T112 != T115, dev.2 != 2.9.1)
-    if ((pa?.third?.isNotEmpty() == true) || (pb?.third?.isNotEmpty() == true) ||
-        (pa?.second?.isNotEmpty() == true && pb?.second?.isNotEmpty() == true && pa.second != pb.second)) return false
-    return true
+    val pa = parseVersionSpec(a) ?: return false
+    val pb = parseVersionSpec(b) ?: return false
+    if (pa.core != pb.core) return false
+    if (compareParsedVersions(pa, pb) == 0) return true
+    // Keep bare label equivalence ("v2.0" == "2.0-rc") while separating numbered tags, post-release tiers, and numbered prereleases
+    if (pa.tier in 1..2 && pb.tier == 4 && pa.nums.isEmpty() && pa.tagKey.isEmpty()) return true
+    if (pb.tier in 1..2 && pa.tier == 4 && pb.nums.isEmpty() && pb.tagKey.isEmpty()) return true
+    return false
 }
 
+/** Strict weak ordering comparator over version strings. Uncomparable non-empty strings rank strictly below parsed versions so TimSort never violates transitivity. */
 fun compareVersions(a: String?, b: String?): Int {
     if (a.isNullOrEmpty() || b.isNullOrEmpty()) return 0
-    val x = normalizeVersion(a); val y = normalizeVersion(b)
-    if (x.isEmpty() || y.isEmpty()) return 0
-    if (x != y) {
-        val p = x.split('.'); val q = y.split('.')
-        for (i in 0 until maxOf(p.size, q.size)) {
-            val m = p.getOrNull(i)?.toLongOrNull() ?: 0; val n = q.getOrNull(i)?.toLongOrNull() ?: 0
-            if (m != n) return m.compareTo(n)
-        }
-    }
-    return comparePrerelease(prereleaseSpec(a), prereleaseSpec(b))
+    val pa = parseVersionSpec(a)
+    val pb = parseVersionSpec(b)
+    if (pa == null && pb == null) return 0
+    if (pa == null) return -1
+    if (pb == null) return 1
+    return compareParsedVersions(pa, pb)
 }
 
-fun newestVersionOption(versions: List<VersionOption>): VersionOption? {
-    if (versions.isEmpty()) return null
-    return versions.maxWithOrNull { a, b ->
-        val d = a.date.take(10).compareTo(b.date.take(10))
-        if (d != 0) d else {
-            val v = compareVersions(a.displayVersion(), b.displayVersion())
-            if (v != 0) v else STREAMS.indexOf(b.type).compareTo(STREAMS.indexOf(a.type))
+/** Parses ISO-8601 timestamps (full `2026-12-04T15:02:00Z` or date-only `2026-12-04`) to UTC epoch milliseconds. */
+fun parseReleaseEpochMs(raw: String?): Long {
+    val s = raw?.trim().orEmpty()
+    if (s.isEmpty()) return 0L
+    return runCatching { java.time.Instant.parse(s).toEpochMilli() }
+        .recoverCatching { java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli() }
+        .recoverCatching {
+            java.time.LocalDate.parse(s.take(10))
+                .atStartOfDay(java.time.ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli()
         }
-    }
+        .getOrDefault(0L)
 }
+
+private fun effectiveOptionEpochMs(o: VersionOption): Long {
+    val variantMax = o.variants.maxOfOrNull { parseReleaseEpochMs(it.date) } ?: 0L
+    return maxOf(parseReleaseEpochMs(o.date), variantMax)
+}
+
+/** True when [o] has only a synthetic `YYYY-MM-DD` date fallback because neither its tag nor APK carried a real version number. */
+fun isSyntheticDateFallback(o: VersionOption): Boolean {
+    val v = o.version.trim()
+    if (!ISO_DATE_ONLY.matches(v)) return false
+    val hay = "${o.tag} ${o.variants.firstOrNull()?.name.orEmpty()}"
+    if (v in hay || v.replace('-', '.') in hay) return false
+    return !DOTTED_VER_TOKEN.containsMatchIn(hay)
+}
+
+/** Deterministic descending release comparator (< 0 means [a] ranks newer/before [b]):
+ *  unversioned date fallbacks never outrank explicit versioned releases on the same stream, then:
+ *  (1) compareVersions, (2) apkVersionCode, (3) per-file releaseDate epoch, (4) non-prerelease before prerelease, (5) upstream numeric id, (6) tagName. */
+fun compareReleases(a: VersionOption, b: VersionOption): Int {
+    val aFb = isSyntheticDateFallback(a)
+    val bFb = isSyntheticDateFallback(b)
+    if (aFb != bFb) {
+        if (a.type == b.type) return if (aFb) 1 else -1
+        val dt = effectiveOptionEpochMs(b).compareTo(effectiveOptionEpochMs(a))
+        if (dt != 0) return dt
+        return if (aFb) 1 else -1
+    }
+    val vCmp = compareVersions(b.displayVersion(), a.displayVersion())
+    if (vCmp != 0) return vCmp
+    val avc = a.versionCode ?: 0L; val bvc = b.versionCode ?: 0L
+    if (avc > 0L && bvc > 0L && avc != bvc) return bvc.compareTo(avc)
+    val dtCmp = effectiveOptionEpochMs(b).compareTo(effectiveOptionEpochMs(a))
+    if (dtCmp != 0) return dtCmp
+    val aStream = STREAMS.indexOf(a.type).let { if (it < 0) 99 else it }
+    val bStream = STREAMS.indexOf(b.type).let { if (it < 0) 99 else it }
+    if (aStream != bStream) return aStream.compareTo(bStream)
+    val aid = a.id ?: a.variants.firstNotNullOfOrNull { it.id } ?: 0L
+    val bid = b.id ?: b.variants.firstNotNullOfOrNull { it.id } ?: 0L
+    if (aid != bid) return bid.compareTo(aid)
+    return b.rawVersion().compareTo(a.rawVersion())
+}
+
+fun newestVersionOption(versions: List<VersionOption>): VersionOption? =
+    versions.sortedWith(::compareReleases).firstOrNull()
 
 fun preferredVersionOption(app: AppItem, stream: String = "Stable"): VersionOption? {
     if (app.availableVersions.isEmpty()) return null
-    app.availableVersions.firstOrNull { it.type == stream }?.let { return it }
-    if (stream != "Stable") app.availableVersions.firstOrNull { it.type == "Stable" }?.let { return it }
-    return app.availableVersions.firstOrNull()
+    val matching = app.availableVersions.filter { it.type == stream }
+    if (matching.isNotEmpty()) return matching.sortedWith(::compareReleases).firstOrNull()
+    if (stream != "Stable") {
+        val stable = app.availableVersions.filter { it.type == "Stable" }
+        if (stable.isNotEmpty()) return stable.sortedWith(::compareReleases).firstOrNull()
+    }
+    return app.availableVersions.sortedWith(::compareReleases).firstOrNull()
 }
 
 fun preferredVersion(app: AppItem, stream: String = "Stable"): String =
     preferredVersionOption(app, stream)?.version ?: app.latestVersion
 
+val FOREIGN_STORE_INSTALLERS = setOf(
+    "com.android.vending",
+    "com.sec.android.app.samsungapps",
+    "com.aurora.store",
+    "com.xiaomi.mipicks",
+    "com.heytap.market",
+    "com.huawei.appmarket",
+    "org.fdroid.fdroid",
+    "org.fdroid.fdroid.privileged",
+    "com.machiav3lli.fdroid",
+)
+
+private val PATCHED_REPO_MARKER = Regex("""(?:^|/)(?:community-builds|revanced-and-revanced-extended)(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
+private val PATCHED_APK_MARKER = Regex("""[-_.](?:morphe-patches|morphe|revanced|piko)(?:[-_.]|\.apk$)""", RegexOption.IGNORE_CASE)
+private val ROLLING_TAG = Regex("""^(?:latest|all|rolling|continuous)$""", RegexOption.IGNORE_CASE)
+private val patchedBuildCache = java.util.IdentityHashMap<AppItem, Boolean>()
+
+/** True only when [app] genuinely ships patched/rolling rebuilds whose builds can refresh without bumping APK versionName. */
+fun isPatchedBuildApp(app: AppItem): Boolean {
+    synchronized(patchedBuildCache) { patchedBuildCache[app]?.let { return it } }
+    val result = computeIsPatchedBuildApp(app)
+    synchronized(patchedBuildCache) {
+        if (patchedBuildCache.size >= 2048) patchedBuildCache.clear()
+        patchedBuildCache[app] = result
+    }
+    return result
+}
+
+private fun computeIsPatchedBuildApp(app: AppItem): Boolean {
+    if (app.patches.isNotEmpty()) return true
+    if (app.tags.any { it.equals("patched", ignoreCase = true) || it.equals("rolling", ignoreCase = true) }) return true
+    val repoMeta = listOf(app.repoUrl, app.githubRepo, app.gitlabRepo, app.codebergRepo)
+        .filterNotNull()
+        .joinToString(" ")
+        .lowercase()
+    if (PATCHED_REPO_MARKER.containsMatchIn(repoMeta)) return true
+    val hasRollingTag = app.availableVersions.any { v ->
+        val t = v.tag.trim()
+        ROLLING_TAG.matches(t) || "rolling" in t.lowercase()
+    }
+    if (!hasRollingTag) return false
+    val assetAndKw = buildString {
+        append(app.releaseKeyword.orEmpty()).append(' ')
+        app.variants.forEach { append(it.name).append(' ') }
+        app.availableVersions.forEach { v -> v.variants.forEach { append(it.name).append(' ') } }
+    }
+    return PATCHED_APK_MARKER.containsMatchIn(assetAndKw)
+}
+
+fun isForeignStoreManagedPatchedBuild(app: AppItem, installerPkg: String?, build: InstalledBuild?): Boolean =
+    isPatchedBuildApp(app) && !installerPkg.isNullOrBlank() && installerPkg in FOREIGN_STORE_INSTALLERS &&
+        build?.sourceAppId != app.id
+
+data class TargetVariant(
+    val option: VersionOption?,
+    val variant: AppVariant?,
+    val variantKey: String,
+    val releaseDate: String,
+    val assetSize: Long,
+    val versionCode: Long,
+)
+
+/** Resolves the exact target release option, ABI/flavor variant, disambiguated key, per-file release date, and size. */
+fun resolveTargetVariant(
+    app: AppItem,
+    stream: String = "Stable",
+    preferredVariantKey: String? = null,
+    s: Settings = Settings(),
+    deviceArch: String = "Universal",
+    abis: List<String> = emptyList(),
+    explicitUrl: String? = null,
+    explicitOption: VersionOption? = null,
+): TargetVariant {
+    val option = explicitOption ?: if (explicitUrl != null) {
+        app.availableVersions.firstOrNull { v -> v.variants.any { it.url == explicitUrl } } ?: preferredVersionOption(app, stream)
+    } else {
+        preferredVersionOption(app, stream)
+    }
+    val rawPool = option?.variants?.ifEmpty { null } ?: app.variants
+    val pool = rawPool.filter(::isInstallableVariant).ifEmpty { rawPool }
+    val variant = when {
+        explicitUrl != null -> pool.firstOrNull { it.url == explicitUrl } ?: pickVariant(pool, s, deviceArch, abis)
+        !preferredVariantKey.isNullOrBlank() -> pool.firstOrNull { variantLabel(it, pool).equals(preferredVariantKey, ignoreCase = true) }
+            ?: pickVariant(pool, s, deviceArch, abis)
+        else -> pickVariant(pool, s, deviceArch, abis)
+    }
+    val variantKey = variant?.let { variantLabel(it, pool) }.orEmpty()
+    val releaseDate = variant?.date?.ifBlank { null } ?: option?.date.orEmpty()
+    val assetSize = variant?.size?.takeIf { it > 0L } ?: 0L
+    val versionCode = option?.versionCode ?: 0L
+    return TargetVariant(option, variant, variantKey, releaseDate, assetSize, versionCode)
+}
+
+data class ReconcileResult(
+    val build: InstalledBuild,
+    val matchedPending: Boolean,
+    val ownerAppId: String?,
+)
+
+/** Reconciles a freshly inspected Android package against any live [PendingBuildInstall] or existing [InstalledBuild]. */
+fun reconcileInstalledBuild(
+    appId: String,
+    freshVersion: String,
+    freshLastUpdateTime: Long,
+    freshApkSize: Long,
+    freshIsSplit: Boolean,
+    installerPkg: String,
+    existing: InstalledBuild?,
+    pendingForPackage: List<PendingBuildInstall>,
+    now: Long,
+    preferredAppId: String? = null,
+    fallbackOffered: String = "",
+): ReconcileResult {
+    val eligible = pendingForPackage.filter { p ->
+        if (preferredAppId != null && p.appId != preferredAppId) return@filter false
+        val ttlMs = if (p.isSilent) 15 * 60_000L else 2 * 60 * 60_000L
+        if (now - p.startedAtMs !in 0L..ttlMs) return@filter false
+        if (freshLastUpdateTime <= 0L || freshLastUpdateTime == p.previousLastUpdateTime) return@filter false
+        if (p.expectedVersionName.isNotBlank() && compareVersions(freshVersion, p.expectedVersionName) != 0) return@filter false
+        if (installerPkg.isNotBlank() && installerPkg in FOREIGN_STORE_INSTALLERS) return@filter false
+        if (!freshIsSplit && p.downloadedApkSize > 0L && freshApkSize > 0L && freshApkSize != p.downloadedApkSize) return@filter false
+        true
+    }
+    val matched = if (eligible.size <= 1) eligible.firstOrNull() else eligible.maxByOrNull { it.startedAtMs }
+    if (matched != null) {
+        if (matched.appId == appId) {
+            return ReconcileResult(
+                build = InstalledBuild(
+                    versionName = freshVersion,
+                    offered = matched.expectedVersionName.ifBlank { existing?.offered.orEmpty().ifBlank { fallbackOffered } },
+                    releaseDate = matched.targetReleaseDate,
+                    lastUpdateTime = freshLastUpdateTime,
+                    sourceAppId = matched.appId,
+                    variantKey = matched.variantKey,
+                    apkSize = freshApkSize,
+                ),
+                matchedPending = true,
+                ownerAppId = matched.appId,
+            )
+        }
+        // Another listing owning this package installed its build: never leak its date/source into this listing.
+        return ReconcileResult(
+            build = InstalledBuild(
+                versionName = freshVersion,
+                offered = fallbackOffered,
+                releaseDate = "",
+                lastUpdateTime = freshLastUpdateTime,
+                sourceAppId = "",
+                variantKey = "",
+                apkSize = freshApkSize,
+            ),
+            matchedPending = true,
+            ownerAppId = matched.appId,
+        )
+    }
+    // Passive sync: APK on device did not change
+    if (existing != null && existing.lastUpdateTime > 0L && existing.versionName == freshVersion &&
+        (freshLastUpdateTime == 0L || existing.lastUpdateTime == freshLastUpdateTime)) {
+        val kept = if (existing.apkSize == 0L && freshApkSize > 0L) existing.copy(apkSize = freshApkSize) else existing
+        return ReconcileResult(kept, matchedPending = false, ownerAppId = existing.sourceAppId.ifBlank { null })
+    }
+    // One-time v3.5.4 -> v3.5.5 migration: stamp lastUpdateTime and apkSize while preserving valid existing releaseDate once
+    if (existing != null && existing.lastUpdateTime == 0L && existing.versionName == freshVersion) {
+        return ReconcileResult(
+            build = existing.copy(
+                lastUpdateTime = freshLastUpdateTime,
+                apkSize = freshApkSize.takeIf { it > 0L } ?: existing.apkSize,
+            ),
+            matchedPending = false,
+            ownerAppId = existing.sourceAppId.ifBlank { null },
+        )
+    }
+    // External install or device restore: drop stale remote releaseDate and store current device package metadata
+    return ReconcileResult(
+        build = InstalledBuild(
+            versionName = freshVersion,
+            offered = existing?.offered?.takeIf { it.isNotBlank() } ?: fallbackOffered,
+            releaseDate = "",
+            lastUpdateTime = freshLastUpdateTime,
+            sourceAppId = "",
+            variantKey = "",
+            apkSize = freshApkSize,
+        ),
+        matchedPending = false,
+        ownerAppId = null,
+    )
+}
+
 /** The catalog version the installed build stands for. A Beta or Nightly often names itself differently from its release
- *  (1.4.2 on the phone, 20261020 or 1.5.0-beta3 in the catalog), so the build Orion installed is matched by its recorded offer first, then by an exact name. */
+ *  (1.4.2 on the phone, 20261020 or 1.5.0-beta3 in the catalog), so the build Orion installed is matched by its recorded
+ *  offer first, then by an exact name. The recorded offer is stamped from the newest build offered on the active channel,
+ *  so turning pre-releases on writes a preview (7.4.1 while 7.4.0 is on the phone) that was never installed. Whenever the
+ *  catalog names the installed version itself, that offer must not win, or the preview it names stays unofferable. */
 fun installedAs(app: AppItem, installed: String, build: InstalledBuild?): VersionOption? {
     val ip = prereleaseSpec(installed)
-    build?.takeIf { it.versionName == installed }?.let { b ->
+    val byStamp = build?.takeIf { it.versionName == installed || compareVersions(it.versionName, installed) == 0 }?.let { b ->
         val candidates = app.availableVersions.filter { it.displayVersion() == b.offered || it.version == b.offered }
-        val exact = if (ip != null) candidates.firstOrNull { val cp = prereleaseSpec(it.displayVersion()) ?: prereleaseSpec(it.rawVersion()); cp == null || cp == ip } else candidates.firstOrNull()
-        if (exact != null) return exact
+        if (ip != null) candidates.firstOrNull { val cp = prereleaseSpec(it.displayVersion()) ?: prereleaseSpec(it.rawVersion()); cp == null || cp == ip } else candidates.firstOrNull()
     }
     // Compared in normalized form: the catalog writes 4.3.4.4445 while the phone reports
     // 4.3.4-4445, and a raw string match could never see those as the same build.
     val raw = normalizeVersion(installed)
-    val baseMatches = app.availableVersions.filter { normalizeVersion(it.version) == raw }
-    if (ip != null) {
-        return baseMatches.firstOrNull { (prereleaseSpec(it.displayVersion()) ?: prereleaseSpec(it.rawVersion())) == ip }
+    val instSpec = parseVersionSpec(installed)
+    val baseMatches = app.availableVersions.filter {
+        compareVersions(it.displayVersion(), installed) == 0 ||
+            (raw.isNotEmpty() && normalizeVersion(it.version) == raw && (parseVersionSpec(it.displayVersion())?.tier ?: 4) == (instSpec?.tier ?: 4))
     }
-    return baseMatches.firstOrNull { prereleaseSpec(it.displayVersion()) == null && prereleaseSpec(it.rawVersion()) == null } ?: baseMatches.firstOrNull()
+    val byName = if (ip != null) {
+        baseMatches.firstOrNull { (prereleaseSpec(it.displayVersion()) ?: prereleaseSpec(it.rawVersion())) == ip }
+    } else {
+        baseMatches.firstOrNull { compareVersions(it.displayVersion(), installed) == 0 }
+            ?: baseMatches.firstOrNull { prereleaseSpec(it.displayVersion()) == null && prereleaseSpec(it.rawVersion()) == null }
+    }
+    // A stamp that names a build newer than the one on the phone is not the build on the phone
+    if (byStamp != null && (byName == null || compareVersions(byStamp.displayVersion(), installed) <= 0)) return byStamp
+    if (byName != null) return byName
+    return byStamp
 }
 
 /** Formats the version transition for Update pills and rows, showing release dates when a rebuild keeps the same APK version. */
@@ -176,36 +581,92 @@ fun formatUpdateTransition(installed: String?, offered: String, build: Installed
     val instClean = installed.orEmpty().removePrefix("v")
     val offClean = offered.removePrefix("v")
     if (installed.isNullOrEmpty()) return "v$offClean"
-    if (instClean.equals(offClean, ignoreCase = true) && offerDate.take(10).isNotEmpty()) {
-        val instDate = build?.takeIf { it.versionName == installed }?.releaseDate?.take(10).orEmpty()
+    if ((instClean.equals(offClean, ignoreCase = true) || compareVersions(instClean, offClean) == 0) && offerDate.take(10).isNotEmpty()) {
+        val instDate = build?.takeIf { it.versionName == installed || compareVersions(it.versionName, installed) == 0 }?.releaseDate?.take(10).orEmpty()
         return if (instDate.isNotEmpty() && offerDate.take(10) > instDate) "$instDate → ${offerDate.take(10)}"
         else "v$offClean · ${offerDate.take(10)}"
     }
     return "v$instClean → v$offClean"
 }
 
-fun hasAvailableUpdate(app: AppItem, installed: String?, stream: String = "Stable", build: InstalledBuild? = null): Boolean {
+fun hasAvailableUpdate(
+    app: AppItem,
+    installed: String?,
+    stream: String = "Stable",
+    build: InstalledBuild? = null,
+    installedVersionCode: Long = 0L,
+    installedLastUpdateTime: Long = 0L,
+    installedApkSize: Long = 0L,
+    installedIsSplit: Boolean = false,
+    installerPkg: String = "",
+    enableRebuildDateCheck: Boolean = true,
+    deviceArch: String = "Universal",
+    abis: List<String> = emptyList(),
+    settings: Settings? = null,
+): Boolean {
     if (installed.isNullOrEmpty()) return false
-    val offerOpt = preferredVersionOption(app, stream)
+    if (isForeignStoreManagedPatchedBuild(app, installerPkg, build)) return false
+
+    val target = resolveTargetVariant(app, stream, build?.variantKey, settings ?: Settings(), deviceArch, abis)
+    val offerOpt = target.option
     val offer = offerOpt?.version ?: app.latestVersion
     val offerCmp = offerOpt?.displayVersion() ?: offer.removePrefix("v")
-    val known = installedAs(app, installed, build) ?: build?.takeIf { it.versionName == installed }?.let {
+
+    val known = installedAs(app, installed, build) ?: build?.takeIf {
+        it.versionName == installed || compareVersions(it.versionName, installed) == 0
+    }?.let {
         val offeredTag = if (prereleaseSpec(it.offered) != null || prereleaseSpec(it.versionName) == null) "" else it.versionName
         VersionOption(stream, it.offered, "", emptyList(), offeredTag)
     }
+
+    val sameVersion = if (known != null) {
+        val knownCmp = known.displayVersion()
+        isComparableVersion(offerCmp) && isComparableVersion(knownCmp) && compareVersions(offerCmp, knownCmp) == 0
+    } else {
+        isComparableVersion(offerCmp) && isComparableVersion(installed) && compareVersions(offerCmp, installed) == 0
+    }
+
+    if (sameVersion) {
+        if (!enableRebuildDateCheck) return false
+        if (!isPatchedBuildApp(app)) return false
+        val remoteMs = parseReleaseEpochMs(target.releaseDate.ifBlank { offerOpt?.date })
+        if (remoteMs <= 0L) return false
+
+        val ownedOrLegacy = build != null && (build.sourceAppId.isBlank() || build.sourceAppId == app.id) &&
+            (build.versionName == installed || compareVersions(build.versionName, installed) == 0)
+        val recordedMs = if (ownedOrLegacy) parseReleaseEpochMs(build.releaseDate) else 0L
+        if (recordedMs > 0L) {
+            return remoteMs > recordedMs + 60_000L
+        }
+        // Untracked fallback (empty releaseDate after restore, external install, or <3.5.4): short-circuit on matching single-APK byte size
+        val instSize = if (!installedIsSplit) (installedApkSize.takeIf { it > 0L } ?: build?.apkSize ?: 0L) else 0L
+        if (!installedIsSplit && target.assetSize > 0L && instSize > 0L && instSize == target.assetSize) return false
+        val instTime = installedLastUpdateTime.takeIf { it > 0L } ?: build?.lastUpdateTime ?: 0L
+        return instTime > 0L && remoteMs > instTime + 10 * 60_000L
+    }
+
+    // Update-match bridges when versions differ: manifest apkVersionCode & `_<N>` build suffix
+    if (installedVersionCode > 0L) {
+        if (target.versionCode > 0L && !isPatchedBuildApp(app)) {
+            return installedVersionCode < target.versionCode
+        }
+        val specOffer = parseVersionSpec(offerCmp)
+        val specInst = parseVersionSpec(installed)
+        if (specOffer != null && specInst != null && specOffer.tier == 5 && specOffer.subRank == 3 &&
+            specOffer.core == specInst.core && specOffer.nums.isNotEmpty() && specInst.tier >= 4) {
+            return installedVersionCode < specOffer.nums.first()
+        }
+    }
+
     if (known != null) {
         val knownCmp = known.displayVersion()
-        if (knownCmp == offerCmp) {
-            val offerDate = offerOpt?.date?.take(10).orEmpty()
-            val installedDate = build?.takeIf { it.versionName == installed }?.releaseDate?.take(10).orEmpty()
-            return offerDate.isNotEmpty() && installedDate.isNotEmpty() && offerDate > installedDate
-        }
-        // Same catalog naming on both sides: newer only when it really is; otherwise a different release of the same channel is an update
         val c = compareVersions(offerCmp, knownCmp)
         return if (isComparableVersion(offerCmp) && isComparableVersion(knownCmp) &&
             (normalizeVersion(offerCmp) != normalizeVersion(knownCmp) || prereleaseSpec(offerCmp) != prereleaseSpec(knownCmp))) c > 0
-            else offerOpt?.type == known.type
+            else !isComparableVersion(offerCmp) && offerOpt?.tag?.isNotBlank() == true && known.tag.isNotBlank() &&
+                !offerOpt.tag.equals(known.tag, ignoreCase = true) && offerOpt.type == known.type
     }
+    if (!isComparableVersion(offerCmp) || !isComparableVersion(installed)) return false
     return compareVersions(offerCmp, installed) > 0
 }
 
@@ -248,11 +709,53 @@ fun matchesPcOs(app: AppItem, os: String): Boolean {
     }
 }
 
-fun availableUpdates(apps: List<AppItem>, s: Settings, now: Long): List<AppItem> {
+fun pkgInfoForApp(app: AppItem, s: Settings, installedPkgs: Map<String, PkgInfo>): PkgInfo? {
+    val candPkg = normalizePackageName(s.resolvedPackageNames[app.id] ?: app.packageName)
+    return if (candPkg.isNotEmpty()) installedPkgs[candPkg] else null
+}
+
+fun hasAvailableUpdateForSettings(
+    app: AppItem,
+    s: Settings,
+    installedOverride: String? = null,
+    installedPkgs: Map<String, PkgInfo> = emptyMap(),
+    deviceArch: String = "Universal",
+    abis: List<String> = emptyList(),
+): Boolean {
+    val installed = installedOverride ?: s.installedVersions[app.id]
+    val pkg = pkgInfoForApp(app, s, installedPkgs)
+    val build = s.installedBuilds[app.id]
+    return hasAvailableUpdate(
+        app = app,
+        installed = installed,
+        stream = s.streamFor(app),
+        build = build,
+        installedVersionCode = pkg?.versionCode ?: 0L,
+        installedLastUpdateTime = pkg?.lastUpdateTime ?: build?.lastUpdateTime ?: 0L,
+        installedApkSize = pkg?.baseApkSize ?: build?.apkSize ?: 0L,
+        installedIsSplit = pkg?.isSplit ?: false,
+        installerPkg = s.installSources[app.id].orEmpty(),
+        enableRebuildDateCheck = s.enableRebuildDateCheck,
+        deviceArch = deviceArch,
+        abis = abis,
+        settings = s,
+    )
+}
+
+fun availableUpdates(
+    apps: List<AppItem>,
+    s: Settings,
+    now: Long,
+    installedPkgs: Map<String, PkgInfo> = emptyMap(),
+    deviceArch: String = "Universal",
+    abis: List<String> = emptyList(),
+): List<AppItem> {
     val raw = apps.filter { a ->
         if (TRACK_ONLY_TAG in a.tags || a.id in s.hiddenApps) return@filter false
         val inst = s.installedVersions[a.id]
-        !inst.isNullOrEmpty() && isManaged(a.id, s) && hasAvailableUpdate(a, inst, s.streamFor(a), s.installedBuilds[a.id]) && !isUpdateIgnored(a, s, now)
+        !inst.isNullOrEmpty() && isManaged(a.id, s) &&
+            hasAvailableUpdateForSettings(a, s, inst, installedPkgs, deviceArch, abis) &&
+            !isUpdateIgnored(a, s, now)
     }
     // One update per package. When the same install is both a catalog app and an Orbit entry, the
     // Orbit one wins: the user added it on purpose, and the Orbit tab lists updates by Orbit id, so
@@ -260,7 +763,7 @@ fun availableUpdates(apps: List<AppItem>, s: Settings, now: Long): List<AppItem>
     // user's source showed it at once.
     val byPkg = LinkedHashMap<String, AppItem>()
     for (a in raw) {
-        val k = normalizePackageName(a.packageName).ifEmpty { a.id }
+        val k = normalizePackageName(s.resolvedPackageNames[a.id] ?: a.packageName).ifEmpty { a.id }
         val prev = byPkg[k]
         if (prev == null || (!Orbit.owns(prev.id) && Orbit.owns(a.id))) byPkg[k] = a
     }
@@ -578,11 +1081,13 @@ private fun baseVariantArchLabel(v: AppVariant): String {
     } else {
         v.arch
     }
-    val chosen = if (v.name.isBlank() && arch == "Universal" && v.arch in setOf("ARM64", "ARMv8a", "ARMv7", "ARMv7a", "TV")) v.arch else arch
+    val chosen = if (v.name.isBlank() && arch == "Universal" && v.arch in setOf("ARM64", "ARMv8a", "ARMv7", "ARMv7a", "x86_64", "x64", "x86", "TV")) v.arch else arch
     return when {
         "tv" in chosen.lowercase() -> "TV"
         normalizeArch(chosen) == Arch.ARM64 -> "ARMv8a"
         normalizeArch(chosen) == Arch.ARMv7 -> "ARMv7a"
+        normalizeArch(chosen) == Arch.x64 -> "x86_64"
+        normalizeArch(chosen) == Arch.x86 -> "x86"
         else -> "Universal"
     }
 }
@@ -895,7 +1400,7 @@ fun pruneAutoLog(log: List<AutoResult>, s: Settings, apps: List<AppItem> = empty
         val inst = s.installedVersions[r.appId]?.ifEmpty { null } ?: return@filter false
         if (isComparableVersion(r.version) && isComparableVersion(inst) && compareVersions(inst, r.version) >= 0) return@filter false
         val app = byId[r.appId]
-        app == null || hasAvailableUpdate(app, inst, s.streamFor(app), s.installedBuilds[app.id])
+        app == null || hasAvailableUpdateForSettings(app, s, inst)
     }
 }
 // endregion
@@ -926,7 +1431,7 @@ data class MyAppRow(
         else -> if (hasSavedApk) "APK saved" else "Downloaded"
     }
     val versionDetail get() = when {
-        hasUpdate -> formatUpdateTransition(installedVersion, offeredVersion ?: preferredVersion(app), installedBuild, offeredDate.orEmpty())
+        hasUpdate -> formatUpdateTransition(installedVersion, offeredVersion ?: preferredVersionOption(app)?.displayVersion() ?: preferredVersion(app), installedBuild, offeredDate.orEmpty())
         installedVersion != null -> "v$installedVersion"; lastRemoteVersion != null -> "v$lastRemoteVersion"; else -> "Saved"
     }
 }
@@ -940,10 +1445,12 @@ fun buildMyAppsRows(apps: List<AppItem>, s: Settings, d: DataState, updateIds: S
     if (!now && !dl && ready == null && !upd) return@mapNotNull null
     if (!dl && ready == null && !isManaged(a.id, s)) return@mapNotNull null
     val status = when { dl -> "downloading"; ready != null -> "ready"; upd -> "update"; now || lib?.status == "installed" -> "installed"; else -> "downloaded" }
-    val opt = if (upd) preferredVersionOption(a, s.streamFor(a)) else null
+    val build = s.installedBuilds[a.id]
+    val target = if (upd) resolveTargetVariant(a, s.streamFor(a), build?.variantKey, s) else null
+    val opt = target?.option
     MyAppRow(a, status, inst, s.lastRemoteVersions[a.id], ready, cleanup?.fileName, lib?.fileName, key, saved, upd, now, lib?.status,
         d.downloadProgress[a.id] ?: 0f, lib?.downloadedAt ?: cleanup?.timestamp ?: 0, lib?.installedAt, opt?.displayVersion(),
-        s.installedBuilds[a.id], opt?.date?.take(10))
+        build, (target?.releaseDate?.ifBlank { null } ?: opt?.date)?.take(10))
 }.sortedByDescending { it.downloadedAt }
 
 fun myAppsFilterOrder(saved: List<String>) = saved.mapNotNull { n -> MyAppsFilter.entries.firstOrNull { it.name == n } }.distinct().let { it + (MyAppsFilter.entries - it.toSet()) }
@@ -1426,5 +1933,22 @@ fun installArgs(opts: Collection<String>, sdk: Int, owner: String): String {
         if (custom != null) append(" -i $custom") else if ("play" !in on) append(owner)
         INSTALL_OPTIONS.filter { it.id in on }.forEach { o -> o.flag?.let { append(" $it") } }
     }
+}
+
+/** Limits non-critical onboarding/promotional popups to at most [maxPerSession] per launch so they never stack back-to-back. */
+class SessionPopupBudget(private val maxPerSession: Int = 1) {
+    private var shown = 0
+    fun tryConsume(): Boolean = if (shown < maxPerSession) { shown++; true } else false
+}
+
+/** Resolves the effective ordered apps inside a bundle after applying removals and user additions without duplicates. */
+fun resolveBundleApps(
+    baseApps: List<AppItem>,
+    removedIds: Collection<String>,
+    extraIds: Collection<String>,
+    findApp: (String) -> AppItem?,
+): List<AppItem> {
+    val removed = if (removedIds is Set<*>) removedIds else removedIds.toSet()
+    return (baseApps.filter { it.id !in removed } + extraIds.mapNotNull(findApp)).distinctBy { it.id }
 }
 // endregion

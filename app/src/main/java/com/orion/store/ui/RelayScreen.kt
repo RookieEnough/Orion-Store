@@ -498,7 +498,7 @@ private fun RelayAppMenu(
                 leadingIcon = { Icon(Sym.CheckCircle, null, tint = cs.primary) },
                 onClick = {
                     onDismiss(); vm.haptic(H.SELECTION)
-                    vm.selectApp(inOrbit.toItem(s.daysFor(inOrbit), s.orbitStreamOf(inOrbit), allowPre = !s.stableOnly && (inOrbit.includePre || s.orbitIncludePre)))
+                    vm.selectApp(inOrbit.toItem(s.daysFor(inOrbit), s.orbitStreamOf(inOrbit), allowPre = inOrbit.includePre || s.orbitIncludePre))
                 },
             )
         } else {

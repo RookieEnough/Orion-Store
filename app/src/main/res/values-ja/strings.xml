@@ -2970,4 +2970,15 @@
     <string name="apptracker_restore_blocked_shizuku">Android により Shizuku 経由での %1$s の復元がブロックされました。システム設定から再有効化するか、Root モードを使用してください。</string>
     <string name="detail_other_sources">その他のソース</string>
     <string name="cat_browsers">ブラウザー</string>
+    <string name="detail_installed_via_other_store">別のストアからインストール済み</string>
+    <string name="detail_switch_to_this_build">このビルドに切り替え</string>
+    <string name="detail_switch_build_title">%1$s に切り替えますか？</string>
+    <string name="detail_switch_build_body">このアプリは現在、異なる署名証明書を持つ別のストアからインストールされています。切り替えるには既存のアプリを先にアンインストールする必要があり、ローカルデータは消去されます。</string>
+    <string name="detail_uninstall_and_install">アンインストールしてインストール</string>
+    <string name="settings_reset_build_tracking">ビルド追跡をリセット</string>
+    <string name="settings_reset_build_tracking_desc">キャッシュされたリビルド日時と保留中のインストール状態を消去します</string>
+    <string name="vm_build_tracking_reset">ビルド追跡をリセットしました</string>
+    <string name="detail_show_all_apks">すべてのAPKを表示（%1$d件非表示）</string>
+    <string name="detail_hide_extra_apks">追加のAPKを隠す</string>
+    <string name="detail_extra_apk_hint">このリストでは既定で除外されています</string>
 </resources>

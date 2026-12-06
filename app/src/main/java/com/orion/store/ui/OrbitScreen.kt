@@ -82,8 +82,8 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
     val d = LocalD.current; val s = LocalS.current
     val orbit = d.orbit
     // Respect each entry's minimum release age and release stream, matching MainViewModel and AutoUpdate
-    val items = remember(orbit, s.orbitMinAgeDays, s.stableOnly, s.orbitIncludePre, s.appStreams, s.installedVersions) {
-        vm.orbitItems().associateBy { it.id }
+    val items = remember(orbit, s.orbitMinAgeDays, s.orbitIncludePre, s.appStreams, s.installedVersions) {
+        vm.orbitItemsById()
     }
     var add by remember { mutableStateOf<OrbitApp?>(null) }; var adding by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf<List<OrbitApp>?>(null) }; var discover by remember { mutableStateOf(false) }
@@ -195,13 +195,16 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
     acting?.let { id -> orbit.firstOrNull { it.id == id }?.let { o -> OrbitAppSheet(vm, o, items[o.id], shareNow, { acting = null; shareNow = false; add = o; adding = true }) { acting = null; shareNow = false } } }
 }
 
-/** GitHub, GitLab and Codeberg tokens. GitHub writes the token Developer tools already uses. */
+/** GitHub, GitLab and Codeberg tokens, plus per-repository/owner token overrides. */
 @Composable
 internal fun OrbitTokenSheet(vm: MainViewModel, onDismiss: () -> Unit) {
-    val s = LocalS.current
+    val s = LocalS.current; val cs = MaterialTheme.colorScheme
     var gh by remember { mutableStateOf(s.githubToken) }
     var gl by remember { mutableStateOf(s.gitlabToken) }
     var cb by remember { mutableStateOf(s.codebergToken) }
+    var repoMap by remember { mutableStateOf(s.repoTokens) }
+    var newRepo by remember { mutableStateOf("") }
+    var newRepoTok by remember { mutableStateOf("") }
     var show by remember { mutableStateOf(false) }
     OrionSheet(onDismiss) {
         SheetTitle(stringResource(R.string.guide_source_tokens), Sym.Key, stringResource(R.string.orbit_paste_token_link_makes_one))
@@ -217,8 +220,42 @@ internal fun OrbitTokenSheet(vm: MainViewModel, onDismiss: () -> Unit) {
             Field("GitHub", gh, "ghp_ or github_pat_", stringResource(R.string.orbit_github_token_help), "https://github.com/settings/tokens/new?description=Orion%20Orbit&scopes=public_repo", stringResource(R.string.orbit_create_github_token), { gh = it })
             Field("GitLab", gl, "glpat-", stringResource(R.string.orbit_gitlab_token_help), "https://gitlab.com/-/user_settings/personal_access_tokens?name=Orion%20Orbit&scopes=read_api", stringResource(R.string.orbit_create_gitlab_token), { gl = it })
             Field("Codeberg", cb, stringResource(R.string.orbit_paste_the_token), stringResource(R.string.orbit_codeberg_token_help), "https://codeberg.org/user/settings/applications", stringResource(R.string.orbit_create_codeberg_token), { cb = it })
+            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = cs.outlineVariant)
+            Text(stringResource(R.string.orbit_repo_tokens_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.orbit_repo_tokens_desc), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            repoMap.entries.sortedBy { it.key }.forEach { (scope, tok) ->
+                val masked = if (show) tok else if (tok.length > 6) "${tok.take(4)}••••${tok.takeLast(2)}" else "••••••"
+                Surface(shape = RoundedCornerShape(16.dp), color = cs.surfaceContainerHigh) {
+                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(scope, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(masked, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton({ repoMap = repoMap - scope; vm.haptic(H.LIGHT) }) { Icon(Sym.Close, stringResource(R.string.common_clear)) }
+                    }
+                }
+            }
+            OutlinedTextField(newRepo, { newRepo = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.orbit_repo_scope_label)) },
+                placeholder = { Text(stringResource(R.string.orbit_repo_scope_hint)) }, singleLine = true, shape = RoundedCornerShape(16.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+            OutlinedTextField(newRepoTok, { newRepoTok = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.orbit_repo_token_label)) },
+                placeholder = { Text(stringResource(R.string.orbit_paste_the_token)) }, singleLine = true, shape = RoundedCornerShape(16.dp),
+                visualTransformation = if (show) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            val canAddRule = Orbit.normalizeTokenScope(newRepo).isNotEmpty() && newRepoTok.trim().isNotEmpty()
+            FilledTonalButton({
+                val k = Orbit.normalizeTokenScope(newRepo)
+                if (k.isNotEmpty() && newRepoTok.isNotBlank()) {
+                    repoMap = repoMap + (k to newRepoTok.trim())
+                    newRepo = ""; newRepoTok = ""; vm.haptic(H.SUCCESS)
+                }
+            }, enabled = canAddRule, shapes = ButtonDefaults.shapes()) {
+                Icon(Sym.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.orbit_add_repo_token))
+            }
             Button({
-                vm.set { it.copy(githubToken = gh.trim(), gitlabToken = gl.trim(), codebergToken = cb.trim()) }
+                val pending = if (canAddRule) mapOf(Orbit.normalizeTokenScope(newRepo) to newRepoTok.trim()) else emptyMap()
+                val finalRepoMap = (repoMap + pending).mapKeys { (k, _) -> Orbit.normalizeTokenScope(k) }.filterKeys { it.isNotEmpty() }.filterValues { it.isNotBlank() }
+                vm.set { it.copy(githubToken = gh.trim(), gitlabToken = gl.trim(), codebergToken = cb.trim(), repoTokens = finalRepoMap) }
                 vm.haptic(H.SUCCESS); onDismiss()
             }, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.common_save)) }
         }
@@ -422,12 +459,14 @@ private fun OrbitEmpty() = Column(Modifier.fillMaxWidth().padding(horizontal = 4
 @Composable
 private fun OrbitCard(vm: MainViewModel, o: OrbitApp, item: AppItem, twin: AppItem?, modifier: Modifier, onOpen: () -> Unit, onMore: () -> Unit) {
     val s = LocalS.current; val cs = MaterialTheme.colorScheme
-    val (st, p) = cardState(item)
+    val card = cardState(item)
+    val (st, p) = card
     val local = s.installedVersions[item.id]
     val src = Orbit.sourceOf(o.url)
     val waiting = o.versions.isNotEmpty() && item.availableVersions.isEmpty()
-    val relDate = o.versions.maxOfOrNull { it.date.take(10) }?.takeIf { it.isNotEmpty() }
-    val offeredVer = (preferredVersionOption(item, s.streamFor(item))?.displayVersion() ?: item.latestVersion).removePrefix("v")
+    val stream = s.streamFor(item)
+    val relDate = remember(o.versions) { o.versions.maxOfOrNull { it.date.take(10) }?.takeIf { it.isNotEmpty() } }
+    val offeredVer = remember(item, stream) { (preferredVersionOption(item, stream)?.displayVersion() ?: item.latestVersion).removePrefix("v") }
     val line = when {
         o.error != null && o.versions.isEmpty() -> o.error to cs.error
         st == CardState.DOWNLOADING -> (if (p > 0f) stringResource(R.string.common_downloading, p.toInt()) else stringResource(R.string.common_starting_download)) to cs.primary
@@ -442,7 +481,7 @@ private fun OrbitCard(vm: MainViewModel, o: OrbitApp, item: AppItem, twin: AppIt
     }
     Surface(modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).combinedClickableOrbit(onOpen, onMore, stringResource(R.string.detail_more_options)), shape = RoundedCornerShape(28.dp), color = cs.surfaceContainer) {
         Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(item, 52.dp, state = true, from = "orbit")
+            AppIcon(item, 52.dp, state = true, from = "orbit", card = card)
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(item.name, Modifier.weight(1f, false), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -488,7 +527,7 @@ private fun Modifier.combinedClickableOrbit(onClick: () -> Unit, onLong: () -> U
 fun OrbitAddSheet(vm: MainViewModel, base: OrbitApp?, onDismiss: () -> Unit) = OrionSheet(onDismiss) {
     val cs = MaterialTheme.colorScheme; val s = LocalS.current; val close = LocalSheetClose.current; val clip = LocalClipboardManager.current; val scope = rememberCoroutineScope()
     val editing = base != null && LocalD.current.orbit.any { it.id == base.id }
-    val globalPre = !s.stableOnly && s.orbitIncludePre
+    val globalPre = s.orbitIncludePre
     var url by remember { mutableStateOf(base?.url.orEmpty()) }
     var draft by remember { mutableStateOf(base?.takeIf { it.versions.isNotEmpty() || editing }) }
     var probing by remember { mutableStateOf(false) }
@@ -528,7 +567,7 @@ fun OrbitAddSheet(vm: MainViewModel, base: OrbitApp?, onDismiss: () -> Unit) = O
         }
     }
     // Filter / regex / toggle tuning runs locally in 0ms once raw releases are cached, fetching once on demand if editing
-    val filterKey = "${draft?.apkFilter}|${draft?.includePre}|${draft?.versionRegex}|${draft?.releaseFilter}|${draft?.verifyLatestTag}|$globalPre"
+    val filterKey = "${draft?.apkFilter}|${draft?.includePre}|${draft?.versionRegex}|${draft?.releaseFilter}|${draft?.verifyLatestTag}|${draft?.token}|$globalPre"
     LaunchedEffect(filterKey) {
         val u = url.trim(); val dr = draft ?: return@LaunchedEffect
         if (!u.startsWith("http") || dr.url != u) return@LaunchedEffect
@@ -600,6 +639,23 @@ fun OrbitAddSheet(vm: MainViewModel, base: OrbitApp?, onDismiss: () -> Unit) = O
                         hint = if (versionRegexErr) stringResource(R.string.orbit_invalid_regex) else stringResource(R.string.orbit_version_pattern_hint), error = versionRegexErr)
                     OrbitField(dr.releaseFilter, { draft = draft?.copy(releaseFilter = it) }, stringResource(R.string.orbit_release_title_filter),
                         hint = if (releaseFilterErr) stringResource(R.string.orbit_invalid_regex) else stringResource(R.string.orbit_release_title_filter_hint), error = releaseFilterErr)
+                    var showAppToken by remember { mutableStateOf(false) }
+                    OutlinedTextField(
+                        value = dr.token,
+                        onValueChange = { next ->
+                            cachedReleases = null
+                            draft = draft?.copy(token = next.trim())
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        label = { Text(stringResource(R.string.orbit_app_token_label)) },
+                        placeholder = { Text(stringResource(R.string.orbit_paste_the_token)) },
+                        supportingText = { Text(stringResource(R.string.orbit_app_token_hint)) },
+                        visualTransformation = if (showAppToken) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = { IconButton({ showAppToken = !showAppToken }) { Icon(if (showAppToken) Sym.VisibilityOff else Sym.Visibility, if (showAppToken) stringResource(R.string.common_hide) else stringResource(R.string.common_show)) } },
+                    )
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHigh).clickable { draft = draft?.copy(includePre = !dr.includePre) }
                         .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -643,7 +699,7 @@ fun OrbitAddSheet(vm: MainViewModel, base: OrbitApp?, onDismiss: () -> Unit) = O
     val joinedMsg = dr?.let { stringResource(R.string.orbit_joined_your_orbit, it.name) }
     Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!editing && dr != null && dr.versions.isNotEmpty()) FilledTonalButton({
-            Orbit.refused(dr.url, dr.name, dr.packageName.orEmpty(), dr.author)?.let { vm.orbitRefuse(it) } ?: run { vm.orbitSave(dr); vm.haptic(H.SUCCESS); if (!dr.trackOnly) vm.download(dr.toItem(vm.s.daysFor(dr), vm.s.orbitStreamOf(dr), allowPre = !vm.s.stableOnly && (dr.includePre || vm.s.orbitIncludePre))); close() }
+            Orbit.refused(dr.url, dr.name, dr.packageName.orEmpty(), dr.author)?.let { vm.orbitRefuse(it) } ?: run { vm.orbitSave(dr); vm.haptic(H.SUCCESS); if (!dr.trackOnly) vm.download(dr.toItem(vm.s.daysFor(dr), vm.s.orbitStreamOf(dr), allowPre = dr.includePre || vm.s.orbitIncludePre)); close() }
         },
             modifier = Modifier.weight(1f).heightIn(min = 56.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.orbit_add_and_install), maxLines = 1) }
         Button({
@@ -777,7 +833,8 @@ private fun OrbitAppSheet(vm: MainViewModel, o: OrbitApp, item: AppItem?, startS
         RemoteIcon(o.icon, o.name, 56.dp)
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(o.name, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val checked = if (o.checkedAt == 0L) stringResource(R.string.orbit_not_checked_yet) else stringResource(R.string.orbit_checked, android.text.format.DateUtils.getRelativeTimeSpanString(o.checkedAt))
+            val effectiveCheckedAt = maxOf(o.checkedAt, Orbit.lastUpstreamCheckAt("orbit:${o.id}"))
+            val checked = if (effectiveCheckedAt == 0L) stringResource(R.string.orbit_not_checked_yet) else stringResource(R.string.orbit_checked, android.text.format.DateUtils.getRelativeTimeSpanString(effectiveCheckedAt))
             Text(stringResource(R.string.orbit_source_and_checked, Orbit.sourceOf(o.url).label, checked), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
         }
     }

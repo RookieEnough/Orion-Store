@@ -2970,4 +2970,15 @@
     <string name="apptracker_restore_blocked_shizuku">Hinarang ng Android ang pag-restore ng %1$s gamit ang Shizuku. I-enable ito muli sa Settings ng system o gumamit ng Root mode.</string>
     <string name="detail_other_sources">Iba pang pinagmulan</string>
     <string name="cat_browsers">Mga Browser</string>
+    <string name="detail_installed_via_other_store">Na-install mula sa ibang store</string>
+    <string name="detail_switch_to_this_build">Lumipat sa build na ito</string>
+    <string name="detail_switch_build_title">Lumipat sa %1$s?</string>
+    <string name="detail_switch_build_body">Naka-install ang app na ito mula sa ibang store na may ibang signing certificate. Kailangang i-uninstall muna ang kasalukuyang app para makalipat, na magbubura sa lokal na data nito.</string>
+    <string name="detail_uninstall_and_install">I-uninstall at I-install</string>
+    <string name="settings_reset_build_tracking">I-reset ang build tracking</string>
+    <string name="settings_reset_build_tracking_desc">Burahin ang mga naka-cache na petsa ng rebuild at nakabinbing install</string>
+    <string name="vm_build_tracking_reset">Na-reset ang build tracking</string>
+    <string name="detail_show_all_apks">Ipakita lahat ng APK (%1$d nakatago)</string>
+    <string name="detail_hide_extra_apks">Itago ang mga dagdag na APK</string>
+    <string name="detail_extra_apk_hint">Naka-filter bilang default para sa listing na ito</string>
 </resources>

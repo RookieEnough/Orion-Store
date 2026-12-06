@@ -84,11 +84,11 @@ fun MyAppsTab(vm: MainViewModel, padding: PaddingValues) {
     val scope = rememberCoroutineScope()
     val query = vm.libraryQuery
     var unmanagedOpen by rememberSaveable { mutableStateOf(false) }
-    val updateIds = vm.updates.map { it.id }.toSet()
+    val updateIds = remember(vm.updates) { vm.updates.map { it.id }.toSet() }
     val rows = remember(d, s, updateIds) { buildMyAppsRows(vm.allApps(), s, d, updateIds) }
     val hiddenAppsList = remember(s.hiddenApps, d.apps, vm.lookup) { s.hiddenApps.sorted().mapNotNull { id -> vm.findAnyApp(id) } }
-    val pending = rows.filter { it.hasUpdate && it.status != "downloading" }
-    val visible = rows.filter { it.matches(pageFilter) && it.matchesQuery(query) }
+    val pending = remember(rows) { rows.filter { it.hasUpdate && it.status != "downloading" } }
+    val visible = remember(rows, pageFilter, query) { rows.filter { it.matches(pageFilter) && it.matchesQuery(query) } }
     val queue = d.activeDownloads.size + d.readyToInstall.size
     val cs = MaterialTheme.colorScheme
     // Long-press an installed app to start picking, tap more to add them, then uninstall them together

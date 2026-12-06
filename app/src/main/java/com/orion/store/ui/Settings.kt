@@ -228,8 +228,10 @@ fun identityImport(raw: String, c: Settings): IdentityRestore {
 }
 
 /** The identity fields, read leniently one by one: shared by backup import and the web carry-over fallback. */
-fun mergeIdentity(d: JsonObject, c: Settings): Settings =
-    c.copy(
+fun mergeIdentity(d: JsonObject, c: Settings): Settings {
+    val restoredPre = d.or("includePreReleases", c.includePreReleases)
+    val restoredStable = if (restoredPre) false else d.or("stableOnly", c.stableOnly)
+    return c.copy(
         adWatchCount = d.or("adWatchCount", c.adWatchCount), submissionCount = d.or("submissionCount", c.submissionCount),
         changeRequestCount = d.or("changeRequestCount", c.changeRequestCount), lastSubmissionTime = d.or("lastSubmissionTime", c.lastSubmissionTime),
         lastLeaderboardSubmissionTime = d.or("lastLeaderboardSubmissionTime", c.lastLeaderboardSubmissionTime),
@@ -256,8 +258,8 @@ fun mergeIdentity(d: JsonObject, c: Settings): Settings =
         autoUpdateEnabled = d.or("autoUpdateEnabled", c.autoUpdateEnabled), autoInstall = d.or("autoInstall", c.autoInstall),
         wifiOnly = d.or("wifiOnly", c.wifiOnly), autoWifiOnly = d.or("autoWifiOnly", c.autoWifiOnly),
         autoSkip = d.or("autoSkip", c.autoSkip), checkEveryMin = d.or("checkEveryMin", c.checkEveryMin),
-        stableOnly = d.or("stableOnly", c.stableOnly),
-        includePreReleases = d.or("includePreReleases", c.includePreReleases), orbitIncludePre = d.or("orbitIncludePre", c.orbitIncludePre),
+        stableOnly = restoredStable,
+        includePreReleases = restoredPre, orbitIncludePre = d.or("orbitIncludePre", c.orbitIncludePre),
         orbitSort = d.or("orbitSort", c.orbitSort), orbitMinAgeDays = d.or("orbitMinAgeDays", c.orbitMinAgeDays),
         seenOrbitHello = d.or("seenOrbitHello", c.seenOrbitHello), orbitSharePromptAt = d.or("orbitSharePromptAt", c.orbitSharePromptAt),
         deleteApk = d.or("deleteApk", c.deleteApk),
@@ -275,12 +277,15 @@ fun mergeIdentity(d: JsonObject, c: Settings): Settings =
         dock1Tabs = d.or("dock1Tabs", c.dock1Tabs),
         dock2Tabs = d.or("dock2Tabs", c.dock2Tabs),
     )
+}
 
 /** First-run carry-over from the web build's zustand settings store, whose fields share Settings' names. A whole-object decode keeps
  *  everything (badges, tokens, tracking); if one field's type clashed, fall back to the identity fields alone. */
 fun webSettingsImport(raw: String, c: Settings): Settings {
     val st = runCatching { json.parseToJsonElement(raw).jsonObject["state"]?.jsonObject }.getOrNull() ?: return c
-    return runCatching { json.decodeFromJsonElement<Settings>(st) }.getOrElse { mergeIdentity(st, c) }
+    return runCatching { json.decodeFromJsonElement<Settings>(st) }
+        .getOrElse { mergeIdentity(st, c) }
+        .let { if (it.includePreReleases && it.stableOnly) it.copy(stableOnly = false) else it }
 }
 // endregion
 
@@ -591,11 +596,18 @@ fun SettingsScreen(vm: MainViewModel) {
                             if (WirelessAdb.supported) Toggle(Sym.Speed, stringResource(R.string.guide_skip_the_24_hour_wait), stringResource(R.string.settings_install_instantly_through_built_in_wireless), s.directInstall) {
                                 if (vm.s.directInstall) vm.set { it.copy(directInstall = false, offWifiInstall = "") } else { picker = "direct" }
                             }
+                            val shizukuErrorReason = {
+                                when {
+                                    !vm.tracker.shizukuInstalled() -> ctx.getString(R.string.settings_shizuku_not_installed)
+                                    !vm.tracker.shizukuRunning() -> ctx.getString(R.string.settings_shizuku_service_is_not_running)
+                                    else -> ctx.getString(R.string.settings_permission_was_denied_by_user)
+                                }
+                            }
                             Toggle(Sym.Bolt, stringResource(R.string.settings_silent_install), stringResource(R.string.settings_install_apps_in_the_background), s.useShizuku) {
                                 shizukuError = null
                                 if (!vm.s.useShizuku) scope.launch {
                                     try { vm.tracker.requestElevated(); vm.set { it.copy(useShizuku = !it.useShizuku) } }
-                                    catch (e: Exception) { shizukuError = if ((e.message ?: "").contains("Shizuku is NOT running")) ctx.getString(R.string.settings_shizuku_service_is_not_running) else ctx.getString(R.string.settings_permission_was_denied_by_user) }
+                                    catch (_: Exception) { shizukuError = shizukuErrorReason() }
                                 } else vm.set { it.copy(useShizuku = !it.useShizuku) }
                             }
                             if (android.os.Build.VERSION.SDK_INT >= 26) Toggle(Sym.AdminPanelSettings, "Dhizuku", stringResource(R.string.settings_dhizuku_desc), s.useDhizuku) {
@@ -610,14 +622,28 @@ fun SettingsScreen(vm: MainViewModel) {
                                 shizukuError = null
                                 if (!vm.s.installOptions && !vm.s.rootMode) scope.launch {
                                     try { vm.tracker.requestElevated(); vm.set { it.copy(installOptions = true) } }
-                                    catch (e: Exception) { shizukuError = if ((e.message ?: "").contains("Shizuku is NOT running")) ctx.getString(R.string.settings_shizuku_service_is_not_running) else ctx.getString(R.string.settings_permission_was_denied_by_user) }
+                                    catch (_: Exception) { shizukuError = shizukuErrorReason() }
                                 } else vm.set { it.copy(installOptions = !it.installOptions) }
                             }
                             Toggle(Sym.Person, stringResource(R.string.settings_current_user_only), stringResource(R.string.settings_current_user_only_desc), s.installCurrentUserOnly) {
                                 vm.set { it.copy(installCurrentUserOnly = !it.installCurrentUserOnly) }
                             }
-                            shizukuError?.let { Text(it, Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.errorContainer).padding(16.dp),
-                                color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.Bold) }
+                            shizukuError?.let { err ->
+                                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.errorContainer).padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(err, color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.Bold)
+                                    if (!vm.tracker.shizukuInstalled()) {
+                                        FilledTonalButton({
+                                            vm.haptic(H.SELECTION)
+                                            val inStore = vm.allApps().firstOrNull { it.packageName == "moe.shizuku.privileged.api" }
+                                            if (inStore != null) { vm.close(Overlay.SETTINGS); vm.selectApp(inStore, "shizuku") }
+                                            else vm.tracker.open("https://github.com/RikkaApps/Shizuku/releases")
+                                        }, shapes = ButtonDefaults.shapes()) {
+                                            Text(stringResource(R.string.settings_get_shizuku))
+                                        }
+                                    }
+                                }
+                            }
                             InfoCard(stringResource(R.string.settings_shizuku_info_30)) {
                                 Row {
                                     TextButton({ vm.navigateFromSettings("shizuku") }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.settings_get_shizuku)) }
@@ -748,7 +774,7 @@ fun SettingsScreen(vm: MainViewModel) {
                             InfoCard(stringResource(R.string.settings_wait_offer_info))
                         }
                         Section(stringResource(R.string.xtra_sources)) {
-                            val tokenCount = listOf(s.githubToken, s.gitlabToken, s.codebergToken).count { it.isNotBlank() }
+                            val tokenCount = listOf(s.githubToken, s.gitlabToken, s.codebergToken).count { it.isNotBlank() } + s.repoTokens.size
                             SRow(Sym.Key, stringResource(R.string.settings_source_tokens), if (tokenCount == 0) stringResource(R.string.settings_source_tokens_empty) else stringResource(R.string.settings_source_tokens_count, tokenCount), onClick = { modal = "orbit_tokens" }) {
                                 Chevron()
                             }
@@ -784,6 +810,9 @@ fun SettingsScreen(vm: MainViewModel) {
                                 val updated = vm.s.copy(soundEnabled = next)
                                 vm.set { updated }
                                 if (next) OrionSounds.play(updated, SoundEvent.DOWNLOAD_START, preview = true)
+                            }
+                            Toggle(Sym.NotificationsOff, stringResource(R.string.settings_sound_respect_silent), stringResource(R.string.settings_sound_respect_silent_desc), s.soundRespectSilent) {
+                                vm.set { it.copy(soundRespectSilent = !it.soundRespectSilent) }
                             }
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -881,6 +910,9 @@ fun SettingsScreen(vm: MainViewModel) {
                             SRow(Sym.Radar, stringResource(R.string.settings_run_catalog_scanner_admin), stringResource(R.string.settings_check_every_app_for_missing_text), onClick = { modal = "scanner" }) { Chevron() }
                             SRow(Sym.DeleteSweep, stringResource(R.string.settings_clear_system_cache), stringResource(R.string.settings_reset_pending_cleanup_and_ready_installs), onClick = {
                                 vm.upd { it.copy(pendingCleanup = emptyMap(), readyToInstall = emptyMap()) }; vm.haptic(H.WARNING)
+                            })
+                            SRow(Sym.RestartAlt, stringResource(R.string.settings_reset_build_tracking), stringResource(R.string.settings_reset_build_tracking_desc), onClick = {
+                                vm.resetBuildTracking()
                             })
                         }
                         DevConfigEditor(vm, s)
@@ -1144,7 +1176,7 @@ private val QUICK = listOf(
     Quick("materialYou", Sym.Wallpaper, R.string.guide_material_you, { it.materialYouEnabled }, { android.os.Build.VERSION.SDK_INT >= 31 }) { it.copy(materialYouEnabled = !it.materialYouEnabled) },
     Quick("smooth", Sym.Speed, R.string.guide_smooth_motion, { it.highRefreshRate }) { it.copy(highRefreshRate = !it.highRefreshRate) },
     Quick("preReleases", Sym.NewReleases, R.string.guide_pre_releases, { it.includePreReleases }) { val next = !it.includePreReleases; it.copy(includePreReleases = next, stableOnly = if (next) false else it.stableOnly) },
-    Quick("orbitPre", Sym.Orbit, R.string.settings_quick_orbit_pre, { it.orbitIncludePre }) { val next = !it.orbitIncludePre; it.copy(orbitIncludePre = next, stableOnly = if (next) false else it.stableOnly) },
+    Quick("orbitPre", Sym.Orbit, R.string.settings_quick_orbit_pre, { it.orbitIncludePre }) { it.copy(orbitIncludePre = !it.orbitIncludePre) },
     Quick("compact", Sym.Compress, R.string.settings_compact, { it.compactMode }) { it.copy(compactMode = !it.compactMode) },
     Quick("stableOnly", Sym.Verified, R.string.settings_stable_only, { it.stableOnly }) { val next = !it.stableOnly; it.copy(stableOnly = next, includePreReleases = if (next) false else it.includePreReleases) },
     Quick("cleanup", Sym.CleaningServices, R.string.settings_auto_cleanup, { it.deleteApk }) { it.copy(deleteApk = !it.deleteApk) },
@@ -1371,10 +1403,17 @@ private fun FeatureTile(icon: ImageVector, title: String, desc: String, c: Color
 @Composable
 fun DownloadsSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismiss) {
     val s = LocalS.current; val d = LocalD.current; val cs = MaterialTheme.colorScheme; val ctx = LocalContext.current
-    val active = d.activeDownloads.size; val ready = d.readyToInstall.size
-    val updates = vm.updates.filter { it.id !in d.activeDownloads && it.id !in d.readyToInstall }
-    val all = vm.allApps()
-    fun app(id: String) = all.firstOrNull { it.id == id }
+    val activeList = remember(d.activeDownloads) { d.activeDownloads.keys.toList() }
+    val readyList = remember(d.readyToInstall) { d.readyToInstall.entries.toList() }
+    val updates = remember(vm.updates, d.activeDownloads, d.readyToInstall) {
+        vm.updates.filter { it.id !in d.activeDownloads && it.id !in d.readyToInstall }
+    }
+    val offeredVersions = remember(updates, s.appStreams, s.stableOnly, s.includePreReleases, s.orbitIncludePre, s.installedVersions) {
+        updates.associate { a ->
+            a.id to (preferredVersionOption(a, s.streamFor(a))?.displayVersion() ?: preferredVersion(a, s.streamFor(a))).removePrefix("v")
+        }
+    }
+    val active = activeList.size; val ready = readyList.size
     fun open(id: String) { vm.close(Overlay.DOWNLOADS); vm.navigateFromSettings(id) }
     CompositionLocalProvider(LocalAccent provides Blue) {
         SheetTitle(stringResource(R.string.settings_downloads), Sym.Downloading, if (active + ready + updates.size == 0) stringResource(R.string.settings_all_caught_up) else stringResource(R.string.settings_active_ready_updates, active, ready, updates.size))
@@ -1382,24 +1421,28 @@ fun DownloadsSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDism
         val silent = s.useShizuku || s.useDhizuku || s.directInstall || s.rootMode
         val rows = ready + active + updates.size
         if (rows == 0) EmptyState(Sym.DownloadDone, stringResource(R.string.settings_queue_is_empty), stringResource(R.string.settings_downloads_and_updates_show_up_here), Modifier.navigationBarsPadding())
-        else Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-            var i = 0
+        else {
             val colors = ListItemDefaults.segmentedColors(containerColor = cs.surfaceContainerHigh)
-            d.readyToInstall.forEach { (id, file) ->
-                val a = app(id)
-                SegmentedListItem({ a?.let { open(it.id) } }, ListItemDefaults.segmentedShapes(i++, rows), colors = colors,
+            LazyColumn(
+                Modifier.weight(1f, false).fillMaxWidth().navigationBarsPadding(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
+            itemsIndexed(readyList, key = { _, (id, _) -> "ready-$id" }) { idx, (id, file) ->
+                val a = remember(id, vm.lookup) { vm.findAnyApp(id) }
+                SegmentedListItem({ a?.let { open(it.id) } }, ListItemDefaults.segmentedShapes(idx, rows), colors = colors,
                     leadingContent = { a?.let { AppIcon(it, 44.dp) } ?: TonalIcon(Sym.Inventory, Safe) }, supportingContent = { Text(stringResource(R.string.logic_ready_to_install)) },
                     trailingContent = {
                         if (vm.installingId == id) IconButton({ vm.installingId = null }) { Icon(Sym.Close, stringResource(R.string.settings_stop_waiting)) }
                         else Button({
-                            val target = a
-                            if (target == null) vm.toast(ctx.getString(R.string.settings_download_unlinked)) else vm.installFile(target, file)
+                            if (a == null) vm.toast(ctx.getString(R.string.settings_download_unlinked)) else vm.installFile(a, file)
                         }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text(stringResource(R.string.common_install)) }
                     }) { Text(a?.name ?: id, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
-            d.activeDownloads.keys.forEach { id ->
-                val a = app(id); val p = vm.dlProgress[id] ?: d.downloadProgress[id] ?: 0f
-                SegmentedListItem({ a?.let { open(it.id) } }, ListItemDefaults.segmentedShapes(i++, rows), colors = colors,
+            itemsIndexed(activeList, key = { _, id -> "active-$id" }) { idx, id ->
+                val a = remember(id, vm.lookup) { vm.findAnyApp(id) }
+                val p = vm.dlProgress[id] ?: d.downloadProgress[id] ?: 0f
+                SegmentedListItem({ a?.let { open(it.id) } }, ListItemDefaults.segmentedShapes(ready + idx, rows), colors = colors,
                     leadingContent = { a?.let { AppIcon(it, 44.dp) } ?: TonalIcon(Sym.Downloading, Blue) },
                     supportingContent = {
                         Column {
@@ -1411,17 +1454,21 @@ fun DownloadsSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDism
                     Text(a?.name ?: id, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            updates.forEach { a ->
-                SegmentedListItem({ open(a.id) }, ListItemDefaults.segmentedShapes(i++, rows), colors = colors,
-                    leadingContent = { AppIcon(a, 44.dp) }, supportingContent = { Text(s.installedVersions[a.id]?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.settings_update_from_to_v, it.removePrefix("v"), a.latestVersion.removePrefix("v")) } ?: stringResource(R.string.settings_update_to_v, a.latestVersion.removePrefix("v")), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            itemsIndexed(updates, key = { _, a -> "upd-${a.id}" }) { idx, a ->
+                val offered = offeredVersions[a.id].orEmpty()
+                SegmentedListItem({ open(a.id) }, ListItemDefaults.segmentedShapes(ready + active + idx, rows), colors = colors,
+                    leadingContent = { AppIcon(a, 44.dp) }, supportingContent = { Text(s.installedVersions[a.id]?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.settings_update_from_to_v, it.removePrefix("v"), offered) } ?: stringResource(R.string.settings_update_to_v, offered), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     trailingContent = { FilledTonalButton({ vm.download(a) }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text(stringResource(R.string.common_update)) } }) {
                     Text(a.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (silent && ready > 1) CtaButton(stringResource(R.string.settings_install_all, ready), vm::batchInstall, Modifier.padding(top = 12.dp), Sym.Bolt)
-            else if (updates.size > 1) CtaButton(stringResource(R.string.settings_update_all, updates.size), { vm.haptic(H.MEDIUM); updates.filter { it.installsHere() }.forEach { vm.download(it) } }, Modifier.padding(top = 12.dp), Sym.SystemUpdate, tonal = true)
-            Text(stringResource(TIPS.getValue("queue")), Modifier.fillMaxWidth().padding(top = 12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            if (silent && ready > 1) item("cta-install-all") { CtaButton(stringResource(R.string.settings_install_all, ready), vm::batchInstall, Modifier.padding(top = 12.dp), Sym.Bolt) }
+            else if (updates.size > 1) item("cta-update-all") { CtaButton(stringResource(R.string.settings_update_all, updates.size), { vm.haptic(H.MEDIUM); updates.filter { it.installsHere() }.forEach { vm.download(it) } }, Modifier.padding(top = 12.dp), Sym.SystemUpdate, tonal = true) }
+            item("queue-tip") {
+                Text(stringResource(TIPS.getValue("queue")), Modifier.fillMaxWidth().padding(top = 12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+            }
         }
     }
 }

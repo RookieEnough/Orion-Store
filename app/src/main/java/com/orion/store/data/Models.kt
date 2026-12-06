@@ -29,10 +29,27 @@ enum class Tab(val platform: String?) { ANDROID(Platform.ANDROID), PC(Platform.P
 
 val STREAMS = listOf("Stable", "Beta", "Alpha", "Nightly")
 
-@Serializable data class AppVariant(val arch: String = "", val url: String = "", val size: Long? = null, val name: String = "")
+@Serializable data class AppVariant(
+    val arch: String = "",
+    val url: String = "",
+    val size: Long? = null,
+    val name: String = "",
+    val date: String = "",
+    val id: Long? = null,
+)
 
-/** [tag]: the release tag it came from, used to fetch its release notes. [notes]: cleaned release notes when already bundled with the feed. */
-@Serializable data class VersionOption(val type: String = "Stable", val version: String = "", val date: String = "", val variants: List<AppVariant> = emptyList(), val tag: String = "", val notes: String = "")
+/** [tag]: the release tag it came from, used to fetch its release notes. [notes]: cleaned release notes when already bundled with the feed. [secondaryVariants]: valid APKs filtered out by listing keywords so users can still reveal them manually. */
+@Serializable data class VersionOption(
+    val type: String = "Stable",
+    val version: String = "",
+    val date: String = "",
+    val variants: List<AppVariant> = emptyList(),
+    val tag: String = "",
+    val notes: String = "",
+    val id: Long? = null,
+    val versionCode: Long? = null,
+    val secondaryVariants: List<AppVariant> = emptyList(),
+)
 
 @Serializable data class AppItem(
     val id: String = "",
@@ -98,6 +115,7 @@ val STREAMS = listOf("Stable", "Beta", "Alpha", "Nightly")
     val easterEggUrl: String? = null,
     val leaderboardUrl: String? = null,
     val storefrontModules: List<ModuleConfig>? = null,
+    val enableRebuildDateCheck: Boolean = true,
 )
 
 @Serializable data class LeaderboardEntry(val username: String = "", val xp: Long = 0, val level: Int = 0, val title: String = "", val `class`: String = "Hybrid", val avatar_url: String = "", val rank: Int? = null)

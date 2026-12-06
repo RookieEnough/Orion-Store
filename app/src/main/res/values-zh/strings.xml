@@ -2970,4 +2970,15 @@
     <string name="apptracker_restore_blocked_shizuku">Android 阻止通过 Shizuku 恢复 %1$s。请在系统设置中重新启用，或改用 Root 模式。</string>
     <string name="detail_other_sources">其他来源</string>
     <string name="cat_browsers">浏览器</string>
+    <string name="detail_installed_via_other_store">通过其他商店安装</string>
+    <string name="detail_switch_to_this_build">切换到此构建版本</string>
+    <string name="detail_switch_build_title">切换到 %1$s？</string>
+    <string name="detail_switch_build_body">此应用当前通过具有不同签名证书的其他商店安装。切换需要先卸载现有应用，这会清除其本地应用数据。</string>
+    <string name="detail_uninstall_and_install">卸载并安装</string>
+    <string name="settings_reset_build_tracking">重置构建追踪</string>
+    <string name="settings_reset_build_tracking_desc">清除缓存的重建日期与待处理安装状态</string>
+    <string name="vm_build_tracking_reset">构建追踪已重置</string>
+    <string name="detail_show_all_apks">显示全部 APK（已隐藏 %1$d 个）</string>
+    <string name="detail_hide_extra_apks">隐藏额外 APK</string>
+    <string name="detail_extra_apk_hint">此应用默认已过滤</string>
 </resources>

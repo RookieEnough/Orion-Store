@@ -2970,4 +2970,15 @@
     <string name="apptracker_restore_blocked_shizuku">Android ने Shizuku से %1$s को रीस्टोर करने से रोक दिया। इसे सिस्टम सेटिंग्स में दोबारा चालू करें या Root मोड का उपयोग करें।</string>
     <string name="detail_other_sources">अन्य स्रोत</string>
     <string name="cat_browsers">ब्राउज़र</string>
+    <string name="detail_installed_via_other_store">दूसरे स्टोर से इंस्टॉल किया गया</string>
+    <string name="detail_switch_to_this_build">इस बिल्ड पर स्विच करें</string>
+    <string name="detail_switch_build_title">क्या %1$s पर स्विच करें?</string>
+    <string name="detail_switch_build_body">यह ऐप वर्तमान में एक अलग साइनिंग सर्टिफ़िकेट वाले दूसरे स्टोर से इंस्टॉल है। स्विच करने के लिए पहले मौजूदा ऐप को अनइंस्टॉल करना होगा, जिससे उसका स्थानीय डेटा मिट जाएगा।</string>
+    <string name="detail_uninstall_and_install">अनइंस्टॉल और इंस्टॉल करें</string>
+    <string name="settings_reset_build_tracking">बिल्ड ट्रैकिंग रीसेट करें</string>
+    <string name="settings_reset_build_tracking_desc">कैश की गई रीबिल्ड तिथियां और लंबित इंस्टॉल स्थिति साफ़ करें</string>
+    <string name="vm_build_tracking_reset">बिल्ड ट्रैकिंग रीसेट हो गई</string>
+    <string name="detail_show_all_apks">सभी APK दिखाएँ (%1$d छिपे हुए)</string>
+    <string name="detail_hide_extra_apks">अतिरिक्त APK छिपाएँ</string>
+    <string name="detail_extra_apk_hint">इस लिस्टिंग के लिए डिफ़ॉल्ट रूप से फ़िल्टर किए गए</string>
 </resources>

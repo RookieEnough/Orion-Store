@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import com.orion.store.data.HostTokens
 import com.orion.store.data.OrbitApp
 import com.orion.store.data.OrbitSource
 import com.orion.store.data.Settings
@@ -220,25 +221,40 @@ object Downloads {
     }
 }
 
-/** Tokens that may ride along with a download, and only to the host they belong to. A redirect to another host loses them. */
+/** Tokens that may ride along with a download, and only to the host or scoped repository they belong to. A redirect to another host loses them. */
 object AssetAuth {
     @Volatile var github = ""
     @Volatile var gitlab = ""
     @Volatile var codeberg = ""
+    @Volatile var repoTokens: Map<String, String> = emptyMap()
     @Volatile var gitlabHosts: Set<String> = setOf("gitlab.com")
 
-    fun headers(host: String): Map<String, String> {
+    fun headers(url: String, host: String = runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault("")): Map<String, String> {
         val h = host.lowercase().removePrefix("www.")
+        val tokens = HostTokens(github, gitlab, codeberg, repoTokens)
+        val scoped = Orbit.resolveTokenForUrl(url, tokens)
         return when {
-            h == "api.github.com" && github.isNotEmpty() -> mapOf("Authorization" to "Bearer $github", "Accept" to "application/octet-stream")
-            h == "codeberg.org" && codeberg.isNotEmpty() -> mapOf("Authorization" to "token $codeberg")
-            gitlab.isNotEmpty() && (h == "gitlab.com" || h in gitlabHosts) -> mapOf("PRIVATE-TOKEN" to gitlab)
+            h == "api.github.com" && scoped.isNotEmpty() -> mapOf("Authorization" to "Bearer $scoped", "Accept" to "application/octet-stream")
+            h == "codeberg.org" && scoped.isNotEmpty() -> mapOf("Authorization" to "token $scoped")
+            scoped.isNotEmpty() && (h == "gitlab.com" || h in gitlabHosts) -> mapOf("PRIVATE-TOKEN" to scoped)
             else -> emptyMap()
         }
     }
 
     fun arm(s: Settings, orbit: List<OrbitApp>) {
         github = s.githubToken.trim(); gitlab = s.gitlabToken.trim(); codeberg = s.codebergToken.trim()
+        val combined = LinkedHashMap<String, String>()
+        s.repoTokens.forEach { (k, v) ->
+            val nk = Orbit.normalizeTokenScope(k)
+            if (nk.isNotEmpty() && v.isNotBlank()) combined[nk] = v.trim()
+        }
+        orbit.forEach { o ->
+            if (o.token.isNotBlank()) {
+                val nk = Orbit.normalizeTokenScope(o.url)
+                if (nk.isNotEmpty()) combined[nk] = o.token.trim()
+            }
+        }
+        repoTokens = combined
         gitlabHosts = orbit.mapNotNull { o ->
             if (Orbit.sourceOf(o.url) != OrbitSource.GITLAB) null else runCatching { java.net.URI(o.url).host?.lowercase() }.getOrNull()
         }.toSet() + "gitlab.com"
@@ -248,7 +264,7 @@ object AssetAuth {
 private class AssetAuthGuard : Interceptor {
     override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
         val req = chain.request()
-        val extra = AssetAuth.headers(req.url.host)
+        val extra = AssetAuth.headers(req.url.toString(), req.url.host)
         val b = req.newBuilder()
         if (extra.isEmpty()) b.removeHeader("Authorization").removeHeader("PRIVATE-TOKEN")
         else extra.forEach { (k, v) -> b.header(k, v) }

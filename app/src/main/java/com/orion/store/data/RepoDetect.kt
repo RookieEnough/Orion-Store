@@ -16,12 +16,67 @@ import kotlinx.serialization.json.jsonPrimitive
 data class Detected(val name: String?, val description: String?, val packageName: String?, val author: String?, val topics: List<String> = emptyList(),
     val icon: String? = null, val shots: List<String> = emptyList(), val releaseHint: String? = null)
 
-private val APPLICATION_ID = Regex("""applicationId\s*(?:=)?\s*["']([a-zA-Z0-9_.]+)["']""")
+private val APPLICATION_ID_EXPR = Regex("""applicationId\s*(?:=)?\s*["']([^"'\n]+)["']""")
+private val NAMESPACE_EXPR = Regex("""namespace\s*(?:=)?\s*["']([^"'\n]+)["']""")
+private val EXT_PROP_RE = Regex("""(?:ext\.|val\s+|var\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*["']([^"'\n]+)["']""")
+private val EXTRA_PROP_RE = Regex("""extra\[["']([a-zA-Z_][a-zA-Z0-9_]*)["']]\s*=\s*["']([^"'\n]+)["']""")
+private val VAR_INTERP_RE = Regex("""\$\{([a-zA-Z0-9_.]+)}|\$([a-zA-Z_][a-zA-Z0-9_]*)""")
+private val FLAVOR_SECTION_RE = Regex("""\b(?:productFlavors|flavorDimensions|buildTypes)\b""")
+private val VALID_PKG_ID_RE = Regex("""^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$""")
+private val PRIMARY_MODULE_NAME = Regex("""(?:^|[/-])(?:app|mobile|core|android|client|phone|launcher)(?:$|[/-])""", RegexOption.IGNORE_CASE)
 private val TV_WORD = Regex("""(^|[^a-z])(androidtv|tv)([^a-z]|$)""")
 private class ModulePick(val pkg: String, val dir: String, val rank: Int)
 private val CAMEL_TV = Regex("""[a-z]T[Vv](?![a-zA-Z])""")
 private val XML_COMMENT = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
 private val MODULE_FILES = listOf("build.gradle.kts", "build.gradle")
+
+/** Extracts `key=value` string entries from a Gradle properties file. */
+internal fun parseGradleProperties(raw: String): Map<String, String> = buildMap {
+    raw.lineSequence().forEach { line ->
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("#") || trimmed.startsWith("!")) return@forEach
+        val sep = trimmed.indexOfFirst { it == '=' || it == ':' }
+        if (sep > 0) {
+            val k = trimmed.substring(0, sep).trim()
+            val v = trimmed.substring(sep + 1).trim()
+            if (k.isNotEmpty() && v.isNotEmpty()) put(k, v)
+        }
+    }
+}
+
+private fun resolveGradleIdentifier(gradleText: String, pattern: Regex, rootProps: Map<String, String>): String? {
+    val localProps = HashMap<String, String>(rootProps)
+    EXT_PROP_RE.findAll(gradleText).forEach { localProps[it.groupValues[1]] = it.groupValues[2] }
+    EXTRA_PROP_RE.findAll(gradleText).forEach { localProps[it.groupValues[1]] = it.groupValues[2] }
+
+    fun expand(expr: String): String? {
+        var cur = expr.trim()
+        repeat(3) {
+            if ('$' !in cur) return cur.takeIf { VALID_PKG_ID_RE.matches(it) }
+            var missing = false
+            cur = VAR_INTERP_RE.replace(cur) { m ->
+                val rawKey = m.groupValues[1].ifEmpty { m.groupValues[2] }
+                val shortKey = rawKey.substringAfterLast('.')
+                localProps[rawKey] ?: localProps[shortKey] ?: run { missing = true; m.value }
+            }
+            if (missing) return null
+        }
+        return cur.takeIf { '$' !in it && VALID_PKG_ID_RE.matches(it) }
+    }
+
+    val allMatches = pattern.findAll(gradleText).toList()
+    if (allMatches.isEmpty()) return null
+    val flavorBoundary = FLAVOR_SECTION_RE.find(gradleText)?.range?.first ?: Int.MAX_VALUE
+    val (primary, secondary) = allMatches.partition { it.range.first < flavorBoundary }
+    return (primary + secondary).firstNotNullOfOrNull { expand(it.groupValues[1]) }
+}
+
+/** Resolves the primary Android `applicationId` from a Gradle build script, keeping `defaultConfig` ahead of secondary product flavors. */
+internal fun resolveGradleApplicationId(gradleText: String, rootProps: Map<String, String> = emptyMap()): String? =
+    resolveGradleIdentifier(gradleText, APPLICATION_ID_EXPR, rootProps)
+
+internal fun resolveGradleNamespace(gradleText: String, rootProps: Map<String, String> = emptyMap()): String? =
+    resolveGradleIdentifier(gradleText, NAMESPACE_EXPR, rootProps)
 
 internal fun stripXmlComments(xml: String): String = xml.replace(XML_COMMENT, "")
 
@@ -52,16 +107,25 @@ private suspend fun repoFiles(src: RepoSource, branch: String, h: Map<String, St
 private suspend fun packageFromModules(src: RepoSource, raw: String, branch: String, h: Map<String, String>, preferTv: Boolean): ModulePick? {
     val files = repoFiles(src, branch, h) ?: return null
     fun hint(m: String) = if (TV_WORD.containsMatchIn(m.lowercase()) == preferTv) 0 else 1
+    fun coreBias(m: String) = if (PRIMARY_MODULE_NAME.containsMatchIn(m)) 0 else 1
     val modules = files.filter { it.endsWith("/src/main/AndroidManifest.xml") && listOf("/build/", "/test/", "androidTest", "/sample", "/example", "/demo").none(it::contains) }
-        .map { it.removeSuffix("/src/main/AndroidManifest.xml") }.distinct().sortedWith(compareBy({ hint(it) }, { it.count { c -> c == '/' } }, { it })).take(10)
+        .map { it.removeSuffix("/src/main/AndroidManifest.xml") }.distinct().sortedWith(compareBy({ hint(it) }, { coreBias(it) }, { it.count { c -> c == '/' } }, { it })).take(10)
     if (modules.isEmpty()) return null
+    val rootGradleFile = MODULE_FILES.firstOrNull { it in files }
+    val rootGradle = if (rootGradleFile != null) runCatching { Net.text("$raw/$rootGradleFile", h) }.getOrNull().orEmpty() else ""
+    val gradleProps = if ("gradle.properties" in files) runCatching { Net.text("$raw/gradle.properties", h) }.getOrNull().orEmpty() else ""
+    val rootProps = buildMap {
+        putAll(parseGradleProperties(gradleProps))
+        EXT_PROP_RE.findAll(rootGradle).forEach { put(it.groupValues[1], it.groupValues[2]) }
+        EXTRA_PROP_RE.findAll(rootGradle).forEach { put(it.groupValues[1], it.groupValues[2]) }
+    }
     val read = kotlinx.coroutines.coroutineScope {
         modules.map { m -> async {
             // Comments are stripped so disabled or sample Leanback blocks do not affect module ranking
             val manifest = stripXmlComments(runCatching { Net.text("$raw/$m/src/main/AndroidManifest.xml", h) }.getOrNull().orEmpty())
             val gradle = MODULE_FILES.map { "$m/$it" }.firstOrNull { it in files }?.let { runCatching { Net.text("$raw/$it", h) }.getOrNull() }.orEmpty()
-            val app = "com.android.application" in gradle || APPLICATION_ID.containsMatchIn(gradle) || ("<application" in manifest && gradle.isEmpty())
-            val pkg = APPLICATION_ID.find(gradle)?.groupValues?.get(1) ?: extractPackageName(manifest) ?: if (app) extractPackageName(gradle) else null
+            val app = "com.android.application" in gradle || APPLICATION_ID_EXPR.containsMatchIn(gradle) || ("<application" in manifest && gradle.isEmpty())
+            val pkg = resolveGradleApplicationId(gradle, rootProps) ?: extractPackageName(manifest) ?: if (app) resolveGradleNamespace(gradle, rootProps) ?: extractPackageName(gradle) else null
             val rank = moduleRank(manifest, preferTv)
             if (pkg != null && app) ModulePick(pkg, m, rank) else null
         } }.map { it.await() }
@@ -126,11 +190,17 @@ object GitlabPace {
     }
 }
 
-suspend fun detectRepo(src: RepoSource, tokens: HostTokens, preferTv: Boolean = false): Detected {
+suspend fun detectRepo(src: RepoSource, tokens: HostTokens, preferTv: Boolean = false, appToken: String = ""): Detected {
+    val dom = src.domain ?: when (src.provider) {
+        "github" -> "github.com"
+        "codeberg" -> "codeberg.org"
+        else -> "gitlab.com"
+    }
+    val resolved = Orbit.resolveTokenForUrl("https://$dom/${src.repoPath}", tokens, appToken)
     val h = when (src.provider) {
-        "github" -> if (tokens.github.isNotEmpty()) mapOf("Authorization" to "Bearer ${tokens.github}") else emptyMap()
-        "gitlab" -> if (tokens.gitlab.isNotEmpty()) mapOf("PRIVATE-TOKEN" to tokens.gitlab) else emptyMap()
-        else -> if (tokens.codeberg.isNotEmpty()) mapOf("Authorization" to "token ${tokens.codeberg}") else emptyMap()
+        "github" -> if (resolved.isNotEmpty()) mapOf("Authorization" to "Bearer $resolved") else emptyMap()
+        "gitlab" -> if (resolved.isNotEmpty()) mapOf("PRIVATE-TOKEN" to resolved) else emptyMap()
+        else -> if (resolved.isNotEmpty()) mapOf("Authorization" to "token $resolved") else emptyMap()
     }
     val api = when (src.provider) {
         "github" -> "https://api.github.com/repos/${src.owner}/${src.repo}"

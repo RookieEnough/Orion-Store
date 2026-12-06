@@ -38,25 +38,29 @@ object CatalogProcessor {
     private val ARM_WORD = Regex("""(?:^|[^a-z])arm(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
     /** "ARM 64", "ARM-64", "arm_64": a spaced name that the plain "arm64" check misses and ARM_WORD would read as 32-bit. */
     private val ARM_64_WORD = Regex("""(?:^|[^a-z])arm[ _-]64(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
-    private val X86_NAME = Regex("""(?:^|[^a-z0-9])(?:x86|x64|i[36]86|amd64)(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
+    private val X64_NAME = Regex("""(?:^|[^a-z0-9])(?:x86[_-]?64|x64|amd64)(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
+    private val X86_NAME = Regex("""(?:^|[^a-z0-9])(?:x86|i[36]86)(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
 
     fun determineArch(name: String): String = name.lowercase().let {
         val hasTv = TV_WORD.containsMatchIn(it)
         val isArm64 = "arm64" in it || "aarch64" in it || "v8a" in it || "armv8" in it || "arm-v8" in it || "arm_v8" in it || "arm8" in it || ARM_64_WORD.containsMatchIn(it)
         val isArmv7 = "armeabi" in it || "armv7" in it || "arm-v7" in it || "arm_v7" in it || "arm7" in it || "v7a" in it || ARM_WORD.containsMatchIn(it)
+        val isX64 = X64_NAME.containsMatchIn(it)
+        val isX86 = !isX64 && X86_NAME.containsMatchIn(it)
         when {
             hasTv -> "TV"
             isArm64 -> "ARMv8a"
             isArmv7 -> "ARMv7a"
+            isX64 -> "x86_64"
+            isX86 -> "x86"
             else -> "Universal"
         }
     }
 
     private val VERSION_NOISE = listOf("armeabi-v7a", "arm64-v8a", "x86_64", "x86", "v7a", "v8a", "-all", "_all", "-universal", "_universal", "universal", ".apks", ".xapk", ".apkm", ".apk", "release", "mod", "beta", "alpha", "nightly", "debug")
     private val PRERELEASE_SUFFIX = Regex("[-._]?(?:beta|alpha|nightly|debug)(?:\\.?\\d+)?")
-    // The trailing group keeps a build number: "4.3.4-4445" must not collapse to "4.3.4", or every
-    // nightly of a release reads as the same build.
-    private val VERSION = Regex("v?(\\d+(?:\\.\\d+)+(?:[-._]\\d+)*)")
+    // The trailing group keeps a numeric build number ("4.3.4-4445") while rejecting hex git SHA prefixes ("-11507ac106...")
+    private val VERSION = Regex("v?(\\d+(?:\\.\\d+)+(?:[-._]\\d+(?![a-z0-9]))*)")
     private val REPO_HOST = Regex("^https?://(www\\.)?(github\\.com|gitlab\\.com|codeberg\\.org)/")
     fun extractVersion(s: String?): String? {
         var c = s?.lowercase()?.trim() ?: return null
@@ -72,14 +76,16 @@ object CatalogProcessor {
         return "${if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()} ${units[i]}"
     }
 
-    private val DEV_PRERELEASE = Regex("""(^|[^a-z])dev\d*([^a-z]|$)""")
+    private val NIGHTLY_STREAM = Regex("""(?:^|[^a-z]|(?<=\d))(?:nightly|daily|snapshot)\d*(?:$|[^a-z])""")
+    private val ALPHA_STREAM = Regex("""(?:^|[^a-z]|(?<=\d))(?:alpha|canary|debug)\d*(?:$|[^a-z])""")
+    private val BETA_STREAM = Regex("""(?:^|[^a-z]|(?<=\d))(?:beta|preview|prerelease|pre[-._]?release|rc|dev|pre)\d*(?:$|[^a-z])""")
 
     fun detectStream(file: String, tag: String, prerelease: Boolean, title: String = ""): String {
         val t = "$file $tag $title".lowercase()
         return when {
-            listOf("nightly", "daily", "snapshot").any { it in t } -> "Nightly"
-            listOf("alpha", "canary", "debug").any { it in t } -> "Alpha"
-            listOf("beta", "preview", "rc", "pre").any { it in t } || prerelease || DEV_PRERELEASE.containsMatchIn(t) -> "Beta"
+            NIGHTLY_STREAM.containsMatchIn(t) -> "Nightly"
+            ALPHA_STREAM.containsMatchIn(t) -> "Alpha"
+            prerelease || BETA_STREAM.containsMatchIn(t) -> "Beta"
             else -> "Stable"
         }
     }
@@ -105,21 +111,46 @@ object CatalogProcessor {
 
     fun sanitizeApp(raw: JsonElement): AppItem? {
         val o = raw as? JsonObject ?: return null
+        val hasIdentity = listOf("id", "packageName", "name").any { k ->
+            (o[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull?.isNotBlank() == true
+        }
+        if (!hasIdentity) return null
         val a = runCatching { json.decodeFromJsonElement(AppItem.serializer(), coerce(o)) }.getOrNull() ?: return null
         val plat = normalizePlatform(a.platform).let { if (it == Platform.ANDROID && a.tags.any { t -> t.lowercase() in PC_TAGS }) Platform.PC else it }
         val cat = canonicalCategory(a.category.trim().ifEmpty { "Utility" })
         val resolvedVer = a.latestVersion.takeIf { it.isNotBlank() && !it.equals("Latest", ignoreCase = true) }
             ?: a.version.takeIf { it.isNotBlank() && !it.equals("Latest", ignoreCase = true) }
             ?: "Latest"
+        val resolvedId = a.id.trim().ifEmpty { a.packageName?.trim()?.ifEmpty { null } ?: a.name.trim() }
+        if (resolvedId.isBlank()) return null
         return a.copy(
-            id = a.id.ifEmpty { a.packageName?.ifEmpty { null } ?: a.name }, category = cat, platform = plat, tags = a.tags.filter { it.isNotEmpty() },
+            id = resolvedId, category = cat, platform = plat, tags = a.tags.filter { it.isNotEmpty() },
             icon = sanitizeUrl(a.icon).let { if (it == "#") "" else it }, version = a.version.ifEmpty { resolvedVer }, latestVersion = resolvedVer,
             downloadUrl = sanitizeUrl(a.downloadUrl), screenshots = a.screenshots.map(::sanitizeUrl).filter { it != "#" }, availableVersions = emptyList(),
         )
     }
 
     // region mirror
-    class Release(val tag: String, val name: String, val prerelease: Boolean, val date: String, val assets: List<Triple<String, String, Long?>>, val downloads: Long = 0, val channel: String? = null, val notes: String? = null)
+    class Release(
+        val tag: String,
+        val name: String,
+        val prerelease: Boolean,
+        val date: String,
+        val assets: List<Triple<String, String, Long?>>,
+        val downloads: Long = 0,
+        val channel: String? = null,
+        val notes: String? = null,
+        val id: Long? = null,
+        val assetDates: Map<String, String> = emptyMap(),
+        val assetIds: Map<String, Long> = emptyMap(),
+    )
+
+    internal fun maxIsoDate(a: String?, b: String?): String {
+        val ca = a?.trim().orEmpty(); val cb = b?.trim().orEmpty()
+        if (ca.isEmpty()) return cb
+        if (cb.isEmpty()) return ca
+        return if (parseReleaseEpochMs(cb) > parseReleaseEpochMs(ca)) cb else ca
+    }
 
     fun parseMirror(root: JsonElement?): Map<String, List<Release>> = (root as? JsonObject)?.mapNotNull { (k, v) -> releasesOf(v)?.let { k.lowercase() to it } }?.toMap().orEmpty()
 
@@ -129,18 +160,29 @@ object CatalogProcessor {
         return arr.mapNotNull { r ->
             val o = r as? JsonObject ?: return@mapNotNull null
             fun s(key: String) = (o[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val relDate = s("published_at").ifEmpty { s("created_at") }
+            val relId = (o["id"] as? JsonPrimitive)?.longOrNull
             var got = 0L
+            val assetDates = mutableMapOf<String, String>()
+            val assetIds = mutableMapOf<String, Long>()
             val assets = (o["assets"] as? JsonArray).orEmpty().mapNotNull { e ->
                 val ao = e as? JsonObject ?: return@mapNotNull null
                 val n = (ao["name"] as? JsonPrimitive)?.contentOrNull.orEmpty(); val u = (ao["browser_download_url"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                 val count = (ao["download_count"] as? JsonPrimitive)?.longOrNull ?: 0L
                 val ln = n.lowercase(); val lu = u.lowercase()
                 val keep = ("apk" in ln || ".apk" in lu) || (allowZip && (ln.endsWith(".zip") || ".zip" in lu))
-                if (!keep) null else { got += count; Triple(n, u, (ao["size"] as? JsonPrimitive)?.longOrNull) }
+                if (!keep) null else {
+                    got += count
+                    val upd = (ao["updated_at"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                    val eff = maxIsoDate(relDate, upd)
+                    if (eff.isNotEmpty()) { if (u.isNotEmpty()) assetDates[u] = eff; if (n.isNotEmpty()) assetDates[n] = eff }
+                    (ao["id"] as? JsonPrimitive)?.longOrNull?.let { aid -> if (u.isNotEmpty()) assetIds[u] = aid; if (n.isNotEmpty()) assetIds[n] = aid }
+                    Triple(n, u, (ao["size"] as? JsonPrimitive)?.longOrNull)
+                }
             }
             if (assets.isEmpty()) null
-            else Release(s("tag_name"), s("name"), (o["prerelease"] as? JsonPrimitive)?.booleanOrNull ?: false, s("published_at").ifEmpty { s("created_at") }, assets, got,
-                notes = s("body").ifEmpty { null })
+            else Release(s("tag_name"), s("name"), (o["prerelease"] as? JsonPrimitive)?.booleanOrNull ?: false, relDate, assets, got,
+                notes = s("body").ifEmpty { null }, id = relId, assetDates = assetDates, assetIds = assetIds)
         }
     }
 
@@ -204,17 +246,25 @@ object CatalogProcessor {
                 else -> repoPrefix + stored
             }
             var got = 0L
+            val relIso = epochIso(s("d").toLongOrNull())
+            val assetDates = mutableMapOf<String, String>()
             val assets = (o["a"] as? JsonArray).orEmpty().mapNotNull { a ->
                 val ao = a as? JsonObject ?: return@mapNotNull null
                 val n = (ao["n"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                 val url = ((ao["u"] as? JsonPrimitive)?.contentOrNull.orEmpty()).ifEmpty { base + n }
                 val count = (ao["c"] as? JsonPrimitive)?.longOrNull ?: 0L
                 if ("apk" !in n.lowercase() && ".apk" !in url.lowercase()) null
-                else { got += count; Triple(n, url, (ao["s"] as? JsonPrimitive)?.longOrNull) }
+                else {
+                    got += count
+                    val aIso = epochIso((ao["d"] as? JsonPrimitive)?.longOrNull)
+                    val eff = maxIsoDate(relIso, aIso)
+                    if (eff.isNotEmpty()) { if (url.isNotEmpty()) assetDates[url] = eff; if (n.isNotEmpty()) assetDates[n] = eff }
+                    Triple(n, url, (ao["s"] as? JsonPrimitive)?.longOrNull)
+                }
             }
             if (assets.isEmpty()) null
-            else Release(tag, s("n").ifEmpty { tag }, s("p") == "1" || s("p").equals("true", ignoreCase = true), epochIso(s("d").toLongOrNull()), assets, got,
-                notes = s("x").ifEmpty { null })
+            else Release(tag, s("n").ifEmpty { tag }, s("p") == "1" || s("p").equals("true", ignoreCase = true), relIso, assets, got,
+                notes = s("x").ifEmpty { null }, assetDates = assetDates)
         }
     }
 
@@ -247,7 +297,7 @@ object CatalogProcessor {
     }
 
     private fun dateMillis(d: String) = runCatching { Instant.parse(d).toEpochMilli() }.getOrElse { runCatching { LocalDate.parse(d.take(10)).toEpochDay() * 86_400_000 }.getOrDefault(0) }
-    private val ARCH_ORDER = mapOf("Universal" to 1, "ARM64" to 2, "ARMv8a" to 2, "ARMv7" to 3, "ARMv7a" to 3, "TV" to 4)
+    private val ARCH_ORDER = mapOf("Universal" to 1, "ARM64" to 2, "ARMv8a" to 2, "ARMv7" to 3, "ARMv7a" to 3, "x86_64" to 4, "x86" to 5, "TV" to 6)
     private val PKG_ID_IN_RELEASE = Regex("""(?:^|[^a-z0-9_])([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){2,})(?:$|[^a-z0-9_])""")
 
     /** Scopes multi-app repository releases (e.g. `com.akylas.documentscanner/...` vs `com.akylas.cardwallet/...`)
@@ -272,6 +322,45 @@ object CatalogProcessor {
         return cands.filter { (n, u) -> val hay = "${n.lowercase()} ${uName(u)} $rel"; words.all { it in hay } }
     }
 
+    /** Preserves any fresher or stream-specific releases (e.g. cached/live upstream pre-releases) when a shard-only refresh omits them. */
+    fun preserveFresherStreams(fresh: AppItem, existing: AppItem?): AppItem {
+        if (existing == null || existing.availableVersions.isEmpty()) return fresh
+        if (fresh.availableVersions.isEmpty()) return carryVersions(listOf(fresh), listOf(existing)).first()
+        var changed = false
+        val merged = STREAMS.mapNotNull { st ->
+            val f = fresh.availableVersions.filter { it.type == st }.sortedWith(::compareReleases).firstOrNull()
+            val e = existing.availableVersions.filter { it.type == st }.sortedWith(::compareReleases).firstOrNull()
+            when {
+                f == null && e != null -> { changed = true; e }
+                f != null && e != null && compareReleases(e, f) < 0 -> { changed = true; e }
+                else -> f
+            }
+        }
+        if (!changed) return fresh
+        val def = merged.firstOrNull { it.type == "Stable" } ?: merged.first()
+        val v0 = def.variants.firstOrNull()
+        return fresh.copy(
+            version = def.version,
+            latestVersion = def.version,
+            downloadUrl = v0?.url?.ifEmpty { null } ?: fresh.downloadUrl,
+            variants = def.variants.ifEmpty { fresh.variants },
+            availableVersions = merged,
+            size = v0?.size?.takeIf { it > 0L }?.let(::formatSize) ?: fresh.size,
+        )
+    }
+
+    /** Merges two release lists (e.g. live upstream + cached shard), keeping [primary] entries on matching tags while retaining older shard history. */
+    fun mergeReleases(primary: List<Release>, secondary: List<Release>): List<Release> {
+        if (primary.isEmpty()) return secondary
+        if (secondary.isEmpty()) return primary
+        val seenTags = primary.mapNotNullTo(HashSet()) { it.tag.trim().lowercase().ifEmpty { null } }
+        val tail = secondary.filter { r ->
+            val k = r.tag.trim().lowercase()
+            k.isEmpty() || k !in seenTags
+        }
+        return primary + tail
+    }
+
     fun processItem(app: AppItem, mirror: Map<String, List<Release>>): AppItem {
         val url = app.repoUrl.orEmpty()
         val gh = !app.githubRepo.isNullOrEmpty() || "github.com" in url
@@ -285,14 +374,34 @@ object CatalogProcessor {
             val cands = r.assets.filter { (n, u) -> n.lowercase().endsWith(".apk") || ".apk" in u.lowercase() || n.lowercase() == "apk" || "apk" in n.lowercase() }
             val assets = if (kw == null) cands else matchKeyword(kw, cands, r)
             if (assets.isEmpty()) return@mapNotNull null
-            val stream = detectStream(assets[0].first, r.tag, r.prerelease, r.name)
+            val streamAsset = assets.firstOrNull { "debug" !in it.first.lowercase() }?.first ?: assets[0].first
+            val stream = r.channel ?: detectStream(streamAsset, r.tag, r.prerelease, r.name)
             val tagV = r.tag.takeIf { it.lowercase() !in setOf("latest", "all") }?.let(::extractVersion)
             val ver = extractVersion(assets[0].first) ?: tagV ?: extractVersion(r.name) ?: r.date.ifEmpty { now }.substringBefore('T')
-            val variants = assets.map { (n, u, s) -> AppVariant(determineArch(n), u, s, n) }.sortedWith(compareBy({ ARCH_ORDER[it.arch] ?: 4 }, { if (X86_NAME.containsMatchIn(it.name)) 1 else 0 }))
-            VersionOption(stream, ver, r.date.substringBefore('T'), variants, r.tag, notes = r.notes?.let(::cleanNotes)?.take(2000).orEmpty()) to dateMillis(r.date)
+            val variants = assets.map { (n, u, s) ->
+                val vDate = maxIsoDate(r.date, r.assetDates[u] ?: r.assetDates[n])
+                AppVariant(determineArch(n), u, s, n, date = vDate, id = r.assetIds[u] ?: r.assetIds[n])
+            }.sortedWith(compareBy({ ARCH_ORDER[it.arch] ?: 6 }, { if (X86_NAME.containsMatchIn(it.name) || X64_NAME.containsMatchIn(it.name)) 1 else 0 }))
+            // Preserve valid secondary APKs filtered out by releaseKeyword on single-app repos so users can still inspect/install them manually;
+            // multi-app monorepos (e.g. ReVanced/Morphe batch releases) are excluded so unrelated apps do not leak into the sheet.
+            val secondary = if (kw != null && cands.size in (assets.size + 1)..24 && !isPatchedBuildApp(app)) {
+                val primaryUrls = assets.mapTo(HashSet()) { it.second }
+                cands.filter { it.second !in primaryUrls && (it.first.lowercase().endsWith(".apk") || ".apk" in it.second.lowercase()) }
+                    .map { (n, u, s) ->
+                        val vDate = maxIsoDate(r.date, r.assetDates[u] ?: r.assetDates[n])
+                        AppVariant(determineArch(n), u, s, n, date = vDate, id = r.assetIds[u] ?: r.assetIds[n])
+                    }.sortedWith(compareBy({ ARCH_ORDER[it.arch] ?: 6 }, { if (X86_NAME.containsMatchIn(it.name) || X64_NAME.containsMatchIn(it.name)) 1 else 0 }))
+            } else emptyList()
+            val optDate = variants.fold(r.date) { acc, v -> maxIsoDate(acc, v.date) }
+            VersionOption(stream, ver, optDate, variants, r.tag, notes = r.notes?.let(::cleanNotes)?.take(2000).orEmpty(), id = r.id, secondaryVariants = secondary)
         }
         if (versions.isEmpty()) return app
-        val latest = STREAMS.mapNotNull { st -> versions.filter { it.first.type == st }.maxByOrNull { it.second }?.first }
+        val latest = STREAMS.mapNotNull { st ->
+            val inStream = versions.filter { it.type == st }
+            inStream.filterNot(::isSyntheticDateFallback).ifEmpty { inStream }
+                .sortedWith(::compareReleases)
+                .firstOrNull()
+        }
         val def = latest.firstOrNull { it.type == "Stable" } ?: latest.first()
         val v0 = def.variants.firstOrNull()
         val counted = releases.sumOf { it.downloads }.takeIf { it > 0 }
@@ -315,6 +424,10 @@ object CatalogProcessor {
         if (stars.isNullOrEmpty() && prev.isEmpty()) return apps
         return apps.map { a -> a.copy(stars = if (stars != null) githubKey(a)?.let(stars::get) else prev[a.id]) }
     }
+
+    /** Returns true when a catalog payload is missing/empty and should not replace an already-populated store. */
+    fun shouldKeepExistingCatalog(raw: JsonElement?, existingCount: Int): Boolean =
+        existingCount > 0 && (raw !is JsonArray || raw.isEmpty())
 
     fun process(rawApps: JsonElement?, mirror: Map<String, List<Release>>): List<AppItem> =
         (rawApps as? JsonArray).orEmpty().mapNotNull(::sanitizeApp).map { processItem(it, mirror) }

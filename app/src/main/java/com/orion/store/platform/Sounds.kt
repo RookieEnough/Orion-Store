@@ -1,7 +1,9 @@
 package com.orion.store.platform
 
 import android.content.Context
+import android.app.NotificationManager
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.SoundPool
 import android.os.Build
 import android.os.SystemClock
@@ -41,6 +43,8 @@ enum class SoundEvent {
 
 /** Zero-latency SFX engine backed by a preloaded SoundPool over the 18 bundled mono WAV assets. */
 object OrionSounds {
+    /** How long the non-tap sounds wait after process start, so their decode never overlaps the first frames. */
+    private const val SFX_PRELOAD_DELAY_MS = 1500L
     private val IS_ROBOLECTRIC = "robolectric".equals(Build.FINGERPRINT, ignoreCase = true)
     private val loader = Executors.newSingleThreadExecutor { r ->
         Thread(r, "orion-sfx-loader").apply { isDaemon = true }
@@ -68,6 +72,20 @@ object OrionSounds {
 
     @Volatile
     private var appPackage: String = ""
+
+    @Volatile
+    private var audioManager: AudioManager? = null
+
+    @Volatile
+    private var notificationManager: NotificationManager? = null
+
+    /** True while the phone is on silent or vibrate, or Do Not Disturb is filtering sounds. */
+    private fun phoneIsQuiet(): Boolean {
+        val ringer = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
+        val filter = notificationManager?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
+        return ringer != AudioManager.RINGER_MODE_NORMAL ||
+            (filter != NotificationManager.INTERRUPTION_FILTER_ALL && filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN)
+    }
 
     private fun rawNameOf(event: SoundEvent): String = when (event) {
         SoundEvent.CLICK -> "ui_click"
@@ -98,12 +116,16 @@ object OrionSounds {
         return res.getIdentifier(rawNameOf(event), "raw", pkg)
     }
 
-    /** Preloads all bundled raw SFX buffers off the main thread once so interactions trigger immediately. */
+    /** Preloads the bundled raw SFX buffers off the main thread once so interactions trigger immediately.
+     *  Tap feedback loads at once; the rest wait out the cold-start window: decoding every file put MediaCodec setup
+     *  and two SoundDecoder threads inside the first second of each launch, exactly where the first frames need the CPU. */
     fun init(ctx: Context) {
         if (IS_ROBOLECTRIC || initialized) return
         val appCtx = ctx.applicationContext
         appResources = appCtx.resources
         appPackage = appCtx.packageName
+        audioManager = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        notificationManager = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         synchronized(this) {
             if (initialized) return
             initialized = true
@@ -125,8 +147,12 @@ object OrionSounds {
                     if (status == 0) loaded += sampleId
                 }
                 pool = sp
-                SoundEvent.entries.map(::resIdOf).filter { it != 0 }.distinct().forEach { resId ->
-                    soundIds[resId] = sp.load(appCtx, resId, 1)
+                val all = SoundEvent.entries.map(::resIdOf).filter { it != 0 }.distinct()
+                val first = listOf(SoundEvent.CLICK, SoundEvent.DIAL_TICK).map(::resIdOf).filter { resId -> resId != 0 && resId in all }.distinct()
+                first.forEach { resId -> soundIds[resId] = sp.load(appCtx, resId, 1) }
+                if (all.size > first.size) {
+                    runCatching { Thread.sleep(SFX_PRELOAD_DELAY_MS) }
+                    (all - first.toSet()).forEach { resId -> soundIds[resId] = sp.load(appCtx, resId, 1) }
                 }
             }
         }
@@ -164,6 +190,7 @@ object OrionSounds {
         val vol = s.soundVolume.coerceIn(0f, 1f)
         if (vol <= 0.01f) return
         if (!preview && !isEnabled(s, event)) return
+        if (!preview && s.soundRespectSilent && phoneIsQuiet()) return
         val sp = pool ?: return
         val sid = soundIds[resIdOf(event)] ?: return
         if (sid !in loaded) return

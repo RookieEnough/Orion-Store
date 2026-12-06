@@ -2970,4 +2970,15 @@
     <string name="apptracker_restore_blocked_shizuku">Android a bloqué la restauration de %1$s via Shizuku. Réactivez-la dans les Paramètres du système ou utilisez le mode Root.</string>
     <string name="detail_other_sources">Autres sources</string>
     <string name="cat_browsers">Navigateurs</string>
+    <string name="detail_installed_via_other_store">Installée via une autre boutique</string>
+    <string name="detail_switch_to_this_build">Basculer vers cette version</string>
+    <string name="detail_switch_build_title">Basculer vers %1$s ?</string>
+    <string name="detail_switch_build_body">Cette application est actuellement installée depuis une autre boutique avec un certificat de signature différent. Le changement nécessite de désinstaller d\'abord l\'application existante, ce qui effacera ses données locales.</string>
+    <string name="detail_uninstall_and_install">Désinstaller et installer</string>
+    <string name="settings_reset_build_tracking">Réinitialiser le suivi des builds</string>
+    <string name="settings_reset_build_tracking_desc">Effacer les dates de reconstruction en cache et les installations en attente</string>
+    <string name="vm_build_tracking_reset">Suivi des builds réinitialisé</string>
+    <string name="detail_show_all_apks">Afficher tous les APK (%1$d masqués)</string>
+    <string name="detail_hide_extra_apks">Masquer les APK supplémentaires</string>
+    <string name="detail_extra_apk_hint">Filtrés par défaut pour cette fiche</string>
 </resources>

@@ -16,12 +16,40 @@ import java.io.File
 import kotlin.math.floor
 import kotlin.math.max
 
+const val CURRENT_REBUILD_TRACKING_VERSION = 1
+
 @Serializable data class CleanupEntry(val fileName: String, val timestamp: Long)
 @Serializable data class CustomFont(val id: String, val name: String, val fileName: String, val mimeType: String, val path: String, val addedAt: Long)
 @Serializable data class LibraryEntry(val status: String, val fileName: String? = null, val version: String? = null, val downloadedAt: Long, val installedAt: Long? = null, val lastSeenAt: Long)
 @Serializable data class TabViewState(val query: String = "", val category: String = "All", val sort: SortOption = SortOption.NEWEST, val filterFavorites: Boolean = false)
-/** What Orion installed: the app's own versionName and the catalog version it was offered as, so later checks compare like with like. */
-@Serializable data class InstalledBuild(val versionName: String, val offered: String, val releaseDate: String = "")
+/** What Orion installed: version, offered catalog version, per-file release date, Android lastUpdateTime, owning appId, disambiguated variantKey, and base APK size. */
+@Serializable data class InstalledBuild(
+    val versionName: String,
+    val offered: String = "",
+    val releaseDate: String = "",
+    val lastUpdateTime: Long = 0L,
+    val sourceAppId: String = "",
+    val variantKey: String = "",
+    val apkSize: Long = 0L,
+)
+@Serializable data class PendingBuildInstall(
+    val packageName: String,
+    val appId: String,
+    val expectedVersionName: String = "",
+    val targetReleaseDate: String = "",
+    val variantKey: String = "",
+    val downloadedApkSize: Long = 0L,
+    val previousLastUpdateTime: Long = 0L,
+    val startedAtMs: Long = 0L,
+    val isSilent: Boolean = false,
+)
+@Serializable data class DownloadTargetMeta(
+    val appId: String,
+    val expectedVersionName: String = "",
+    val targetReleaseDate: String = "",
+    val variantKey: String = "",
+    val expectedApkSize: Long = 0L,
+)
 @Serializable data class IgnoredUpdate(val type: String, val timestamp: Long? = null, val version: String? = null)
 @Serializable data class UserProfile(val name: String, val avatarId: String? = null, val avatarUrl: String? = null, val createdAt: Long = 0)
 @Serializable data class CustomBundle(val id: String, val title: String, val description: String, val icon: String, val appIds: List<String>, val createdAt: Long = 0, val submittedAt: Long? = null)
@@ -54,8 +82,8 @@ import kotlin.math.max
     val autoWifiOnly: Boolean = false,
     /** Apps left out of automatic updates. A manual Update still works. */
     val autoSkip: Set<String> = emptySet(),
-    /** Beta, Alpha and Nightly builds are hidden wherever a stable release exists; overrides per-app channels while on. */
-    val stableOnly: Boolean = false,
+    /** Orion Library: Beta, Alpha and Nightly builds are hidden wherever a stable release exists; overrides per-app channels while on. */
+    val stableOnly: Boolean = true,
     /** Orion Store: automatically prefer newer pre-release builds (Beta, Alpha, Nightly) when available. */
     val includePreReleases: Boolean = false,
     /** Orbit: include pre-releases globally for all Orbit apps in addition to each entry's own pre-release setting. */
@@ -133,6 +161,8 @@ import kotlin.math.max
     /** Personal tokens for Orbit. GitHub is the same value as [githubToken], shared with Developer tools. */
     val gitlabToken: String = "",
     val codebergToken: String = "",
+    /** Per-repository / owner-scoped token overrides for Orbit (normalized repo/owner -> token). */
+    val repoTokens: Map<String, String> = emptyMap(),
     /** Days a new Orbit release waits before it is offered. 0 offers it the day it appears. */
     val orbitMinAgeDays: Int = 0,
     /** How often Orion looks for updates in the background, in minutes. 0 looks only while Orion is open. */
@@ -144,6 +174,10 @@ import kotlin.math.max
     val installedBuilds: Map<String, InstalledBuild> = emptyMap(),
     val resolvedPackageNames: Map<String, String> = emptyMap(),
     val packageOwners: Map<String, String> = emptyMap(),
+    /** Remote kill switch cached from StoreConfig; disabling skips same-version rebuild date checks without mutating saved receipts. */
+    val enableRebuildDateCheck: Boolean = true,
+    /** Incremented only when a hotfix requires resetting rebuild tracking fields across upgrades. */
+    val storedRebuildTrackingVersion: Int = 0,
     val ignoredUpdates: Map<String, IgnoredUpdate> = emptyMap(),
     /** Catalog app IDs hidden from Store browsing and update prompts. */
     val hiddenApps: Set<String> = emptySet(),
@@ -174,6 +208,7 @@ import kotlin.math.max
     val aiButton: Boolean = true,
     val aiSounds: Boolean = true,
     val soundEnabled: Boolean = true,
+    val soundRespectSilent: Boolean = false,
     val soundVolume: Float = 0.7f,
     val soundClick: Boolean = true,
     val soundDialTick: Boolean = true,
@@ -252,32 +287,38 @@ import kotlin.math.max
     val perf get() = if (perfMode == "auto") (if (Device.lowEnd) "lite" else "balanced") else perfMode
     /** Endless decorative motion (turning shapes, pulses, hero auto-advance, tilt) stops in Lite and with animations off. */
     val calm get() = disableAnimations || perf == "lite"
-    fun streamOf(id: String) = if (stableOnly) "Stable" else appStreams[id] ?: "Stable"
+    fun streamOf(id: String) = if (stableOnly && !Orbit.owns(id)) "Stable" else appStreams[id] ?: "Stable"
     /** Resolves the channel for an [OrbitApp], preserving the user's pre-release track (explicit or installed) only while pre-releases are enabled. */
     fun orbitStreamOf(o: OrbitApp): String {
-        val allowPre = !stableOnly && (o.includePre || orbitIncludePre)
+        val allowPre = o.includePre || orbitIncludePre
         if (!allowPre) return "Stable"
         appStreams[o.id]?.takeIf { it != "Stable" }?.let { return it }
         installedVersions[o.id]?.let { CatalogProcessor.detectStream("", it, false) }?.takeIf { it != "Stable" }?.let { return it }
         return "Stable"
     }
-    /** Resolves the active channel for [app], honoring [stableOnly], per-app pins, installed pre-release builds, and global Store/Orbit pre-release flags. */
+    /** Resolves the active channel for [app], honoring [stableOnly] for Orion Library, per-app pins, installed pre-release builds, and global Store/Orbit pre-release flags. */
     fun streamFor(app: AppItem): String {
-        if (stableOnly) return "Stable"
+        if (stableOnly && !Orbit.owns(app.id)) return "Stable"
         val allowPre = if (Orbit.owns(app.id)) {
             orbitIncludePre || (app.availableVersions.firstOrNull { it.version == app.latestVersion }?.type?.let { it != "Stable" } == true) ||
                 (app.availableVersions.isNotEmpty() && app.availableVersions.all { it.type != "Stable" })
         } else includePreReleases
+        val inst = installedVersions[app.id]
         if (!allowPre) {
             if (Orbit.owns(app.id)) {
                 return app.availableVersions.firstOrNull { it.type == "Stable" }?.type
                     ?: appStreams[app.id]?.takeIf { app.availableVersions.any { v -> v.type == it } }
                     ?: "Stable"
             }
-            return appStreams[app.id]?.takeIf { app.availableVersions.any { v -> v.type == it } } ?: "Stable"
+            appStreams[app.id]?.takeIf { app.availableVersions.any { v -> v.type == it } }?.let { return it }
+            if (!inst.isNullOrEmpty()) {
+                val instStream = installedAs(app, inst, installedBuilds[app.id])?.type?.takeIf { it != "Stable" }
+                    ?: CatalogProcessor.detectStream("", inst, false).takeIf { it != "Stable" }
+                if (instStream != null && app.availableVersions.any { it.type == instStream }) return instStream
+            }
+            return "Stable"
         }
         appStreams[app.id]?.takeIf { it != "Stable" && app.availableVersions.any { v -> v.type == it } }?.let { return it }
-        val inst = installedVersions[app.id]
         if (!inst.isNullOrEmpty()) {
             val instStream = installedAs(app, inst, installedBuilds[app.id])?.type?.takeIf { it != "Stable" }
                 ?: CatalogProcessor.detectStream("", inst, false).takeIf { it != "Stable" }
@@ -339,6 +380,12 @@ import kotlin.math.max
         showcasedBadges.size >= 3 -> this
         else -> copy(showcasedBadges = showcasedBadges + id)
     }
+    fun resetRebuildTracking(): Settings = copy(
+        installedBuilds = installedBuilds.mapValues { (_, b) ->
+            b.copy(releaseDate = "", lastUpdateTime = 0L, sourceAppId = "", variantKey = "", apkSize = 0L)
+        },
+        storedRebuildTrackingVersion = CURRENT_REBUILD_TRACKING_VERSION,
+    )
     fun setShowcasedBadgeAt(index: Int, id: String): Settings {
         if (index !in 0..2 || showcasedBadges.getOrNull(index) == id || id in showcasedBadges) return this
         val next = showcasedBadges.toMutableList()
@@ -361,12 +408,17 @@ import kotlin.math.max
     val pendingCleanup: Map<String, CleanupEntry> = emptyMap(),
     val appLibrary: Map<String, LibraryEntry> = emptyMap(),
     val favorites: List<String> = emptyList(),
+    /** Target metadata carried on download tasks across retries until installer handoff. */
+    val downloadTargets: Map<String, DownloadTargetMeta> = emptyMap(),
+    /** In-flight installer handoffs keyed by appId, surviving System Installer / out-of-process completion. */
+    val pendingBuildInstalls: Map<String, PendingBuildInstall> = emptyMap(),
 ) {
     fun tab(t: String) = tabs[t] ?: TabViewState()
     fun withTab(t: String, fn: (TabViewState) -> TabViewState) = copy(tabs = tabs + (t to fn(tab(t))))
-    fun startDownload(id: String, dlId: String, file: String) = copy(
+    fun startDownload(id: String, dlId: String, file: String, target: DownloadTargetMeta? = null) = copy(
         activeDownloads = activeDownloads + (id to "$dlId|$file"), persistedDownloads = persistedDownloads + (id to "$dlId|$file"),
         downloadStatus = downloadStatus + (id to "PENDING"), readyToInstall = readyToInstall - id,
+        downloadTargets = if (target != null) downloadTargets + (id to target) else downloadTargets,
     )
     fun updateDownload(id: String, progress: Float, status: String) = copy(downloadProgress = downloadProgress + (id to progress), downloadStatus = downloadStatus + (id to status))
     fun completeDownload(id: String, file: String, now: Long): DataState {
@@ -378,10 +430,17 @@ import kotlin.math.max
         )
     }
     fun failDownload(id: String) = copy(activeDownloads = activeDownloads - id, persistedDownloads = persistedDownloads - id, downloadProgress = downloadProgress - id, downloadStatus = downloadStatus - id)
-    fun cancelDownload(id: String) = copy(activeDownloads = activeDownloads - id, persistedDownloads = persistedDownloads - id, downloadProgress = downloadProgress - id, downloadStatus = downloadStatus - id)
+    fun cancelDownload(id: String) = copy(activeDownloads = activeDownloads - id, persistedDownloads = persistedDownloads - id, downloadProgress = downloadProgress - id, downloadStatus = downloadStatus - id, downloadTargets = downloadTargets - id)
     fun recordInstalled(id: String, version: String?, file: String?, now: Long): DataState {
         val prev = appLibrary[id]
-        return copy(appLibrary = appLibrary + (id to LibraryEntry("installed", file?.ifEmpty { null } ?: prev?.fileName, version?.ifEmpty { null } ?: prev?.version, prev?.downloadedAt ?: now, prev?.installedAt ?: now, now)))
+        return copy(downloadTargets = downloadTargets - id, appLibrary = appLibrary + (id to LibraryEntry("installed", file?.ifEmpty { null } ?: prev?.fileName, version?.ifEmpty { null } ?: prev?.version, prev?.downloadedAt ?: now, prev?.installedAt ?: now, now)))
+    }
+    fun withPendingBuildInstall(p: PendingBuildInstall) = copy(pendingBuildInstalls = pendingBuildInstalls + (p.appId to p))
+    fun clearPendingForPackage(pkg: String): DataState {
+        val k = normalizePackageName(pkg)
+        if (k.isEmpty()) return this
+        val next = pendingBuildInstalls.filterValues { normalizePackageName(it.packageName) != k }
+        return if (next.size == pendingBuildInstalls.size) this else copy(pendingBuildInstalls = next)
     }
     fun removeLibraryFile(id: String, now: Long) = appLibrary[id]?.let { copy(appLibrary = appLibrary + (id to it.copy(fileName = null, lastSeenAt = now))) } ?: this
     fun toggleFavorite(id: String) = copy(favorites = if (id in favorites) favorites - id else favorites + id)

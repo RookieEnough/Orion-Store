@@ -2970,4 +2970,15 @@
     <string name="apptracker_restore_blocked_shizuku">Android zablokował przywrócenie %1$s przez Shizuku. Włącz aplikację ponownie w Ustawieniach systemu lub użyj trybu Root.</string>
     <string name="detail_other_sources">Inne źródła</string>
     <string name="cat_browsers">Przeglądarki</string>
+    <string name="detail_installed_via_other_store">Zainstalowano z innego sklepu</string>
+    <string name="detail_switch_to_this_build">Przełącz na tę kompilację</string>
+    <string name="detail_switch_build_title">Przełączyć na %1$s?</string>
+    <string name="detail_switch_build_body">Ta aplikacja jest obecnie zainstalowana z innego sklepu i ma inny certyfikat podpisu. Przełączenie wymaga najpierw odinstalowania obecnej aplikacji, co usunie jej lokalne dane.</string>
+    <string name="detail_uninstall_and_install">Odinstaluj i zainstaluj</string>
+    <string name="settings_reset_build_tracking">Resetuj śledzenie kompilacji</string>
+    <string name="settings_reset_build_tracking_desc">Wyczyść zapisane daty kompilacji i stan oczekujących instalacji</string>
+    <string name="vm_build_tracking_reset">Zresetowano śledzenie kompilacji</string>
+    <string name="detail_show_all_apks">Pokaż wszystkie APK (%1$d ukrytych)</string>
+    <string name="detail_hide_extra_apks">Ukryj dodatkowe APK</string>
+    <string name="detail_extra_apk_hint">Domyślnie odfiltrowane dla tego wpisu</string>
 </resources>

@@ -45,7 +45,14 @@ import kotlin.coroutines.resume
 
 class NativeError(code: String) : Exception(code)
 
-data class PkgInfo(val installed: Boolean, val version: String = "", val versionCode: Long = 0)
+data class PkgInfo(
+    val installed: Boolean,
+    val version: String = "",
+    val versionCode: Long = 0,
+    val lastUpdateTime: Long = 0L,
+    val baseApkSize: Long = 0L,
+    val isSplit: Boolean = false,
+)
 data class Installer(val packageName: String, val label: String, val isSystem: Boolean)
 data class RiskyApp(val name: String, val packageName: String, val isSystem: Boolean, val permissions: List<String>)
 data class SysApp(val packageName: String, val name: String, val isInstalled: Boolean, val isSystem: Boolean)
@@ -80,9 +87,24 @@ class AppTracker(val ctx: Context) {
     private val pm = ctx.packageManager
     private val GRANTED = PackageManager.PERMISSION_GRANTED
 
+    private fun PackageInfo.toPkgInfo(includeSize: Boolean): PkgInfo {
+        val ai = applicationInfo
+        val split = !ai?.splitSourceDirs.isNullOrEmpty()
+        val size = if (includeSize && !split && !ai?.sourceDir.isNullOrEmpty()) runCatching { File(ai.sourceDir).length() }.getOrDefault(0L) else 0L
+        return PkgInfo(true, versionName.orEmpty(), PackageInfoCompat.getLongVersionCode(this), lastUpdateTime, size, split)
+    }
+
     fun appInfo(pkg: String): PkgInfo = try {
-        val p = pm.getPackageInfo(pkg, 0); PkgInfo(true, p.versionName.orEmpty(), PackageInfoCompat.getLongVersionCode(p))
+        pm.getPackageInfo(pkg, 0).toPkgInfo(includeSize = true)
     } catch (_: PackageManager.NameNotFoundException) { PkgInfo(false) }
+
+    fun freshPkgInfo(pkg: String): PkgInfo = appInfo(pkg)
+
+    fun singleApkSize(f: File): Long {
+        val lower = f.name.lowercase()
+        val bundle = lower.endsWith(".apks") || lower.endsWith(".xapk") || lower.endsWith(".apkm") || lower.endsWith(".zip")
+        return if (!bundle && f.exists()) f.length() else 0L
+    }
 
     @Suppress("DEPRECATION")
     fun installerOf(pkg: String): String = runCatching {
@@ -101,7 +123,7 @@ class AppTracker(val ctx: Context) {
 
     /** Every installed package in one call. Some OEM builds throw on the full list (oversized binder reply): null, so callers fall back to per-package lookups. */
     fun installedInfos(): Map<String, PkgInfo>? = runCatching {
-        pm.getInstalledPackages(0).associate { it.packageName to PkgInfo(true, it.versionName.orEmpty(), PackageInfoCompat.getLongVersionCode(it)) }
+        pm.getInstalledPackages(0).associate { it.packageName to it.toPkgInfo(includeSize = false) }
     }.getOrNull()
 
     fun installedPackages(): List<Pair<String, String>> =
@@ -238,10 +260,20 @@ class AppTracker(val ctx: Context) {
         }.getOrDefault(false)
     }
 
+    fun shizukuInstalled(): Boolean =
+        appInfo("moe.shizuku.privileged.api").installed ||
+            appInfo("moe.shizuku.privileged.api.sui").installed ||
+            runCatching {
+                pm.getInstalledApplications(0).any { it.packageName != ctx.packageName && "shizuku" in it.packageName.lowercase() }
+            }.getOrDefault(false)
+
     suspend fun requestElevated() {
         if (root) return
         try {
-            if (!Shizuku.pingBinder()) throw NativeError(ctx.getString(R.string.apptracker_shizuku_is_not_running_start_shizuku))
+            if (!Shizuku.pingBinder()) {
+                if (!shizukuInstalled()) throw NativeError(ctx.getString(R.string.apptracker_shizuku_not_installed))
+                throw NativeError(ctx.getString(R.string.apptracker_shizuku_is_not_running_start_shizuku))
+            }
             if (Shizuku.checkSelfPermission() == GRANTED) return
             val ok = suspendCancellableCoroutine { c ->
                 val l = object : Shizuku.OnRequestPermissionResultListener {
