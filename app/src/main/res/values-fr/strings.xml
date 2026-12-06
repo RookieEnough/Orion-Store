@@ -2695,6 +2695,8 @@
     <string name="settings_show_second_dock">Afficher le second dock</string>
     <string name="settings_show_second_dock_desc">Glisser haut sur pilule · gauche sur barre</string>
     <string name="settings_shown_on_launch">Affiché au démarrage</string>
+    <string name="settings_sound_respect_silent">Mute in silent and Do Not Disturb</string>
+    <string name="settings_sound_respect_silent_desc">Stay quiet while the phone is on silent, vibrate or Do Not Disturb</string>
     <string name="settings_sound_effects_subtitle">Retours sonores discrets dans Orion Store</string>
     <string name="settings_sound_effects_summary">Volume %1$d%% · réglage par action</string>
     <string name="settings_sounds_category_desc">Sons d\'interface et volume</string>
@@ -2971,4 +2973,25 @@
     <string name="guide_auto_clean_cache_desc">Videz automatiquement le cache d\'une application lorsque sa page s\'ouvre via Shizuku ou root, ou lancez un nettoyage complet de l\'accessibilité de l\'appareil avec une fenêtre de progression en temps réel.</string>
     <string name="vm_downgrade_title">%1$s est plus ancien que la version installée</string>
     <string name="vm_downgrade_body">Le fichier APK téléchargé, dont le code de version est %1$d, est plus ancien que la version installée sur votre téléphone, %2$d. Android bloque les rétrogradations de version à moins que vous ne désinstalliez d\'abord l\'application existante.</string>
+    <string name="detail_installed_via_other_store">Installed via another store</string>
+    <string name="detail_switch_to_this_build">Switch to this build</string>
+    <string name="detail_switch_build_title">Switch to %1$s?</string>
+    <string name="detail_switch_build_body">This app is currently installed from another store with a different signing certificate. Switching requires uninstalling the existing app first, which will erase its local app data.</string>
+    <string name="detail_uninstall_and_install">Uninstall &amp; Install</string>
+    <string name="settings_reset_build_tracking">Reset build tracking</string>
+    <string name="settings_reset_build_tracking_desc">Clear cached rebuild dates and pending install state</string>
+    <string name="vm_build_tracking_reset">Build tracking reset</string>
+    <string name="apptracker_shizuku_not_installed">Shizuku is not installed. Install Shizuku first to use silent installs and privileged tools.</string>
+    <string name="settings_shizuku_not_installed">Shizuku is not installed on this device. Install Shizuku first to use this feature.</string>
+    <string name="orbit_repo_tokens_title">Per-repository tokens</string>
+    <string name="orbit_repo_tokens_desc">Assign different tokens to specific repositories or owners (for example github.com/org/repo or owner/repo). Specific matches override global host tokens.</string>
+    <string name="orbit_repo_scope_label">Repository URL or owner/repo</string>
+    <string name="orbit_repo_scope_hint">github.com/owner/repo or owner/repo</string>
+    <string name="orbit_repo_token_label">Token</string>
+    <string name="orbit_add_repo_token">Add token</string>
+    <string name="orbit_app_token_label">Source token (optional)</string>
+    <string name="orbit_app_token_hint">Overrides the global host token only for this repository</string>
+    <string name="detail_show_all_apks">Show all APKs (%1$d hidden)</string>
+    <string name="detail_hide_extra_apks">Hide extra APKs</string>
+    <string name="detail_extra_apk_hint">Filtered by default for this listing</string>
 </resources>
