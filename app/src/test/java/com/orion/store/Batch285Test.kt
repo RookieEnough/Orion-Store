@@ -14,6 +14,7 @@ import com.orion.store.ui.packOrbitIcons
 import com.orion.store.ui.shouldShowDoubleDockGuide
 import com.orion.store.ui.startupDestination
 import com.orion.store.ui.unpackOrbitIcons
+import com.orion.store.ui.webSettingsImport
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -398,6 +399,27 @@ class Batch285Test {
         val restored = identityImport(raw, Settings())
         assertTrue(restored.settings.soundRecommendedScroll)
         assertFalse(restored.settings.soundCardRowScroll)
+    }
+
+    @Test fun saveFileRoundTripsCosmeticUnlockDinoAndGameProgress() {
+        val s = Settings(adWatchCount = 358, unlockProgress = mapOf("neon" to 50, "vibrant" to 12), unlockTarget = "vibrant", dinoHighScore = 981, gameXP = 123)
+        val restored = identityImport(identityExport(s, emptyList(), 42L, emptyList()), Settings()).settings
+        assertEquals(358, restored.adWatchCount)
+        assertEquals(mapOf("neon" to 50, "vibrant" to 12), restored.unlockProgress)
+        assertEquals("vibrant", restored.unlockTarget)
+        assertEquals(981L, restored.dinoHighScore)
+        assertEquals(123L, restored.gameXP)
+    }
+
+    @Test fun webMigrationNeverZerosFieldsNewerThanTheWebBuild() {
+        val webRaw = """{"state":{"adWatchCount":212,"theme":"system"}}"""
+        val current = Settings(unlockProgress = mapOf("gold" to 60), unlockTarget = "gold", dinoHighScore = 77, gameXP = 5)
+        val merged = webSettingsImport(webRaw, current)
+        assertEquals(212, merged.adWatchCount) // the web-era value is carried over, as designed
+        assertEquals(mapOf("gold" to 60), merged.unlockProgress) // progress earned natively after the web build survives the carry-over
+        assertEquals("gold", merged.unlockTarget)
+        assertEquals(77L, merged.dinoHighScore)
+        assertEquals(5L, merged.gameXP)
     }
 
     @Test fun localizationAllTenLanguagesResolveNew30AndCrowdinStrings() {

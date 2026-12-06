@@ -287,8 +287,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
-        // 2.0: carry the web build's profile, badges and settings over, once
-        if (!s.webMigrated) WebMigration.read(ctx, ::migrateWeb)
+        // 2.0: carry the web build's profile, badges and settings over, once. The flag is set before the read: a WebView read
+        // that dies (aggressive battery managers kill it mid-flight) used to leave the migration retrying a WebView cold start forever.
+        if (!s.webMigrated) { set { it.copy(webMigrated = true) }; WebMigration.read(ctx, ::migrateWeb) }
         recordDoubleDockBoot()
         // 2.2.5: the dock starts compact. A dock still on the old 100% default moves over once; a size picked after that stays put.
         if (flag("dock") == null) set { st -> st.copy(bottomNavScale = if (st.bottomNavScale == 1f) .85f else st.bottomNavScale, seenFlags = st.seenFlags + "dock=compact") }
