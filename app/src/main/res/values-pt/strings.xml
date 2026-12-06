@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Orion Store</string>
-    <string name="about_active_mirror">Active Mirror</string>
-    <string name="about_add_badge">Add badge</string>
-    <string name="about_alias_secured">" Alias Secured"</string>
-    <string name="about_be_the_first_legend_to_rise">Be the first legend to rise!</string>
-    <string name="about_beam_me_up">Beam Me Up!</string>
-    <string name="about_buy_me_a_coffee">Buy me a coffee</string>
-    <string name="about_cache_empty">Cache Empty</string>
-    <string name="about_captain_code">Captain Code</string>
-    <string name="about_check_package">Check package</string>
-    <string name="about_choose_a_payment_method_to_support">Choose a payment method to support development.</string>
-    <string name="about_choose_your_avatar">Choose Your Avatar</string>
-    <string name="about_claim_global_rank">Claim Global Rank</string>
+    <string name="about_active_mirror">Espelhamento ativo</string>
+    <string name="about_add_badge">Adicionar selo</string>
+    <string name="about_alias_secured">" Apelido protegido"</string>
+    <string name="about_be_the_first_legend_to_rise">Seja a primeira lenda a surgir!</string>
+    <string name="about_beam_me_up">Leve-me até lá!</string>
+    <string name="about_buy_me_a_coffee">Compre-me um café</string>
+    <string name="about_cache_empty">Cache vazio</string>
+    <string name="about_captain_code">Código do Capitão</string>
+    <string name="about_check_package">Verificar pacote</string>
+    <string name="about_choose_a_payment_method_to_support">Escolha um método de pagamento para apoiar o desenvolvimento.</string>
+    <string name="about_choose_your_avatar">Escolha o seu avatar</string>
+    <string name="about_claim_global_rank">Reivindique a classificação global</string>
     <string name="about_clears_every_setting_cache_and_library">Clears every setting, cache and library record, then restarts Orion. Downloaded APK files stay on disk.</string>
     <string name="about_close_developer_options">CLOSE DEVELOPER OPTIONS</string>
     <string name="about_copy_paypal">Copy PayPal</string>
