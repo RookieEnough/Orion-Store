@@ -85,7 +85,9 @@ fun MyAppsTab(vm: MainViewModel, padding: PaddingValues) {
     val query = vm.libraryQuery
     var unmanagedOpen by rememberSaveable { mutableStateOf(false) }
     val updateIds = remember(vm.updates) { vm.updates.map { it.id }.toSet() }
-    val rows = remember(d, s, updateIds) { buildMyAppsRows(vm.allApps(), s, d, updateIds) }
+    // The Relay catalog is part of My Apps too: a Relay-only install belongs here, and an app the catalog also carries
+    // keeps one row with the Relay icon and category instead of two competing entries.
+    val rows = remember(d, s, updateIds, vm.shizuCache, vm.shizuDetailVersion, vm.relayPrepared) { buildMyAppsRows(vm.myAppsUniverse(), s, d, updateIds) }
     val hiddenAppsList = remember(s.hiddenApps, d.apps, vm.lookup) { s.hiddenApps.sorted().mapNotNull { id -> vm.findAnyApp(id) } }
     val pending = remember(rows) { rows.filter { it.hasUpdate && it.status != "downloading" } }
     val visible = remember(rows, pageFilter, query) { rows.filter { it.matches(pageFilter) && it.matchesQuery(query) } }

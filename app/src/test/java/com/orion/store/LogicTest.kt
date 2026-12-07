@@ -3,6 +3,7 @@ package com.orion.store
 import com.orion.store.data.*
 import com.orion.store.platform.ApkInsights
 import com.orion.store.platform.AppTracker
+import com.orion.store.platform.PkgInfo
 import com.orion.store.platform.Verifier
 import com.orion.store.ui.bundleIssueBody
 import com.orion.store.ui.cleanPermName
@@ -310,6 +311,196 @@ class LogicTest {
         assertTrue(isProfane("b4d guy", listOf("bad")))
         assertFalse(isProfane("good", listOf("bad")))
         assertEquals("FINE LOCATION", cleanPermName("android.permission.ACCESS_FINE_LOCATION"))
+    }
+
+    @Test fun anOlderBuildIsNeverOfferedAsAnUpdate() {
+        // The catalog/Orbit listing still names 3.5.5 while the phone runs 3.5.6. A versionCode on that older option used to
+        // flip it into an update ("3.5.6 -> 3.5.5").
+        val app = AppItem(
+            id = "orion-store", name = "Orion Store", packageName = "com.orion.store", latestVersion = "3.5.5",
+            availableVersions = listOf(
+                VersionOption("Stable", "3.5.5", "2026-12-01T00:00:00Z", listOf(AppVariant("Universal", "https://x/orion.apk", 100L, "orion.apk")), tag = "v3.5.5", versionCode = 48L),
+            ),
+        )
+        val s = Settings(installedVersions = mapOf("orion-store" to "3.5.6"))
+        val pkg = mapOf("com.orion.store" to PkgInfo(installed = true, version = "3.5.6", versionCode = 47L, lastUpdateTime = 1_000L))
+        assertFalse(hasAvailableUpdateForSettings(app, s, installedPkgs = pkg))
+        assertEquals(emptyList<AppItem>(), availableUpdates(listOf(app), s, 1L, pkg))
+        // Same verdict with a recorded build in place
+        val withBuild = s.copy(installedBuilds = mapOf("orion-store" to InstalledBuild("3.5.6", "3.5.6", "", lastUpdateTime = 2_000L)))
+        assertFalse(hasAvailableUpdateForSettings(app, withBuild, installedPkgs = pkg))
+        // A newer build is still an update
+        assertTrue(hasAvailableUpdateForSettings(app.copy(availableVersions = listOf(app.availableVersions.first().copy(version = "3.5.7", tag = "v3.5.7"))), s))
+    }
+
+    @Test fun secondaryApksAreNeverRecommended() {
+        // Cromite's Hide extra APKs drawer listed arm64_SystemWebView.apk with the blue Recommended badge, because the
+        // architecture check ran on the filtered-out files too. Secondary files keep the compatibility hint only.
+        assertEquals(true to true, archCompat("ARMv8a", "ARMv8a", listOf("arm64-v8a")))
+        assertEquals(true to false, secondaryArchCompat("ARMv8a", "ARMv8a", listOf("arm64-v8a")))
+        assertEquals(true to false, secondaryArchCompat("Universal", "Unknown", emptyList()))
+        // The compatibility half is untouched, so "May not be compatible" still shows for a foreign architecture
+        assertEquals(false to false, secondaryArchCompat("x86", "ARMv8a", listOf("arm64-v8a")))
+        assertEquals(archCompat("ARMv7a", "ARMv8a", emptyList()).first, secondaryArchCompat("ARMv7a", "ARMv8a", emptyList()).first)
+    }
+
+    @Test fun everyRegexLiteralCompilesOnAndroidsStricterEngine() {
+        // Android compiles patterns with ICU, which rejects a bare `}` (desktop java.util.regex tolerates it). One such
+        // pattern threw PatternSyntaxException from a file's class initialiser, which surfaced as "could not auto-detect
+        // repo metadata" on every device, and then as a crash. Robolectric cannot reproduce it, so audit the sources.
+        val root = listOf(java.io.File("src/main/java"), java.io.File("app/src/main/java")).firstOrNull { it.isDirectory }
+            ?: return // run from a directory without sources: nothing to check
+        val literal = Regex("Regex\\(\\s*\"\"\"(?:.|\\n)*?\"\"\"|Regex\\(\"[^\"\\n]*\"\\)")
+        val bad = mutableListOf<String>()
+        root.walkTopDown().filter { it.extension == "kt" }.forEach { f ->
+            val text = f.readText()
+            literal.findAll(text).forEach { m ->
+                var body = m.value
+                    .removePrefix("Regex(").trim()
+                    .removeSurrounding("\"\"\"")
+                    .removeSuffix(")")
+                body = body.removeSurrounding("\"")
+                // Kotlin ${...} templates are code, not pattern text
+                var probe = body
+                var guard = 0
+                while (probe.contains("\${") && guard++ < 50) {
+                    val start = probe.indexOf("\${")
+                    var depth = 0; var j = start + 1; var end = -1
+                    while (j < probe.length) {
+                        if (probe[j] == '{') depth++
+                        else if (probe[j] == '}') { depth--; if (depth == 0) { end = j; break } }
+                        j++
+                    }
+                    if (end < 0) break
+                    probe = probe.substring(0, start) + "T" + probe.substring(end + 1)
+                }
+                var i = 0
+                // `\p{L}` / `\P{Lu}` are legal: their braces are part of a Unicode property reference, not a quantifier.
+                val props = Regex("""\\\\?[pP]\{[^}]*\}""").findAll(probe).map { it.range }.toList()
+                while (i < probe.length) {
+                    val c = probe[i]
+                    if (c == '\\') { i += 2; continue }
+                    if (props.any { i in it }) { i++; continue }
+                    if (c == '{' && !Regex("""^\{\d+(,\d*)?\}""").containsMatchIn(probe.substring(i))) { bad += "${f.name}: $body"; break }
+                    if (c == '}' && !Regex("""\{\d+(,\d*)?$""").containsMatchIn(probe.substring(0, i))) { bad += "${f.name}: $body"; break }
+                    i++
+                }
+            }
+        }
+        assertTrue("Bare braces break Android's ICUs regex engine: $bad", bad.isEmpty())
+    }
+
+    @Test fun detectFailureReasonUnwrapsLinkageErrors() {
+        // ExceptionInInitializerError carries no message; the class that actually failed is in its cause.
+        val core = IllegalStateException("boom")
+        val wrapped = ExceptionInInitializerError(core)
+        assertEquals("ExceptionInInitializerError <- IllegalStateException: boom", detectFailureReason(wrapped))
+        assertEquals("IllegalStateException: boom", detectFailureReason(core))
+        assertTrue(detectFailureReason(OutOfMemoryError()).startsWith("OutOfMemoryError"))
+    }
+
+    @Test fun packageDetectionResolvesVariablesAndInterpolation() {
+        // Many repos write `namespace = SOME_CONSTANT` or `applicationId = "$base.android"`. Detection used to see only
+        // quoted literals, so those repos came back with no package at all.
+        val kts = """
+            android {
+                namespace = MY_APP_ID
+                defaultConfig {
+                    applicationId = "${'$'}baseSuffix.android.gms"
+                }
+            }
+        """.trimIndent()
+        assertEquals("org.example.app", resolveGradleNamespace(kts, mapOf("MY_APP_ID" to "org.example.app")))
+        assertEquals("app.revanced.android.gms", resolveGradleApplicationId(kts, mapOf("baseSuffix" to "app.revanced")))
+        // Unresolvable identifiers stay unresolved instead of inventing a package
+        assertNull(resolveGradleNamespace("namespace = UNKNOWN_ID", emptyMap()))
+        // Literal forms keep working
+        assertEquals("com.plain.app", resolveGradleApplicationId("""applicationId "com.plain.app""""))
+        // `applicationIdSuffix` is not mistaken for `applicationId`
+        assertNull(resolveGradleApplicationId("""applicationIdSuffix = ".debug""""))
+    }
+
+    @Test fun sameVersionRebuildRowComesOnlyFromAConfirmedVerdict() {
+        // Patched builds keep the same version name, so a rebuild row is decided purely by release dates. That verdict is
+        // made once from upstream data and published as-is, so mirror writes or screen re-warms cannot make it flash.
+        val patched = AppItem(
+            id = "youtube-morphe", name = "YouTube Morphe", packageName = "app.morphe.android.youtube",
+            gitlabRepo = "Grininja/community-builds", latestVersion = "21.30.216",
+            availableVersions = listOf(
+                VersionOption("Stable", "21.30.216", "2026-12-06T00:00:00Z",
+                    listOf(AppVariant("Universal", "https://x/a.apk", 100L, "a.apk", date = "2026-12-06T00:00:00Z")), tag = "v21.30.216"),
+            ),
+        )
+        val s = Settings(
+            installedVersions = mapOf("youtube-morphe" to "21.30.216"), enableRebuildDateCheck = true,
+            installedBuilds = mapOf("youtube-morphe" to InstalledBuild("21.30.216", "21.30.216", "2026-12-01T00:00:00Z", lastUpdateTime = 1_000L)),
+        )
+        assertTrue(hasAvailableUpdateForSettings(patched, s))
+        val inst = s.installedVersions.getValue("youtube-morphe")
+        val stamp = installedBuildStamp(s.installedBuilds["youtube-morphe"])
+        // No verdict yet (data came from a mirror): nothing is shown
+        assertEquals(emptyList<AppItem>(), availableUpdates(listOf(patched), s, 1L))
+        // Confirmed rebuild for the build on the phone: the row is shown
+        val yes = mapOf("youtube-morphe" to RebuildVerdict(inst, stamp, true))
+        assertEquals(listOf("youtube-morphe"), availableUpdates(listOf(patched), s, 1L, rebuildVerdicts = yes).map { it.id })
+        // A verdict made for a different installed build no longer applies
+        assertEquals(emptyList<AppItem>(), availableUpdates(listOf(patched), s, 1L, rebuildVerdicts = mapOf("youtube-morphe" to RebuildVerdict("21.30.215", stamp, true))))
+        // And a verdict that found no newer rebuild stays quiet
+        assertEquals(emptyList<AppItem>(), availableUpdates(listOf(patched), s, 1L, rebuildVerdicts = mapOf("youtube-morphe" to RebuildVerdict(inst, stamp, false))))
+    }
+
+    @Test fun updateRowNamesTheVersionItInstalls() {
+        // The row used to resolve its own "to" version. When the channel resolved differently at render time it printed the
+        // installed version back at the user ("3.5.5 -> 3.5.5") for an app that had a real update, and for apps listed by
+        // both Orion Library and Orbit it printed that with nothing new at all.
+        val app = AppItem(
+            id = "demo", name = "Demo", latestVersion = "2.0.0",
+            availableVersions = listOf(
+                VersionOption("Beta", "2.0.0", "2026-12-01T00:00:00Z", listOf(AppVariant("Universal", "https://x/2.apk", 100L, "2.apk")), tag = "v2.0.0-beta.1"),
+                VersionOption("Stable", "1.0.0", "2026-11-01T00:00:00Z", listOf(AppVariant("Universal", "https://x/1.apk", 90L, "1.apk")), tag = "v1.0.0"),
+            ),
+        )
+        val onPre = Settings(installedVersions = mapOf("demo" to "1.0.0"), includePreReleases = true, stableOnly = false)
+        assertEquals("Beta", onPre.streamFor(app))
+        assertEquals("2.0.0-beta.1", offeredUpdateVersion(app, onPre))
+        assertTrue(hasAvailableUpdateForSettings(app, onPre))
+        // Stable only: the row names the stable build, never the installed one by accident
+        val stableOnly = onPre.copy(includePreReleases = false, stableOnly = true)
+        assertEquals("1.0.0", offeredUpdateVersion(app, stableOnly))
+        assertFalse(hasAvailableUpdateForSettings(app, stableOnly))
+    }
+
+    @Test fun latestVersionIsAnchoredToReleaseDatesNotVersionNumbers() {
+        // AppWatcher numbers its 2018 prerelease 1.23 while the current line is 1.7.x, and only the newest release (1.7.0)
+        // ships an .aab, so the newest installable build is 1.4.7. Ranking by number offered the 2018 build as "latest".
+        val versions = listOf(
+            VersionOption("Stable", "1.4.7", "2024-08-01T00:00:00Z", tag = "v1.4.7"),
+            VersionOption("Beta", "1.23", "2018-03-01T00:00:00Z", tag = "v1.23"),
+        )
+        assertEquals("1.4.7", newestVersionOption(versions)?.displayVersion())
+        val app = AppItem(id = "appwatcher", name = "AppWatcher", availableVersions = versions, latestVersion = "1.4.7")
+        val onCurrent = Settings(includePreReleases = true, orbitIncludePre = true, installedVersions = mapOf("appwatcher" to "1.7.0"))
+        assertEquals("Stable", onCurrent.streamFor(app))
+        assertFalse(hasAvailableUpdateForSettings(app, onCurrent))
+        // A real update is still offered to someone on an older build
+        assertTrue(hasAvailableUpdateForSettings(app, onCurrent.copy(installedVersions = mapOf("appwatcher" to "1.4.6"))))
+    }
+
+    @Test fun relayCatalogTwinsMergeIntoOneMyAppsRow() {
+        // A Relay build of an app the catalog also lists must not become a second entry: one row, the Relay icon and
+        // category, with the catalog entry keeping install/update state. Relay-only apps join My Apps as themselves.
+        val catalogApp = AppItem(id = "shizucallrecorder", name = "ShizuCallRecorder", packageName = "com.kitsumed.shizucallrecorder", category = "Utility", icon = "https://x/black.png")
+        val relayTwin = AppItem(id = "shizu:kitsumed/ShizuCallRecorder", name = "ShizuCallRecorder", packageName = "com.kitsumed.shizucallrecorder", category = "Communication", icon = "https://x/green.png", shizukuUsage = "root")
+        val relayOnly = AppItem(id = "shizu:d4rken-org/porter", name = "Porter", packageName = "d4rken.porter", category = "Shizuku implementations", icon = "https://x/porter.png")
+        val merged = mergeCatalogTwins(listOf(catalogApp), listOf(relayTwin, relayOnly))
+        assertEquals(listOf("shizucallrecorder", "shizu:d4rken-org/porter"), merged.map { it.id })
+        val row = merged.first()
+        assertEquals("https://x/green.png", row.icon)
+        assertEquals("Communication", row.category)
+        assertEquals("root", row.shizukuUsage)
+        assertEquals("com.kitsumed.shizucallrecorder", row.packageName)
+        // No Relay data: the catalog is handed back untouched
+        assertEquals(listOf(catalogApp), mergeCatalogTwins(listOf(catalogApp), emptyList()))
     }
 
     @Test fun betaInstallIsNotAnUpdateFromStable() {
@@ -1546,12 +1737,12 @@ class LogicTest {
         assertEquals("2026-12-04T18:00:00Z", committed.build.releaseDate)
         assertFalse(hasAvailableUpdate(morphe, "21.30.216", "Stable", committed.build))
 
-        // Fallback when releaseDate is blank + 1-day clock skew backward: matching apkSize short-circuits to false
+        // No recorded release date: nothing to compare against, so the build counts as up to date. Guessing from APK size
+        // or install time used to flag rebuilds that were not there, and those rows stuck around.
         val remoteEpoch = parseReleaseEpochMs("2026-12-04T18:00:00Z")
         val skewedTime = remoteEpoch - 86_400_000L
         assertFalse(hasAvailableUpdate(morphe, "21.30.216", "Stable", InstalledBuild("21.30.216", "21.30.216", "", skewedTime), installedLastUpdateTime = skewedTime, installedApkSize = 144_000_000L))
-        // Without size match: lastUpdateTime older by >10m triggers fallback rebuild flag, newer within 10m stays quiet
-        assertTrue(hasAvailableUpdate(morphe, "21.30.216", "Stable", InstalledBuild("21.30.216", "21.30.216", "", skewedTime), installedLastUpdateTime = skewedTime, installedApkSize = 140_000_000L))
+        assertFalse(hasAvailableUpdate(morphe, "21.30.216", "Stable", InstalledBuild("21.30.216", "21.30.216", "", skewedTime), installedLastUpdateTime = skewedTime, installedApkSize = 140_000_000L))
         assertFalse(hasAvailableUpdate(morphe, "21.30.216", "Stable", InstalledBuild("21.30.216", "21.30.216", "", remoteEpoch - 60_000L), installedLastUpdateTime = remoteEpoch - 60_000L, installedApkSize = 140_000_000L))
     }
 
@@ -1569,9 +1760,10 @@ class LogicTest {
         // Re-uploading Universal does not falsely flag an installed ARMv8a variant
         assertFalse(hasAvailableUpdate(multiVarApp, "2.0.0", "Stable", armBuild, deviceArch = "Universal"))
 
-        // Listing B's build never inherits Listing A's recorded sourceAppId
+        // Listing B never inherits Listing A's recorded release date, so it has no date to compare and stays quiet: the
+        // same package is already installed, and claiming a rebuild for the twin listing was a phantom update.
         val listingB = multiVarApp.copy(id = "listing-b")
-        assertTrue(hasAvailableUpdate(listingB, "2.0.0", "Stable", armBuild.copy(lastUpdateTime = 1_000L), installedLastUpdateTime = 1_000L))
+        assertFalse(hasAvailableUpdate(listingB, "2.0.0", "Stable", armBuild.copy(lastUpdateTime = 1_000L), installedLastUpdateTime = 1_000L))
 
         // Foreign store guard suppresses unowned Play Store installs while allowing local/ADB installers
         assertTrue(isForeignStoreManagedPatchedBuild(multiVarApp, "com.android.vending", null))
@@ -1695,6 +1887,92 @@ class LogicTest {
         assertEquals("ARMv8a", processed.variants.first().arch)
         assertEquals("arm64_ChromePublic.apk", processed.variants.first().name)
         assertEquals(CatalogProcessor.formatSize(320_000_000L), processed.size)
+    }
+
+    @Test fun sidecarAssetsAreNeverInstallable() {
+        // Issue #4164: repos publish signature/checksum files next to the APK. They carry "apk" in the
+        // name, so they used to pass the asset filter, rank as "Universal" and become the app's download
+        // link and its published size (Obtainium ships 12 of them next to 4 real APKs).
+        assertFalse(CatalogProcessor.isInstallerAsset("app-release.apk.sha256"))
+        assertFalse(CatalogProcessor.isInstallerAsset("app-release.apk.idsig"))
+        assertFalse(CatalogProcessor.isInstallerAsset("app-release.apk.sig"))
+        assertFalse(CatalogProcessor.isInstallerAsset("app-release.apk.sha256.sig"))
+        assertFalse(CatalogProcessor.isInstallerAsset("output-metadata.json"))
+        assertFalse(CatalogProcessor.isInstallerAsset(null, "https://x/app-release.apk.md5"))
+        assertTrue(CatalogProcessor.isInstallerAsset("app-release.apk"))
+        assertTrue(CatalogProcessor.isInstallerAsset("bundle.xapk"))
+        assertFalse(CatalogProcessor.isInstallerAsset(""))
+        assertTrue(CatalogProcessor.isInstallerAsset(null, "https://example.org/latest/download"))
+
+        // The single JSON choke point every mirror and live API response goes through drops them, so no
+        // tier, picker or download counter can see a checksum.
+        val parsed = CatalogProcessor.releasesFrom(json.parseToJsonElement(
+            """[{"tag_name":"v1.7.5","name":"v1.7.5","prerelease":false,"published_at":"2026-11-23T19:41:54Z","assets":[
+                 {"name":"app-fdroid-release.apk.idsig","browser_download_url":"https://x/app-fdroid-release.apk.idsig","download_count":251,"size":275994},
+                 {"name":"app-fdroid-release.apk.sha256","browser_download_url":"https://x/app-fdroid-release.apk.sha256","download_count":217,"size":65},
+                 {"name":"app-fdroid-release.apk","browser_download_url":"https://x/app-fdroid-release.apk","download_count":38324,"size":92933557}]}]"""))
+        assertEquals(listOf("app-fdroid-release.apk"), parsed.single().assets.map { it.first })
+        assertEquals(38324L, parsed.single().downloads)
+
+        // A release that only carries sidecars is not a release with an installable file.
+        assertTrue(CatalogProcessor.releasesFrom(json.parseToJsonElement(
+            """[{"tag_name":"v1","assets":[{"name":"app.apk.sha256","browser_download_url":"https://x/app.apk.sha256","download_count":1,"size":65}]}]""")).isEmpty())
+    }
+
+    @Test fun checksumsNeverBecomeThePublishedDownloadLink() {
+        val rel = CatalogProcessor.Release(
+            tag = "v1.7.5", name = "v1.7.5", prerelease = false, date = "2026-11-23T19:41:54Z",
+            assets = listOf(
+                Triple("app-fdroid-release.apk.idsig", "https://x/app-fdroid-release.apk.idsig", 275_994L),
+                Triple("app-fdroid-release.apk.sha256", "https://x/app-fdroid-release.apk.sha256", 65L),
+                Triple("app-fdroid-release.apk", "https://x/app-fdroid-release.apk", 92_933_557L),
+            ),
+        )
+        val processed = CatalogProcessor.processItem(
+            AppItem(id = "obtainium", githubRepo = "ImranR98/Obtainium", releaseKeyword = "fdroid"),
+            mapOf("imranr98/obtainium" to listOf(rel)),
+        )
+        assertEquals(listOf("app-fdroid-release.apk"), processed.variants.map { it.name })
+        assertEquals("https://x/app-fdroid-release.apk", processed.downloadUrl)
+        assertEquals(CatalogProcessor.formatSize(92_933_557L), processed.size)
+    }
+
+    @Test fun versionPinnedReleaseKeywordFallsBackToItsStem() {
+        // Issue #4164: "nextplayer-v0.14.1" stopped matching the day upstream tagged v0.21.0, and the app
+        // answered "No downloadable release link found" while its release was perfectly healthy.
+        val rel = CatalogProcessor.Release(
+            tag = "v0.21.0", name = "v0.21.0", prerelease = false, date = "2026-11-14T16:03:53Z",
+            assets = listOf(
+                Triple("nextplayer-v0.21.0-arm64-v8a.apk", "https://x/np-arm64.apk", 20_639_817L),
+                Triple("nextplayer-v0.21.0-armeabi-v7a.apk", "https://x/np-armv7.apk", 19_393_157L),
+                Triple("nextplayer-v0.21.0-universal.apk", "https://x/np-univ.apk", 64_869_074L),
+                Triple("nextplayer-v0.21.0-x86_64.apk", "https://x/np-x64.apk", 24_791_555L),
+            ),
+        )
+        val mirror = mapOf("anilbeesetti/nextplayer" to listOf(rel))
+        val pinned = CatalogProcessor.processItem(
+            AppItem(id = "nextplayer", githubRepo = "anilbeesetti/nextplayer", releaseKeyword = "nextplayer-v0.14.1"), mirror)
+        assertEquals("0.21.0", pinned.latestVersion)
+        assertEquals("nextplayer-v0.21.0-universal.apk", pinned.variants.first().name)
+        assertEquals(CatalogProcessor.formatSize(64_869_074L), pinned.size)
+
+        // A keyword that does match is used verbatim: the stem is a fallback, never a widening.
+        val exact = CatalogProcessor.processItem(
+            AppItem(id = "nextplayer", githubRepo = "anilbeesetti/nextplayer", releaseKeyword = "arm64"), mirror)
+        assertEquals(listOf("nextplayer-v0.21.0-arm64-v8a.apk"), exact.variants.map { it.name })
+
+        // A wrong keyword with no version to drop still resolves to nothing, instead of silently offering
+        // a build that may belong to another app.
+        val wrong = CatalogProcessor.processItem(
+            AppItem(id = "nextplayer", githubRepo = "anilbeesetti/nextplayer", releaseKeyword = "phone"), mirror)
+        assertEquals("#", wrong.downloadUrl)
+        assertTrue(wrong.variants.isEmpty())
+
+        // x86_64 is a real label now and ranks below the ARM splits, so a phone still gets a phone build.
+        assertEquals("x86_64", CatalogProcessor.determineArch("nextplayer-v0.21.0-x86_64.apk"))
+        assertEquals(listOf("nextplayer-v0.21.0-universal.apk", "nextplayer-v0.21.0-arm64-v8a.apk",
+            "nextplayer-v0.21.0-armeabi-v7a.apk", "nextplayer-v0.21.0-x86_64.apk"),
+            pinned.variants.map { it.name })
     }
 
     @Test fun emptyCatalogPayloadPreservesExistingStore() {
@@ -2286,5 +2564,101 @@ class LogicTest {
 
         val emptyState = com.orion.store.ui.cardStateOf(normal, Settings(), DataState(), emptyMap())
         assertEquals(com.orion.store.ui.CardState.NONE to 0f, emptyState)
+    }
+
+    @Test fun mergeReleasesPreservesMorpheMonorepoPerFileDatesSizesAndSplitsCleanly() {
+        val shardReleases = listOf(
+            CatalogProcessor.Release(
+                tag = "latest",
+                name = "Morphe APKs - 2026-12-06 15:29",
+                prerelease = false,
+                date = "2026-12-03T06:30:15Z",
+                assets = listOf(Triple("youtube-universal-morphe-v21.30.216.apk", "https://gl/latest/youtube-universal-morphe-v21.30.216.apk", 144_452_459L)),
+            ),
+            CatalogProcessor.Release(
+                tag = "latest",
+                name = "Morphe APKs - 2026-12-06 15:29",
+                prerelease = false,
+                date = "2026-12-06T15:28:52Z",
+                assets = listOf(Triple("youtube-universal-morphe-v21.23.492.apk", "https://gl/latest/youtube-universal-morphe-v21.23.492.apk", 140_796_272L)),
+            ),
+            CatalogProcessor.Release(
+                tag = "latest",
+                name = "Morphe APKs - 2026-12-06 15:29",
+                prerelease = false,
+                date = "2026-12-06T15:28:47Z",
+                assets = listOf(
+                    Triple("youtube-music-arm64-v8a-morphe-v9.35.54.apk", "https://gl/latest/youtube-music-arm64-v8a-morphe-v9.35.54.apk", 76_506_833L),
+                    Triple("youtube-music-armeabi-v7a-morphe-v9.35.54.apk", "https://gl/latest/youtube-music-armeabi-v7a-morphe-v9.35.54.apk", 64_493_309L),
+                ),
+            ),
+            CatalogProcessor.Release(
+                tag = "latest",
+                name = "Morphe APKs - 2026-12-06 15:29",
+                prerelease = false,
+                date = "2026-11-28T11:14:34Z",
+                assets = listOf(Triple("twitch-universal-morphe-patches-v13.0.0.2.apk", "https://gl/latest/twitch-universal-morphe-patches-v13.0.0.2.apk", 57_576_478L)),
+            ),
+        )
+        // Raw GitLab /releases payload carries the frozen creation timestamp (2026-11-28) and null asset sizes
+        val rawGitlabLive = listOf(
+            CatalogProcessor.Release(
+                tag = "latest",
+                name = "Morphe APKs - 2026-12-06 15:29",
+                prerelease = false,
+                date = "2026-11-28T10:23:37Z",
+                assets = listOf(
+                    Triple("youtube-universal-morphe-v21.23.492.apk", "https://gl/latest/youtube-universal-morphe-v21.23.492.apk", null),
+                    Triple("youtube-universal-morphe-v21.30.216.apk", "https://gl/latest/youtube-universal-morphe-v21.30.216.apk", null),
+                    Triple("youtube-music-arm64-v8a-morphe-v9.35.54.apk", "https://gl/latest/youtube-music-arm64-v8a-morphe-v9.35.54.apk", null),
+                    Triple("youtube-music-armeabi-v7a-morphe-v9.35.54.apk", "https://gl/latest/youtube-music-armeabi-v7a-morphe-v9.35.54.apk", null),
+                    Triple("twitch-universal-morphe-patches-v13.0.0.2.apk", "https://gl/latest/twitch-universal-morphe-patches-v13.0.0.2.apk", null),
+                ),
+            )
+        )
+        val merged = CatalogProcessor.mergeReleases(rawGitlabLive, shardReleases)
+        val ytBase = AppItem(
+            id = "youtube-revanced",
+            name = "YouTube Morphe",
+            repoUrl = "https://gitlab.com/Grininja/community-builds",
+            gitlabRepo = "Grininja/community-builds",
+            releaseKeyword = "youtube-universal",
+            packageName = "app.morphe.android.youtube",
+        )
+        val musicBase = AppItem(
+            id = "yt-music-revanced",
+            name = "YT Music Morphe",
+            repoUrl = "https://gitlab.com/Grininja/community-builds",
+            gitlabRepo = "Grininja/community-builds",
+            releaseKeyword = "music",
+            packageName = "app.morphe.android.apps.youtube.music",
+        )
+        val ytItem = CatalogProcessor.processItem(ytBase, mapOf("grininja/community-builds" to merged))
+        val musicItem = CatalogProcessor.processItem(musicBase, mapOf("grininja/community-builds" to merged))
+
+        // Highest version (21.30.216) remains selected with its preserved Dec 03 date (not overwritten to Nov 28)
+        assertEquals("21.30.216", ytItem.version)
+        assertTrue(ytItem.availableVersions.single().date.startsWith("2026-12-03"))
+        assertEquals(144_452_459L, ytItem.variants.single().size)
+
+        // YT Music keeps both arch APKs grouped with Dec 06 date
+        assertEquals("9.35.54", musicItem.version)
+        assertEquals(2, musicItem.variants.size)
+        assertTrue(musicItem.availableVersions.single().date.startsWith("2026-12-06"))
+
+        // Existing install from Dec 01 MUST still see updates after upstream sync
+        val settings = Settings(
+            installedVersions = mapOf(ytItem.id to "21.30.216", musicItem.id to "9.35.54"),
+            installedBuilds = mapOf(
+                ytItem.id to InstalledBuild("21.30.216", "21.30.216", "2026-12-01T00:00:00Z", sourceAppId = ytItem.id),
+                musicItem.id to InstalledBuild("9.35.54", "9.35.54", "2026-12-04T00:00:00Z", sourceAppId = musicItem.id),
+            ),
+        )
+        val verdicts = listOf(ytItem, musicItem).associate { a ->
+            val inst = settings.installedVersions.getValue(a.id)
+            a.id to RebuildVerdict(inst, installedBuildStamp(settings.installedBuilds[a.id]), true)
+        }
+        val updates = availableUpdates(listOf(ytItem, musicItem), settings, 1000L, rebuildVerdicts = verdicts)
+        assertEquals(listOf("youtube-revanced", "yt-music-revanced"), updates.map { it.id })
     }
 }

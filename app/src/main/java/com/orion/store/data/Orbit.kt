@@ -372,7 +372,7 @@ object Orbit {
         }
         OrbitSource.GITLAB -> repoPath(o.url)!!.let { r ->
             withPublicFallback(gitlabAuth(resolveTokenForUrl(o.url, tokens, o.token))) { h ->
-                gitlab(json.parseToJsonElement(GitlabPace.text("https://${r.domain}/api/v4/projects/${enc(r.repoPath)}/releases?per_page=10", h)), releases(o), o.trackOnly)
+                gitlabReleases(r.domain.orEmpty().ifBlank { "gitlab.com" }, r.repoPath, h, releases(o), o.trackOnly)
             }
         }
         OrbitSource.FDROID -> {
@@ -399,8 +399,138 @@ object Orbit {
 
     private fun JsonObject.str(k: String) = (get(k) as? JsonPrimitive)?.contentOrNull.orEmpty()
 
+    private val GITLAB_GENERIC_PACKAGE_RE = Regex("""/packages/generic/([^/]+)/([^/]+)/([^/?#]+)""")
+    private val gitlabPkgIdCache = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val gitlabPkgFilesCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String?, Map<String, Pair<Long?, String>>>>()
+
+    /** Fetches GitLab releases and enriches generic-package APK links with real per-file `created_at` dates and byte sizes. */
+    private suspend fun gitlabReleases(
+        domain: String,
+        repoPath: String,
+        headers: Map<String, String>,
+        allowZip: Boolean,
+        allowEmptyAssets: Boolean,
+    ): List<CatalogProcessor.Release> {
+        val base = "https://$domain/api/v4/projects/${enc(repoPath)}"
+        val relUrl = "$base/releases?per_page=10"
+        val cacheKey = "gl:$domain:${repoPath.lowercase()}:$allowZip:$allowEmptyAssets"
+        val cached = feedCache[cacheKey]
+        val cond = GitlabPace.textConditional(relUrl, etag = cached?.etag, lastModified = cached?.lastModified, extra = headers)
+        val baseReleases = if (cond.notModified && cached != null) {
+            val cachedParsed = cached.releases.map { it.toRelease() }
+            val hasGeneric = cachedParsed.any { r -> r.assets.any { (_, u, _) -> GITLAB_GENERIC_PACKAGE_RE.containsMatchIn(u) } }
+            if (!hasGeneric) return cachedParsed
+            cachedParsed
+        } else {
+            val parsed = gitlab(json.parseToJsonElement(cond.body), allowZip, allowEmptyAssets)
+            if (!cond.etag.isNullOrBlank() || !cond.lastModified.isNullOrBlank()) {
+                putFeedCache(cacheKey, CachedFeedEntry(cond.etag, cond.lastModified, System.currentTimeMillis(), parsed.map { it.toDto() }))
+            }
+            parsed
+        }
+        val genericCoords = LinkedHashSet<Pair<String, String>>()
+        for (r in baseReleases) {
+            for ((_, u, _) in r.assets) {
+                val m = GITLAB_GENERIC_PACKAGE_RE.find(u) ?: continue
+                val pkgName = runCatching { java.net.URLDecoder.decode(m.groupValues[1], "UTF-8") }.getOrDefault(m.groupValues[1])
+                val pkgVer = runCatching { java.net.URLDecoder.decode(m.groupValues[2], "UTF-8") }.getOrDefault(m.groupValues[2])
+                if (pkgName.isNotEmpty() && pkgVer.isNotEmpty()) genericCoords += pkgName to pkgVer
+            }
+        }
+        if (genericCoords.isEmpty()) return baseReleases
+
+        val fileMetaByName = HashMap<String, Pair<Long?, String>>()
+        for ((pkgName, pkgVer) in genericCoords.take(4)) {
+            val idKey = "$domain|${repoPath.lowercase()}|$pkgName|$pkgVer"
+            val pkgId = gitlabPkgIdCache[idKey] ?: runCatching {
+                val pkgsJson = GitlabPace.text(
+                    "$base/packages?package_type=generic&package_name=${enc(pkgName)}&package_version=${enc(pkgVer)}&per_page=20",
+                    headers,
+                )
+                (json.parseToJsonElement(pkgsJson) as? JsonArray)
+                    ?.firstOrNull()
+                    ?.let { (it as? JsonObject)?.get("id") as? JsonPrimitive }
+                    ?.longOrNull
+                    ?.also { gitlabPkgIdCache[idKey] = it }
+            }.getOrNull() ?: continue
+
+            for (page in 1..6) {
+                val filesUrl = "$base/packages/$pkgId/package_files?per_page=100&page=$page"
+                val pageKey = "$idKey|$page"
+                val cachedPage = gitlabPkgFilesCache[pageKey]
+                val pageCond = runCatching {
+                    GitlabPace.textConditional(filesUrl, etag = cachedPage?.first, extra = headers)
+                }.getOrNull() ?: break
+                val pageMap = if (pageCond.notModified && cachedPage != null) {
+                    cachedPage.second
+                } else {
+                    val arr = runCatching { json.parseToJsonElement(pageCond.body) as? JsonArray }.getOrNull() ?: break
+                    val decoded = LinkedHashMap<String, Pair<Long?, String>>(arr.size)
+                    for (e in arr) {
+                        val fo = e as? JsonObject ?: continue
+                        val fn = fo.str("file_name")
+                        if (fn.isEmpty()) continue
+                        val sz = (fo["size"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }
+                        val created = fo.str("created_at")
+                        decoded[fn] = sz to created
+                    }
+                    gitlabPkgFilesCache[pageKey] = pageCond.etag to decoded
+                    decoded
+                }
+                pageMap.forEach { (fn, meta) ->
+                    fileMetaByName[fn] = meta
+                    fileMetaByName[fn.lowercase()] = meta
+                }
+                if (pageMap.size < 100) break
+            }
+        }
+        if (fileMetaByName.isEmpty()) return baseReleases
+
+        return baseReleases.flatMap { r ->
+            val assetDates = HashMap<String, String>(r.assetDates)
+            var updatedAny = false
+            val enrichedAssets = r.assets.map { (n, u, s) ->
+                val urlName = GITLAB_GENERIC_PACKAGE_RE.find(u)?.groupValues?.getOrNull(3)?.let {
+                    runCatching { java.net.URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") }.getOrDefault(it)
+                }.orEmpty()
+                val meta = fileMetaByName[urlName]
+                    ?: fileMetaByName[urlName.lowercase()]
+                    ?: fileMetaByName[n]
+                    ?: fileMetaByName[n.lowercase()]
+                if (meta != null) {
+                    updatedAny = true
+                    val (sz, created) = meta
+                    if (created.isNotEmpty()) {
+                        if (u.isNotEmpty()) assetDates[u] = created
+                        if (n.isNotEmpty()) assetDates[n] = created
+                    }
+                    Triple(n, u, s ?: sz)
+                } else {
+                    Triple(n, u, s)
+                }
+            }
+            if (!updatedAny) listOf(r)
+            else {
+                val enriched = CatalogProcessor.Release(
+                    tag = r.tag,
+                    name = r.name,
+                    prerelease = r.prerelease,
+                    date = r.date,
+                    assets = enrichedAssets,
+                    downloads = r.downloads,
+                    channel = r.channel,
+                    notes = r.notes,
+                    id = r.id,
+                    assetDates = assetDates,
+                    assetIds = r.assetIds,
+                )
+                CatalogProcessor.splitMonorepoRelease(enriched, alwaysSplitWhenMultiGroup = true)
+            }
+        }
+    }
+
     /** GitLab keeps release files as links, often pointing at the package registry or job artifacts. */
-    private fun gitlab(root: JsonElement, allowZip: Boolean = false, allowEmptyAssets: Boolean = false) = (root as? JsonArray).orEmpty().mapNotNull { r ->
+    internal fun gitlab(root: JsonElement, allowZip: Boolean = false, allowEmptyAssets: Boolean = false) = (root as? JsonArray).orEmpty().mapNotNull { r ->
         val o = r as? JsonObject ?: return@mapNotNull null
         val links = ((o["assets"] as? JsonObject)?.get("links") as? JsonArray).orEmpty().mapNotNull { l ->
             val lo = l as? JsonObject ?: return@mapNotNull null
@@ -573,7 +703,7 @@ object Orbit {
                             .append("\", name: \"").append(parts[1]).append("\") { ")
                             .append("releases(first: 6, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ")
                             .append("tagName name isPrerelease isDraft publishedAt createdAt ")
-                            .append("releaseAssets(first: 20) { nodes { name downloadUrl size updatedAt } } } } } ")
+                            .append("releaseAssets(first: 50) { nodes { name downloadUrl size updatedAt } } } } } ")
                     }
                     append("}")
                 }

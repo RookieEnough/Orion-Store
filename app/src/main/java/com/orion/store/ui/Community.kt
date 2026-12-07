@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.PathEffect
 import androidx.activity.compose.BackHandler
 import android.app.Activity
+import android.util.Log
 import android.content.Context
 import android.content.ContextWrapper
 import android.net.ConnectivityManager
@@ -1040,7 +1041,11 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
     val id = slugId(f.name).let { if (it in takenIds) "$it-${platform.lowercase()}" else it }
     val cooldown = 180 - min(s.submissionCount * 15, 150)
     val lvl = Xp.level(Xp.total(s, LocalD.current.appLibrary.size)); val rank = stringResource(R.string.community_lvl, lvl, Xp.title(lvl)); val rankIcon = Sym.MilitaryTech
-    val source = remember(f.repoUrl, f.mode, platform) { if (repoForm && (tv || f.mode == "manual") && f.repoUrl.isNotBlank()) parseRepoSource(f.repoUrl) else null }
+    // Parsing the link must not be able to take the screen down with it: a class-initialisation or linkage error here
+    // would throw during composition, where nothing can catch it and the app dies on paste.
+    val source = remember(f.repoUrl, f.mode, platform) {
+        if (repoForm && (tv || f.mode == "manual") && f.repoUrl.isNotBlank()) runCatching { parseRepoSource(f.repoUrl) }.getOrNull() else null
+    }
     var lastKey by remember { mutableStateOf("") }
     LaunchedEffect(source) {
         val src = source ?: run { lastKey = ""; if (f.autoStatus != "idle") f = f.clearAuto(); return@LaunchedEffect }
@@ -1048,6 +1053,9 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
         if (lastKey.isNotEmpty()) { f = f.clearAuto(); lastKey = "" }
         f = f.copy(autoStatus = "loading", autoMsg = ctx.getString(R.string.community_detecting_description_package_name_icon_and_screenshots))
         delay(650)
+        // Everything below runs inside a coroutine: an uncaught Throwable (including a linkage Error) crashes the app
+        // instead of reporting anything, so the whole job is guarded and cancellation is passed through untouched.
+        try {
         runCatching { detectRepo(src, s.orbitTokens(), preferTv = tv) }.onSuccess { d ->
             lastKey = key
             val p = f
@@ -1065,8 +1073,34 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
                 keyword = if (d.releaseHint != null && (!p.manualKeyword || p.keyword == p.autoKeyword)) d.releaseHint else if (d.releaseHint == null && p.autoKeyword.isNotEmpty() && p.keyword == p.autoKeyword) "apk" else p.keyword,
                 autoKeyword = d.releaseHint.orEmpty(),
                 topics = d.topics, autoName = d.name ?: p.autoName, autoDesc = d.description ?: p.autoDesc, autoPkg = d.packageName ?: p.autoPkg,
-                autoStatus = if (d.packageName != null || d.description != null || d.icon != null || d.shots.isNotEmpty()) "success" else "error", autoMsg = autofillMessage(ctx, d))
-        }.onFailure { f = f.copy(autoStatus = "error", autoMsg = ctx.getString(R.string.community_could_not_auto_detect_repo_metadata)) }
+                // Any answer from the repo counts as a result: the name and author alone are already filled in. A host that
+                // is throttling this address says so specifically, because "could not auto-detect" sent people looking for
+                // a broken link when the link was fine.
+                autoStatus = if (d.reached) "success" else "error",
+                autoMsg = if (!d.reached && d.blocked) ctx.getString(R.string.community_host_is_limiting_requests) else autofillMessage(ctx, d))
+        }.onFailure { e ->
+            // Never leave the form empty because a request failed: the link alone names the app and its author, and the
+            // reason is shown so a throttled host or a typo is obvious instead of hidden behind one generic sentence.
+            Log.w("OrionDetect", "auto-detect failed for ${src.provider}/${src.repoPath}", e)
+            val reason = com.orion.store.data.detectFailureReason(e)
+            val p = f
+            val label = runCatching { com.orion.store.data.humanizeRepoName(src.repo) }.getOrDefault(src.repo)
+            f = p.copy(
+                name = if (p.name.isEmpty() || p.name == p.autoName) label else p.name,
+                author = if (p.author.isEmpty() || p.author == p.autoAuthor) src.owner else p.author,
+                autoName = if (p.autoName.isEmpty()) label else p.autoName,
+                autoAuthor = if (p.autoAuthor.isEmpty()) src.owner else p.autoAuthor,
+                autoStatus = "error",
+                autoMsg = ctx.getString(R.string.community_detect_failed_reason, reason),
+            )
+        }
+        } catch (t: Throwable) {
+            // A linkage error (ExceptionInInitializerError and friends) is an Error, not an Exception: without this the app
+            // crashed on paste. Cancellation still propagates so the effect can be restarted normally.
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            Log.e("OrionDetect", "auto-detect aborted for ${src.provider}/${src.repoPath}", t)
+            f = f.copy(autoStatus = "error", autoMsg = ctx.getString(R.string.community_detect_failed_reason, com.orion.store.data.detectFailureReason(t)))
+        }
     }
     // Category follows the name, description and repo topics, learned from how the catalog files its apps, until the user picks one
     val apps = vm.allApps()

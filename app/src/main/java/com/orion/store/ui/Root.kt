@@ -168,18 +168,19 @@ private fun Home(vm: MainViewModel) {
                 // A top dock floats over the first row, so the content starts under it (scaled like the dock itself)
                 val dockH = 80.dp * s.bottomNavScale.coerceIn(.8f, 1.2f)
                 val inner = PaddingValues(top = top + if (topDock) dockH else 0.dp, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (bottomDock) 84.dp else 16.dp)
-                // Fade-through on effects springs: a bouncy spatial scale wobbled the whole screen. Each tab keeps its saved state (scroll, entrances) while away.
-                val fx = MaterialTheme.motionScheme.defaultEffectsSpec<Float>(); val fast = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                // Tab switches swap instantly. The fade-through used to compose and draw both screens at once, and with a
+                // grid full of artwork the incoming tab's icons loaded while the outgoing one was still on screen: that is
+                // what read as a laggy, glitchy switch. Each tab keeps its saved state (scroll, entrances) while away.
                 val saved = rememberSaveableStateHolder()
-                AnimatedContent(vm.tab, Modifier.fillMaxSize(), transitionSpec = { (fadeIn(fx) + scaleIn(fx, .98f)) togetherWith fadeOut(fast) }, label = "tab") { t ->
-                    saved.SaveableStateProvider(t.name) {
-                        when (t) {
+                Box(Modifier.fillMaxSize()) {
+                    saved.SaveableStateProvider(vm.tab.name) {
+                        when (vm.tab) {
                             Tab.MYAPPS -> MyAppsTab(vm, inner)
                             Tab.ORBIT -> OrbitTab(vm, inner)
                             Tab.SHIZU -> RelayTab(vm, inner)
                             Tab.MAGISK -> MagiskTab(vm, inner)
                             Tab.ABOUT -> AboutTab(vm, inner)
-                            else -> StoreTab(vm, t.platform ?: Platform.ANDROID, inner)
+                            else -> StoreTab(vm, vm.tab.platform ?: Platform.ANDROID, inner)
                         }
                     }
                 }

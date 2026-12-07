@@ -152,6 +152,33 @@ object CatalogProcessor {
         return if (parseReleaseEpochMs(cb) > parseReleaseEpochMs(ca)) cb else ca
     }
 
+    private val INSTALLER_EXT = Regex("""\.(?:apk|apks|xapk|apkm)$""", RegexOption.IGNORE_CASE)
+    private val NON_INSTALLER_EXT = Regex("""\.(?=[^.]*[a-z])[a-z0-9]{1,8}$""", RegexOption.IGNORE_CASE)
+
+    /** The file-name part of an asset name or URL, without query/fragment and without a GitHub-style trailing `/download`. */
+    fun assetLeaf(raw: String): String = raw.substringBefore('?').substringBefore('#').trimEnd('/')
+        .let { if (it.lowercase().endsWith("/download")) it.dropLast(9) else it }
+        .substringAfterLast('/').trim()
+
+    /**
+     * True when an asset name or URL is something that can be installed.
+     *
+     * Repos publish signature and checksum files next to the APK (`app.apk.idsig`, `app.apk.sha256`,
+     * `app.apk.sig`). They carry "apk" in the name, so the old `"apk" in name` test kept them, and a
+     * 300 B `.sha256` classified as "Universal" ranked ahead of the real splits: the app's download
+     * link and its published size became the checksum. Nothing installable is lost here -- an asset
+     * with no extension at all (a redirect link) still counts.
+     */
+    fun isInstallerAsset(raw: String?): Boolean {
+        val leaf = assetLeaf(raw.orEmpty())
+        if (leaf.isEmpty()) return false
+        return INSTALLER_EXT.containsMatchIn(leaf) || !NON_INSTALLER_EXT.containsMatchIn(leaf)
+    }
+
+    /** [name] wins when it names a file; a URL is only consulted when the asset has no name. */
+    fun isInstallerAsset(name: String?, url: String?): Boolean =
+        isInstallerAsset(name?.takeIf { it.isNotBlank() } ?: url)
+
     fun parseMirror(root: JsonElement?): Map<String, List<Release>> = (root as? JsonObject)?.mapNotNull { (k, v) -> releasesOf(v)?.let { k.lowercase() to it } }?.toMap().orEmpty()
 
     /** One repo's releases, keeping only APK assets (or ZIP modules when requested by Orbit). */
@@ -169,8 +196,8 @@ object CatalogProcessor {
                 val ao = e as? JsonObject ?: return@mapNotNull null
                 val n = (ao["name"] as? JsonPrimitive)?.contentOrNull.orEmpty(); val u = (ao["browser_download_url"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                 val count = (ao["download_count"] as? JsonPrimitive)?.longOrNull ?: 0L
-                val ln = n.lowercase(); val lu = u.lowercase()
-                val keep = ("apk" in ln || ".apk" in lu) || (allowZip && (ln.endsWith(".zip") || ".zip" in lu))
+                val ln = n.lowercase()
+                val keep = isInstallerAsset(n, u) || (allowZip && (ln.endsWith(".zip") || ".zip" in ln))
                 if (!keep) null else {
                     got += count
                     val upd = (ao["updated_at"] as? JsonPrimitive)?.contentOrNull.orEmpty()
@@ -297,7 +324,16 @@ object CatalogProcessor {
     }
 
     private fun dateMillis(d: String) = runCatching { Instant.parse(d).toEpochMilli() }.getOrElse { runCatching { LocalDate.parse(d.take(10)).toEpochDay() * 86_400_000 }.getOrDefault(0) }
-    private val ARCH_ORDER = mapOf("Universal" to 1, "ARM64" to 2, "ARMv8a" to 2, "ARMv7" to 3, "ARMv7a" to 3, "x86_64" to 4, "x86" to 5, "TV" to 6)
+    /**
+     * Rank of each architecture label when a release ships several builds. The first one wins, because
+     * `processItem` takes the app's download link and size from it -- and the data plane publishes the
+     * card's size with the same ranking (`_ARCH_ORDER` in `scripts/orion_data.py`). The two orders have
+     * to stay in step or the card's size disagrees with the picker's first entry for a second.
+     *
+     * x86 splits rank last: no phone ships them, they are emulator builds, and something has to rank
+     * above them for the card to describe a real install.
+     */
+    private val ARCH_ORDER = mapOf("Universal" to 1, "ARM64" to 2, "ARMv8a" to 2, "ARMv7" to 3, "ARMv7a" to 3, "TV" to 4, "x86_64" to 5, "x86" to 6)
     private val PKG_ID_IN_RELEASE = Regex("""(?:^|[^a-z0-9_])([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){2,})(?:$|[^a-z0-9_])""")
 
     /** Scopes multi-app repository releases (e.g. `com.akylas.documentscanner/...` vs `com.akylas.cardwallet/...`)
@@ -320,6 +356,24 @@ object CatalogProcessor {
         if (words.size <= 1) return emptyList()
         val rel = "${r.name} ${r.tag}".lowercase()
         return cands.filter { (n, u) -> val hay = "${n.lowercase()} ${uName(u)} $rel"; words.all { it in hay } }
+    }
+
+    private val TRAILING_EXT = Regex("""\.(?:apk|apks|xapk|apkm|zip)$""", RegexOption.IGNORE_CASE)
+    private val TRAILING_VERSION = Regex("""[-_. ]?v?\d+(?:[._-]\d+)*$""")
+
+    /**
+     * The keyword that pins a version (`nextplayer-v0.14.1`) stops matching the day upstream tags the
+     * next release, and the app then fails with "No downloadable release link found" although its
+     * releases are healthy -- the catalog entry looks broken, not the keyword. Retrying without the
+     * pinned version (and without a pinned file extension) heals the entry at read time, without
+     * widening the filter for keywords that do match: `youtube` in a 200-APK monorepo still matches
+     * only `youtube`.
+     */
+    private fun matchKeywordRelaxed(kw: String, cands: List<Triple<String, String, Long?>>, r: Release): List<Triple<String, String, Long?>> {
+        matchKeyword(kw, cands, r).let { if (it.isNotEmpty()) return it }
+        val stem = TRAILING_EXT.replace(kw, "").let { TRAILING_VERSION.replace(it, "") }.trim(' ', '-', '_', '.')
+        if (stem.isEmpty() || stem == kw) return emptyList()
+        return matchKeyword(stem, cands, r)
     }
 
     /** Preserves any fresher or stream-specific releases (e.g. cached/live upstream pre-releases) when a shard-only refresh omits them. */
@@ -349,16 +403,165 @@ object CatalogProcessor {
         )
     }
 
-    /** Merges two release lists (e.g. live upstream + cached shard), keeping [primary] entries on matching tags while retaining older shard history. */
+    private val MONOREPO_ROLLING_TAG = Regex("""^(?:latest|all|rolling|continuous)$""", RegexOption.IGNORE_CASE)
+    private val MONOREPO_ARCH_TOKEN = Regex("""[-_.](?:arm64-v8a|armeabi-v7a|armeabi|arm64|armv8a?|armv7a?|x86_64|x86|x64|amd64|universal|noarch)(?=[-_.])""", RegexOption.IGNORE_CASE)
+
+    private fun decodedAssetName(urlOrName: String): String =
+        runCatching { java.net.URLDecoder.decode(urlOrName.substringBefore('?').substringAfterLast('/').replace("+", "%2B"), "UTF-8") }
+            .getOrDefault(urlOrName.substringBefore('?').substringAfterLast('/'))
+            .lowercase()
+
+    /** Normalizes a rolling monorepo APK filename into `(appStem + version)` so arch variants share a release while separate apps/versions split cleanly. */
+    internal fun monorepoAssetGroupKey(fileName: String): String {
+        val clean = fileName.trim().lowercase()
+            .removeSuffix(".apk").removeSuffix(".apks").removeSuffix(".xapk").removeSuffix(".apkm").removeSuffix(".zip")
+        val noArch = MONOREPO_ARCH_TOKEN.replace(clean, "-")
+        return noArch.replace(Regex("[-_.]{2,}"), "-").trim('-', '_', '.')
+            .ifEmpty { clean }
+    }
+
+    /** Splits a rolling monorepo release that carries per-file upload timestamps into per-app/version releases matching Orion-Data shards. */
+    internal fun splitMonorepoRelease(r: Release, alwaysSplitWhenMultiGroup: Boolean = false): List<Release> {
+        if (r.assetDates.isEmpty() || r.assets.size <= 1) return listOf(r)
+        val shouldSplit = alwaysSplitWhenMultiGroup || MONOREPO_ROLLING_TAG.matches(r.tag.trim()) || r.assets.size >= 8
+        if (!shouldSplit) return listOf(r)
+        val groups = LinkedHashMap<String, MutableList<Triple<String, String, Long?>>>()
+        for (asset in r.assets) {
+            groups.getOrPut(monorepoAssetGroupKey(asset.first.ifEmpty { decodedAssetName(asset.second) })) { ArrayList() }.add(asset)
+        }
+        if (groups.size <= 1) return listOf(r)
+        return groups.values.mapIndexed { idx, list ->
+            val gDates = HashMap<String, String>(list.size * 2)
+            val gIds = HashMap<String, Long>(list.size)
+            var maxDate = ""
+            for ((n, u, _) in list) {
+                val eff = r.assetDates[u] ?: r.assetDates[n] ?: r.assetDates[decodedAssetName(u)]
+                if (!eff.isNullOrEmpty()) {
+                    if (u.isNotEmpty()) gDates[u] = eff
+                    if (n.isNotEmpty()) gDates[n] = eff
+                    maxDate = maxIsoDate(maxDate, eff)
+                }
+                val aid = r.assetIds[u] ?: r.assetIds[n]
+                if (aid != null && u.isNotEmpty()) gIds[u] = aid
+            }
+            Release(
+                tag = r.tag,
+                name = r.name,
+                prerelease = r.prerelease,
+                date = maxDate.ifEmpty { r.date },
+                assets = list,
+                downloads = if (idx == 0) r.downloads else 0L,
+                channel = r.channel,
+                notes = if (idx == 0) r.notes else null,
+                id = r.id,
+                assetDates = gDates,
+                assetIds = gIds,
+            )
+        }
+    }
+
+    /** Merges two release lists (e.g. live upstream + cached shard), keeping [primary] entries on matching tags while enriching sizes/per-file dates from [secondary] so rolling monorepo rebuilds never lose timestamps. */
     fun mergeReleases(primary: List<Release>, secondary: List<Release>): List<Release> {
         if (primary.isEmpty()) return secondary
         if (secondary.isEmpty()) return primary
-        val seenTags = primary.mapNotNullTo(HashSet()) { it.tag.trim().lowercase().ifEmpty { null } }
-        val tail = secondary.filter { r ->
-            val k = r.tag.trim().lowercase()
-            k.isEmpty() || k !in seenTags
+        val secByTag = HashMap<String, MutableList<Release>>()
+        for (s in secondary) {
+            val k = s.tag.trim().lowercase()
+            if (k.isNotEmpty()) secByTag.getOrPut(k) { ArrayList() }.add(s)
         }
-        return primary + tail
+        val out = ArrayList<Release>(primary.size + secondary.size)
+        val seenTags = HashSet<String>(primary.size)
+        for (p in primary) {
+            val k = p.tag.trim().lowercase()
+            if (k.isNotEmpty()) seenTags += k
+            val secList = if (k.isNotEmpty()) secByTag[k].orEmpty() else emptyList()
+            if (secList.isEmpty()) {
+                out += p
+                continue
+            }
+            val secByUrl = HashMap<String, Triple<Long?, String, Long?>>()
+            val secByName = HashMap<String, Triple<Long?, String, Long?>>()
+            val secExtras = ArrayList<Triple<Triple<String, String, Long?>, String, Long?>>()
+            for (sr in secList) {
+                for (a in sr.assets) {
+                    val (sn, su, ss) = a
+                    val effDate = maxIsoDate(sr.date, sr.assetDates[su] ?: sr.assetDates[sn])
+                    val aid = sr.assetIds[su] ?: sr.assetIds[sn]
+                    val meta = Triple(ss, effDate, aid)
+                    if (su.isNotEmpty()) {
+                        secByUrl[su] = meta
+                        secByName[decodedAssetName(su)] = meta
+                    }
+                    if (sn.isNotEmpty()) secByName[sn.lowercase()] = meta
+                    secExtras += Triple(a, effDate, aid)
+                }
+            }
+            val mergedDates = HashMap<String, String>(p.assetDates)
+            val mergedIds = HashMap<String, Long>(p.assetIds)
+            val seenAssetUrls = HashSet<String>(p.assets.size)
+            val seenAssetNames = HashSet<String>(p.assets.size)
+            val enrichedAssets = p.assets.map { (n, u, s) ->
+                if (u.isNotEmpty()) seenAssetUrls += u
+                if (n.isNotEmpty()) seenAssetNames += n.lowercase()
+                val dec = if (u.isNotEmpty()) decodedAssetName(u) else n.lowercase()
+                seenAssetNames += dec
+                val meta = secByUrl[u] ?: secByName[n.lowercase()] ?: secByName[dec]
+                val nextSize = s ?: meta?.first?.takeIf { it > 0L }
+                val pOwnDate = p.assetDates[u] ?: p.assetDates[n]
+                val bestDate = maxIsoDate(pOwnDate, meta?.second)
+                if (bestDate.isNotEmpty()) {
+                    if (u.isNotEmpty()) mergedDates[u] = bestDate
+                    if (n.isNotEmpty()) mergedDates[n] = bestDate
+                }
+                val bestId = p.assetIds[u] ?: meta?.third
+                if (bestId != null && u.isNotEmpty()) mergedIds[u] = bestId
+                Triple(n, u, nextSize)
+            }.toMutableList()
+
+            // Recover assets omitted if an upstream GraphQL query truncated a huge multi-app release (e.g. >50 assets)
+            if (p.assets.size >= 20) {
+                for ((extraAsset, effDate, aid) in secExtras) {
+                    val (en, eu, _) = extraAsset
+                    val dec = if (eu.isNotEmpty()) decodedAssetName(eu) else en.lowercase()
+                    if ((eu.isEmpty() || eu !in seenAssetUrls) && en.lowercase() !in seenAssetNames && dec !in seenAssetNames) {
+                        enrichedAssets += extraAsset
+                        if (eu.isNotEmpty()) seenAssetUrls += eu
+                        seenAssetNames += en.lowercase()
+                        seenAssetNames += dec
+                        if (effDate.isNotEmpty()) {
+                            if (eu.isNotEmpty()) mergedDates[eu] = effDate
+                            if (en.isNotEmpty()) mergedDates[en] = effDate
+                        }
+                        if (aid != null && eu.isNotEmpty()) mergedIds[eu] = aid
+                    }
+                }
+            }
+
+            val enrichedDate = if (mergedDates.isEmpty() && secList.size == 1) {
+                maxIsoDate(p.date, secList[0].date)
+            } else {
+                p.date
+            }
+            val enriched = Release(
+                tag = p.tag,
+                name = p.name,
+                prerelease = p.prerelease,
+                date = enrichedDate,
+                assets = enrichedAssets,
+                downloads = maxOf(p.downloads, secList.maxOfOrNull { it.downloads } ?: 0L),
+                channel = p.channel,
+                notes = p.notes ?: secList.firstNotNullOfOrNull { it.notes },
+                id = p.id ?: secList.firstNotNullOfOrNull { it.id },
+                assetDates = mergedDates,
+                assetIds = mergedIds,
+            )
+            out += splitMonorepoRelease(enriched, alwaysSplitWhenMultiGroup = secList.size > 1)
+        }
+        for (s in secondary) {
+            val k = s.tag.trim().lowercase()
+            if (k.isEmpty() || k !in seenTags) out += s
+        }
+        return out
     }
 
     fun processItem(app: AppItem, mirror: Map<String, List<Release>>): AppItem {
@@ -371,8 +574,8 @@ object CatalogProcessor {
         val kw = app.releaseKeyword?.lowercase()?.trim()?.ifEmpty { null }
         val now = Instant.now().toString()
         val versions = releases.mapNotNull { r ->
-            val cands = r.assets.filter { (n, u) -> n.lowercase().endsWith(".apk") || ".apk" in u.lowercase() || n.lowercase() == "apk" || "apk" in n.lowercase() }
-            val assets = if (kw == null) cands else matchKeyword(kw, cands, r)
+            val cands = r.assets.filter { (n, u) -> isInstallerAsset(n, u) }
+            val assets = if (kw == null) cands else matchKeywordRelaxed(kw, cands, r)
             if (assets.isEmpty()) return@mapNotNull null
             val streamAsset = assets.firstOrNull { "debug" !in it.first.lowercase() }?.first ?: assets[0].first
             val stream = r.channel ?: detectStream(streamAsset, r.tag, r.prerelease, r.name)
@@ -386,7 +589,7 @@ object CatalogProcessor {
             // multi-app monorepos (e.g. ReVanced/Morphe batch releases) are excluded so unrelated apps do not leak into the sheet.
             val secondary = if (kw != null && cands.size in (assets.size + 1)..24 && !isPatchedBuildApp(app)) {
                 val primaryUrls = assets.mapTo(HashSet()) { it.second }
-                cands.filter { it.second !in primaryUrls && (it.first.lowercase().endsWith(".apk") || ".apk" in it.second.lowercase()) }
+                cands.filter { it.second !in primaryUrls && isInstallerAsset(it.first, it.second) }
                     .map { (n, u, s) ->
                         val vDate = maxIsoDate(r.date, r.assetDates[u] ?: r.assetDates[n])
                         AppVariant(determineArch(n), u, s, n, date = vDate, id = r.assetIds[u] ?: r.assetIds[n])

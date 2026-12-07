@@ -3,7 +3,7 @@ package com.orion.store.data
 import android.content.Context
 import com.orion.store.R
 import com.orion.store.platform.PkgInfo
-
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -340,8 +340,20 @@ fun compareReleases(a: VersionOption, b: VersionOption): Int {
     return b.rawVersion().compareTo(a.rawVersion())
 }
 
-fun newestVersionOption(versions: List<VersionOption>): VersionOption? =
-    versions.sortedWith(::compareReleases).firstOrNull()
+/** The release to offer: the newest one **by release date**, with the version number only settling releases published in the
+ *  same instant. Version numbers alone are not a reliable anchor — AppWatcher numbers its 2018 prerelease 1.23 while its
+ *  current line is 1.7.x, so ranking by number offered a six-year-old build as an update, and only `.aab`-bearing releases
+ *  (invisible to Orion) can sit beyond the newest installable one. Release dates are what Obtainium anchors on for the same
+ *  reason. Options without any date fall back to version ordering. */
+fun newestVersionOption(versions: List<VersionOption>): VersionOption? {
+    if (versions.isEmpty()) return null
+    val dated = versions.filter { effectiveOptionEpochMs(it) > 0L }
+    if (dated.isEmpty()) return versions.sortedWith(::compareReleases).firstOrNull()
+    return dated.sortedWith(
+        compareByDescending<VersionOption> { effectiveOptionEpochMs(it) }
+            .thenComparator { a, b -> compareVersions(b.displayVersion(), a.displayVersion()) }
+    ).firstOrNull()
+}
 
 fun preferredVersionOption(app: AppItem, stream: String = "Stable"): VersionOption? {
     if (app.availableVersions.isEmpty()) return null
@@ -529,12 +541,17 @@ fun reconcileInstalledBuild(
             ownerAppId = existing.sourceAppId.ifBlank { null },
         )
     }
-    // External install or device restore: drop stale remote releaseDate and store current device package metadata
+    // External install or device restore: the remote release date no longer describes a build we installed, unless the same
+    // version is on the device and no other store put it there (patched rebuilds keep one version name forever, so dropping
+    // their recorded date re-armed the size/time guess and made update rows appear and then vanish).
+    val foreignInstaller = installerPkg.isNotBlank() && installerPkg in FOREIGN_STORE_INSTALLERS
+    val sameVersionOnDevice = existing != null && !foreignInstaller &&
+        (existing.versionName == freshVersion || compareVersions(existing.versionName, freshVersion) == 0)
     return ReconcileResult(
         build = InstalledBuild(
             versionName = freshVersion,
             offered = existing?.offered?.takeIf { it.isNotBlank() } ?: fallbackOffered,
-            releaseDate = "",
+            releaseDate = if (sameVersionOnDevice) existing.releaseDate else "",
             lastUpdateTime = freshLastUpdateTime,
             sourceAppId = "",
             variantKey = "",
@@ -611,6 +628,9 @@ fun hasAvailableUpdate(
     val offerOpt = target.option
     val offer = offerOpt?.version ?: app.latestVersion
     val offerCmp = offerOpt?.displayVersion() ?: offer.removePrefix("v")
+    // An older build is never an update. Without this, a release whose payload carries a higher versionCode (a rebuild of
+    // an older tag, or a listing whose number lags behind the installed one) flipped a downgrade into an "update".
+    if (isComparableVersion(offerCmp) && isComparableVersion(installed) && compareVersions(offerCmp, installed) < 0) return false
 
     val known = installedAs(app, installed, build) ?: build?.takeIf {
         it.versionName == installed || compareVersions(it.versionName, installed) == 0
@@ -626,7 +646,11 @@ fun hasAvailableUpdate(
         isComparableVersion(offerCmp) && isComparableVersion(installed) && compareVersions(offerCmp, installed) == 0
     }
 
-    if (sameVersion) {
+    // Same version either way: the catalog's own label for the installed build, or the phone's version name. The second
+    // check matters when the recorded offer is missing or disagrees, which is how a phantom "3.5.5 -> 3.5.5" row appeared
+    // for an app carried by both catalogs.
+    val sameAsInstalled = isComparableVersion(offerCmp) && isComparableVersion(installed) && compareVersions(offerCmp, installed) == 0
+    if (sameVersion || sameAsInstalled) {
         if (!enableRebuildDateCheck) return false
         if (!isPatchedBuildApp(app)) return false
         val remoteMs = parseReleaseEpochMs(target.releaseDate.ifBlank { offerOpt?.date })
@@ -635,14 +659,11 @@ fun hasAvailableUpdate(
         val ownedOrLegacy = build != null && (build.sourceAppId.isBlank() || build.sourceAppId == app.id) &&
             (build.versionName == installed || compareVersions(build.versionName, installed) == 0)
         val recordedMs = if (ownedOrLegacy) parseReleaseEpochMs(build.releaseDate) else 0L
-        if (recordedMs > 0L) {
-            return remoteMs > recordedMs + 60_000L
-        }
-        // Untracked fallback (empty releaseDate after restore, external install, or <3.5.4): short-circuit on matching single-APK byte size
-        val instSize = if (!installedIsSplit) (installedApkSize.takeIf { it > 0L } ?: build?.apkSize ?: 0L) else 0L
-        if (!installedIsSplit && target.assetSize > 0L && instSize > 0L && instSize == target.assetSize) return false
-        val instTime = installedLastUpdateTime.takeIf { it > 0L } ?: build?.lastUpdateTime ?: 0L
-        return instTime > 0L && remoteMs > instTime + 10 * 60_000L
+        // Two dates or nothing. Without a recorded release date for the build on the phone there is no way to tell a newer
+        // rebuild from the same one, and guessing from APK size or install time reported rebuilds that were not there. An
+        // unknown build therefore counts as up to date; installing it once through Orion starts the comparison working.
+        if (recordedMs <= 0L) return false
+        return remoteMs > recordedMs + 60_000L
     }
 
     // Update-match bridges when versions differ: manifest apkVersionCode & `_<N>` build suffix
@@ -742,6 +763,16 @@ fun hasAvailableUpdateForSettings(
     )
 }
 
+/** A same-version rebuild verdict for one app, decided once from data confirmed against the upstream source. Reading rows
+ *  from a verdict instead of re-deriving them keeps them stable: mirror or prefetch writes can no longer make a patched
+ *  rebuild row appear and vanish. Persisted with the settings, so a confirmed rebuild is on screen from the first frame of
+ *  the next launch instead of surfacing minutes later. A different installed build invalidates it. */
+@Serializable
+data class RebuildVerdict(val installed: String, val buildStamp: String, val available: Boolean)
+
+/** Identifies the installed build a verdict was decided for; a completed update changes it. */
+fun installedBuildStamp(b: InstalledBuild?): String = "${b?.releaseDate.orEmpty()}|${b?.lastUpdateTime ?: 0L}"
+
 fun availableUpdates(
     apps: List<AppItem>,
     s: Settings,
@@ -749,13 +780,21 @@ fun availableUpdates(
     installedPkgs: Map<String, PkgInfo> = emptyMap(),
     deviceArch: String = "Universal",
     abis: List<String> = emptyList(),
+    /** Verdicts from the upstream pass; a same-version rebuild row is shown only when one of them says so. */
+    rebuildVerdicts: Map<String, RebuildVerdict> = emptyMap(),
 ): List<AppItem> {
     val raw = apps.filter { a ->
         if (TRACK_ONLY_TAG in a.tags || a.id in s.hiddenApps) return@filter false
         val inst = s.installedVersions[a.id]
-        !inst.isNullOrEmpty() && isManaged(a.id, s) &&
-            hasAvailableUpdateForSettings(a, s, inst, installedPkgs, deviceArch, abis) &&
-            !isUpdateIgnored(a, s, now)
+        if (inst.isNullOrEmpty() || !isManaged(a.id, s)) return@filter false
+        if (!hasAvailableUpdateForSettings(a, s, inst, installedPkgs, deviceArch, abis)) return@filter false
+        if (isUpdateIgnored(a, s, now)) return@filter false
+        // A rebuild of the version already installed is only real if the upstream pass confirmed it for this build.
+        if (isSameVersion(offeredUpdateVersion(a, s), inst)) {
+            val verdict = rebuildVerdicts[a.id] ?: return@filter false
+            if (verdict.installed != inst || verdict.buildStamp != installedBuildStamp(s.installedBuilds[a.id]) || !verdict.available) return@filter false
+        }
+        true
     }
     // One update per package. When the same install is both a catalog app and an Orbit entry, the
     // Orbit one wins: the user added it on purpose, and the Orbit tab lists updates by Orbit id, so
@@ -769,6 +808,12 @@ fun availableUpdates(
     }
     return byPkg.values.toList()
 }
+
+/** The version an update row will install, resolved with the settings that decided the update exists. Rows used to resolve
+ *  it again on their own, which could name the installed version itself ("3.5.5 -> 3.5.5") when the channel resolved
+ *  differently at render time. */
+fun offeredUpdateVersion(app: AppItem, s: Settings): String =
+    (preferredVersionOption(app, s.streamFor(app))?.displayVersion() ?: app.latestVersion).removePrefix("v")
 
 /** The API address of one file inside a GitHub release payload. Private repos serve this, not the public download link. */
 fun githubAssetApiUrl(root: kotlinx.serialization.json.JsonElement, fileName: String): String? {
@@ -1047,8 +1092,11 @@ fun archCompat(variant: String, device: String, abis: List<String>): Pair<Boolea
     return false to false
 }
 
-private val PKG_EXT = Regex("""\.(apk|apks|xapk|apkm)$""", RegexOption.IGNORE_CASE)
-private val NON_PKG_EXT = Regex("""\.(?=[^.]*[a-z])[a-z0-9]{1,8}$""", RegexOption.IGNORE_CASE)
+/** Compatibility of a *secondary* APK: the files an app's own filter left out (SystemWebView builds beside a browser, for
+ *  one). They keep the compatibility hint but are never the recommended pick, however well their architecture matches. */
+fun secondaryArchCompat(variant: String, device: String, abis: List<String>): Pair<Boolean, Boolean> =
+    archCompat(variant, device, abis).let { it.first to false }
+
 private val ARCH_KEYWORDS = listOf(
     "arm64", "aarch64", "armv8", "arm-v8", "arm8", "v8a",
     "armv7", "arm-v7", "arm7", "armeabi", "v7a",
@@ -1059,11 +1107,11 @@ private val ARCH_KW_REGEX = Regex("""(?:^|[-_.\s])(${ARCH_KEYWORDS.joinToString(
 
 /** Filters out checksums, signatures, metadata and non-Android assets from variant pickers while keeping extensionless redirect links. */
 fun isInstallableVariant(v: AppVariant): Boolean {
-    val clean = v.name.ifBlank { v.url }.substringBefore('?').substringBefore('#').trimEnd('/')
-        .let { if (it.lowercase().endsWith("/download")) it.dropLast(9) else it }
-    val leaf = clean.substringAfterLast('/').trim()
-    if (leaf.isEmpty()) return true
-    return PKG_EXT.containsMatchIn(leaf) || !NON_PKG_EXT.containsMatchIn(leaf)
+    // One implementation with the catalog's own asset filter, so a name the data layer dropped can never
+    // reappear in a picker (and the reverse).
+    val raw = v.name.ifBlank { v.url }
+    if (raw.isBlank() || CatalogProcessor.assetLeaf(raw).isEmpty()) return true
+    return CatalogProcessor.isInstallerAsset(raw)
 }
 
 private val VARIANT_TOKEN = Regex("""[^-_. ]+""")
@@ -1462,6 +1510,30 @@ fun MyAppRow.matches(f: MyAppsFilter) = when (f) {
 }
 
 fun MyAppRow.matchesQuery(q: String) = q.isBlank() || q.trim().lowercase().let { t -> listOfNotNull(app.name, app.author, app.category, app.packageName).any { t in it.lowercase() } }
+
+/** My Apps lists the catalog and the Relay catalog as one set. An app both catalogs carry becomes a single row: the Relay
+ *  icon and category (the build the user installed from Relay) behind the catalog entry that holds install and update
+ *  state. Relay-only apps are appended as themselves. */
+fun mergeCatalogTwins(catalog: List<AppItem>, relay: List<AppItem>): List<AppItem> {
+    if (relay.isEmpty()) return catalog
+    val relayByPkg = HashMap<String, AppItem>()
+    for (r in relay) normalizePackageName(r.packageName).takeIf { it.isNotEmpty() }?.let { k -> relayByPkg.putIfAbsent(k, r) }
+    val covered = HashSet<String>()
+    val out = ArrayList<AppItem>(catalog.size + relay.size)
+    for (a in catalog) {
+        val pkg = normalizePackageName(a.packageName)
+        val twin = if (pkg.isEmpty() || pkg in covered) null else relayByPkg[pkg]
+        if (twin == null) { out += a; continue }
+        covered += pkg
+        out += a.copy(
+            icon = twin.icon.ifEmpty { a.icon },
+            category = twin.category.ifEmpty { a.category },
+            shizukuUsage = twin.shizukuUsage ?: a.shizukuUsage,
+        )
+    }
+    relay.forEach { r -> normalizePackageName(r.packageName).let { k -> if (k.isEmpty() || k !in covered) out += r } }
+    return out
+}
 // endregion
 
 // region modern storefront helpers
@@ -1491,6 +1563,7 @@ fun displaySort(layout: String, t: TabViewState) = when {
 }
 
 fun updatesCollection(apps: List<AppItem>, ctx: Context? = null) = if (apps.isEmpty()) null else StoreCollection("updates-available", ctx?.getString(R.string.store_updates_available_title) ?: "Updates Available", CollectionType.SWIMLANE, apps = apps.take(12), totalAppCount = apps.size)
+
 
 fun injectAfterHero(cols: List<StoreCollection>, inj: StoreCollection?): List<StoreCollection> {
     inj ?: return cols

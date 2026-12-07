@@ -172,6 +172,8 @@ const val CURRENT_REBUILD_TRACKING_VERSION = 1
     val lastRemoteVersions: Map<String, String> = emptyMap(),
     val appStreams: Map<String, String> = emptyMap(),
     val installedBuilds: Map<String, InstalledBuild> = emptyMap(),
+    /** Confirmed patched-rebuild verdicts, kept across launches so a Morphe-style rebuild is on screen from the first frame. */
+    val rebuildVerdicts: Map<String, RebuildVerdict> = emptyMap(),
     val resolvedPackageNames: Map<String, String> = emptyMap(),
     val packageOwners: Map<String, String> = emptyMap(),
     /** Remote kill switch cached from StoreConfig; disabling skips same-version rebuild date checks without mutating saved receipts. */
@@ -208,8 +210,7 @@ const val CURRENT_REBUILD_TRACKING_VERSION = 1
     val aiButton: Boolean = true,
     val aiSounds: Boolean = true,
     val soundEnabled: Boolean = true,
-    val soundRespectSilent: Boolean = false,
-    val soundVolume: Float = 0.7f,
+    val soundRespectSilent: Boolean = false,    val soundVolume: Float = 0.7f,
     val soundClick: Boolean = true,
     val soundDialTick: Boolean = true,
     val soundDockSwitch: Boolean = true,

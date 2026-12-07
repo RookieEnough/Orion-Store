@@ -110,6 +110,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
     val installed = !local.isNullOrEmpty()
     val android = app.installsHere()
     val foreignStoreBlocked = installed && android && !isMagisk && isForeignStoreManagedPatchedBuild(app, installerPkg, build)
+    // Judged exactly like the Updates lane, so an app page cannot claim an update the lane would not show.
     val needsUpdate = hasAvailableUpdate(
         app = app,
         installed = local,
@@ -124,7 +125,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         deviceArch = devArch,
         abis = devAbis,
         settings = s,
-    )
+    ) && (!isPatchedBuildApp(app) || vm.hasConfirmedUpdate(app))
     val upToDate = installed && !needsUpdate && !foreignStoreBlocked
     val activeId = d.activeDownloads[app.id]; val cleanup = d.pendingCleanup[app.id]?.fileName; val ready = d.readyToInstall[app.id]
     val status = d.downloadStatus[app.id]; val progress = vm.dlProgress[app.id] ?: d.downloadProgress[app.id] ?: 0f
@@ -501,7 +502,10 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                         if (idx != lastIdx) { lastIdx = idx; vm.sound(SoundEvent.SCREENSHOT_SCROLL) }
                     }
                 }
-                LazyRow(Modifier.reveal(1).padding(top = 8.dp), shotsState, contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Fixed carousel height: each screenshot keeps its own aspect ratio, but the row must not resize as the
+                // visible shots change, or everything below it jumps while scrolling. Shots shorter than the row are
+                // centred inside it.
+                LazyRow(Modifier.reveal(1).padding(top = 8.dp).height(tall), shotsState, contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     items(shots.size) { i ->
                         Shot(shots[i], wide, tall, Modifier.reveal(i), portrait = portrait) { lightbox = i; vm.haptic(H.SELECTION) }
                     }
@@ -693,7 +697,10 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                 .filter(::isInstallableVariant)
                 .filter { it.url !in seenUrls }
                 .distinctBy { it.url }
-                .map { it to archCompat(it.arch, raw, abis) }
+                // These are the files the app's own filter left out (SystemWebView builds beside the browser, for one), so
+                // they are never the recommended pick even when their architecture matches. Only the compatibility hint
+                // survives; the Recommended badge is cleared here.
+                .map { it to secondaryArchCompat(it.arch, raw, abis) }
                 .sortedWith(compareByDescending<Pair<AppVariant, Pair<Boolean, Boolean>>> { it.second.second }.thenByDescending { it.second.first })
         }
         val allVariants = remember(list2, hiddenList) { (list2 + hiddenList).map { it.first } }

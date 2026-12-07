@@ -164,6 +164,10 @@ fun unpackOrbitIcons(ctx: Context, orbit: List<OrbitApp>, packed: Map<String, St
 fun identityExport(s: Settings, favorites: List<String>, now: Long, orbit: List<OrbitApp> = emptyList(), orbitIcons: Map<String, String> = emptyMap()): String {
     val data = buildJsonObject {
         put("adWatchCount", s.adWatchCount); put("submissionCount", s.submissionCount); put("changeRequestCount", s.changeRequestCount)
+        // Cosmetic unlock progress, the dino high score and game XP live nowhere else: leaving them out of the file made a
+        // restore keep the ad count while silently zeroing the Icon Collector and Dock Master badges.
+        put("unlockProgress", json.encodeToJsonElement(s.unlockProgress)); s.unlockTarget?.let { put("unlockTarget", it) }
+        put("dinoHighScore", s.dinoHighScore); put("gameXP", s.gameXP)
         put("lastSubmissionTime", s.lastSubmissionTime); put("lastLeaderboardSubmissionTime", s.lastLeaderboardSubmissionTime)
         put("isLegend", s.isLegend); put("isContributor", s.isContributor); put("isDevUnlocked", s.isDevUnlocked)
         put("theme", s.theme); put("palette", s.palette); put("appFont", s.appFont); put("fontScale", jsNum(s.fontScale)); put("customFonts", json.encodeToJsonElement(s.customFonts)); put("customPalettes", json.encodeToJsonElement(s.customPalettes)); put("storeLayout", s.storeLayout)
@@ -234,6 +238,8 @@ fun mergeIdentity(d: JsonObject, c: Settings): Settings {
     return c.copy(
         adWatchCount = d.or("adWatchCount", c.adWatchCount), submissionCount = d.or("submissionCount", c.submissionCount),
         changeRequestCount = d.or("changeRequestCount", c.changeRequestCount), lastSubmissionTime = d.or("lastSubmissionTime", c.lastSubmissionTime),
+        unlockProgress = d.or("unlockProgress", c.unlockProgress), unlockTarget = d.or("unlockTarget", c.unlockTarget),
+        dinoHighScore = d.or("dinoHighScore", c.dinoHighScore), gameXP = d.or("gameXP", c.gameXP),
         lastLeaderboardSubmissionTime = d.or("lastLeaderboardSubmissionTime", c.lastLeaderboardSubmissionTime),
         isLegend = d.or("isLegend", c.isLegend), isContributor = d.or("isContributor", c.isContributor), isDevUnlocked = d.or("isDevUnlocked", c.isDevUnlocked),
         theme = d.or("theme", c.theme), palette = d.or("palette", c.palette), appFont = d.or("appFont", c.appFont), fontScale = d.or("fontScale", c.fontScale).takeIf { it.isFinite() }?.coerceIn(0.80f, 1.35f) ?: c.fontScale, customFonts = d.or("customFonts", c.customFonts), customPalettes = d.or("customPalettes", c.customPalettes),
@@ -280,10 +286,13 @@ fun mergeIdentity(d: JsonObject, c: Settings): Settings {
 }
 
 /** First-run carry-over from the web build's zustand settings store, whose fields share Settings' names. A whole-object decode keeps
- *  everything (badges, tokens, tracking); if one field's type clashed, fall back to the identity fields alone. */
+ *  everything (badges, tokens, tracking); if one field's type clashed, fall back to the identity fields alone. Fields that did not
+ *  exist when the web build shipped are restored from the current settings, so a carry-over that finally lands can never wipe
+ *  cosmetic unlock progress, dino scores or game XP earned natively in the meantime. */
 fun webSettingsImport(raw: String, c: Settings): Settings {
     val st = runCatching { json.parseToJsonElement(raw).jsonObject["state"]?.jsonObject }.getOrNull() ?: return c
     return runCatching { json.decodeFromJsonElement<Settings>(st) }
+        .map { it.copy(unlockProgress = c.unlockProgress, unlockTarget = c.unlockTarget, dinoHighScore = maxOf(it.dinoHighScore, c.dinoHighScore), gameXP = maxOf(it.gameXP, c.gameXP)) }
         .getOrElse { mergeIdentity(st, c) }
         .let { if (it.includePreReleases && it.stableOnly) it.copy(stableOnly = false) else it }
 }
@@ -1408,8 +1417,10 @@ fun DownloadsSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDism
     val updates = remember(vm.updates, d.activeDownloads, d.readyToInstall) {
         vm.updates.filter { it.id !in d.activeDownloads && it.id !in d.readyToInstall }
     }
-    val offeredVersions = remember(updates, s.appStreams, s.stableOnly, s.includePreReleases, s.orbitIncludePre, s.installedVersions) {
-        updates.associate { a ->
+    val offeredVersions = remember(updates, s.appStreams, s.stableOnly, s.includePreReleases, s.orbitIncludePre, s.installedVersions, vm.updateOffers) {
+        // The VM resolved these with the settings the update list was built from; recomputing here could name the installed
+        // version itself and print "3.5.5 -> 3.5.5" for a row that installs something else.
+        if (vm.updateOffers.isNotEmpty()) vm.updateOffers else updates.associate { a ->
             a.id to (preferredVersionOption(a, s.streamFor(a))?.displayVersion() ?: preferredVersion(a, s.streamFor(a))).removePrefix("v")
         }
     }

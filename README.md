@@ -53,7 +53,7 @@
 
 <br>
 <p align="center">
-<a href="https://trendshift.io/repositories/15654?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-15654" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/15654/daily?language=TypeScript" alt="RookieEnough%2FOrion-Store | Trendshift" width="250" height="55"/></a>
+<a href="https://trendshift.io/repositories/15654?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-15654" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/15654/daily?language=TypeScript" alt="RookieEnough%2FOrion-Store | Trendshift" width="250" height="55"/></a> <a href="https://trendshift.io/repositories/15654?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-15654" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/15654" alt="RookieEnough%2FOrion-Store | Trendshift" width="250" height="55"/></a>
 </p>
 
 <details>

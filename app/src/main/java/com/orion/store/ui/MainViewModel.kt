@@ -51,12 +51,14 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -74,6 +76,9 @@ private const val CATALOG_COALESCE_MS = 120L
 
 /** Delay before an Orbit refresh starts fetching: lets a tab switch or an app page finish composing first. */
 private const val ORBIT_REFRESH_START_DELAY_MS = 450L
+
+/** Beat between painting the catalog from disk and starting the network load, so the first screen settles first. */
+private const val CATALOG_LOAD_BEAT_MS = 300L
 
 enum class H { LIGHT, MEDIUM, HEAVY, SELECTION, SUCCESS, WARNING, ERROR }
 private val HAPTICS = mapOf(
@@ -196,6 +201,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var lookup by mutableStateOf<Map<String, AppItem>>(emptyMap())
     var orbitTwins by mutableStateOf<Map<String, AppItem>>(emptyMap())
     var updates by mutableStateOf<List<AppItem>>(emptyList())
+    /** The version each update row installs, resolved when the row was decided so the label can never disagree with it. */
+    var updateOffers by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
     var libraryUpdates by mutableStateOf<List<AppItem>>(emptyList())
         private set
     private var libraryUpdatesByPlatform: Map<String, List<AppItem>> = emptyMap()
@@ -244,6 +252,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var upstreamHydrateJob: Job? = null
     var resolvingVersionId by mutableStateOf<String?>(null)
     private var lastAnnouncedUpdateIds: Set<String>? = null
+    /** Held back until this session has a freshly loaded catalog, so the update list never starts with rows that then vanish. */
+    private val updatesArmedFlow = MutableStateFlow(false)
+    /** Bumped when session freshness sets change without altering catalog structure, keeping `freshIds` evaluation reactive. */
+    private val freshSessionTick = MutableStateFlow(0)
+    /** Repos whose release data was actually fetched from the host this session (never a mirror bucket or a cached mark). */
+    private val liveRepoKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** Bumped only when data was confirmed (upstream pass, Orbit refresh, rebuild verdict). The updates lane publishes on
+     *  this, never on mirror or package churn. */
+    private val confirmTick = MutableStateFlow(0)
+    private var lastPublishedConfirm = -1
+    private var lastPublishedInstalled: Pair<Map<String, String>, Map<String, InstalledBuild>>? = null
     /** Live download percentages held outside Persisted DataState so progress ticks never recompose unrelated screens or serialize JSON. */
     val dlProgress = mutableStateMapOf<String, Float>()
     private var pendingRetry: Pair<AppItem, String>? = null
@@ -327,13 +346,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 return
             }
-            if (installingId == null && scanningId == null) refreshInstalledNow()
+            // An install can land while the verification window is still open, in which case this broadcast used to be
+            // dropped and nothing synced again: the app was installed but stayed "not installed" until it was opened.
+            onPackageInstalled(pkg)
+        }
+    }
+
+    /** The package list and the installer both lag a completed install a little. Sync the whole list, and the app that
+     *  owns [pkg] specifically, a few times so the install is recorded no matter which finishes first. */
+    private fun onPackageInstalled(pkg: String) {
+        if (installingId == null && scanningId == null) refreshInstalledNow()
+        viewModelScope.launch {
+            repeat(3) { attempt ->
+                delay(if (attempt == 0) 1200L else 2500L)
+                runCatching { syncInstalledApps() }
+                if (pkg.isNotEmpty()) {
+                    val owner = runCatching {
+                        installedUniverse().firstOrNull {
+                            normalizePackageName(it.packageName) == pkg || normalizePackageName(s.resolvedPackageNames[it.id]) == pkg
+                        }
+                    }.getOrNull()
+                    if (owner != null) runCatching { syncApp(owner) }
+                }
+            }
         }
     }
 
     init {
-        // 2.0: carry the web build's profile, badges and settings over, once
-        if (!s.webMigrated) WebMigration.read(ctx, ::migrateWeb)
+        // 2.0: carry the web build's profile, badges and settings over, once. The flag is written before the read starts, so a
+        // throwaway WebView that gets reaped mid-flight cannot leave every later cold start re-running the carry-over.
+        if (!s.webMigrated) { set { it.copy(webMigrated = true) }; WebMigration.read(ctx, ::migrateWeb) }
         recordDoubleDockBoot()
         // Versioned rebuild tracking migration: 0 -> 1 preserves 3.5.4 records for in-place lastUpdateTime stamping; future bumps (1 -> 2) reset rebuild fields cleanly.
         when {
@@ -406,7 +448,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             combine(catalog, data.map { it.tabs }.distinctUntilChanged(), settings.map { it.storeLayout }.distinctUntilChanged(), hiddenIds, snapshotFlow { pcOsFilter }) { pair, tabs, layout, hidden, os ->
                 listOf(pair, tabs, layout, hidden, os)
-            }.collectLatest { args ->
+            }
+                // Search results include the Relay catalog, so they have to refresh when it finishes loading too.
+                .combine(snapshotFlow { shizuCache }) { args, _ -> args }
+                .collectLatest { args ->
                 @Suppress("UNCHECKED_CAST") val pair = args[0] as Pair<List<AppItem>, List<AppItem>>
                 @Suppress("UNCHECKED_CAST") val tabs = args[1] as Map<String, TabViewState>
                 val layout = args[2] as String
@@ -419,9 +464,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 visibleBy = withContext(Dispatchers.Default) {
                     val all = pair.first + pair.second
                     val visibleAll = if (hidden.isEmpty()) all else all.filter { it.id !in hidden }
+                    // Relay-only apps live in their own catalog, so a search in the Apps tab used to answer "no apps found" for
+                    // them. They join the pool only while a query is typed, and only when the catalog does not already carry
+                    // the same app (by id or package), which keeps one row per app and the storefront itself catalog-only.
+                    val searching = tabs.values.any { it.query.isNotBlank() }
+                    val relay = if (!searching) emptyList() else {
+                        val haveIds = visibleAll.mapTo(HashSet()) { it.id }
+                        val havePkgs = visibleAll.mapNotNullTo(HashSet()) { a -> normalizePackageName(a.packageName).takeIf { it.isNotEmpty() } }
+                        relayItems().filter { r ->
+                            val k = normalizePackageName(r.packageName)
+                            r.id !in hidden && r.id !in haveIds && (k.isEmpty() || k !in havePkgs)
+                        }
+                    }
                     PLATFORM_TABS.associate { t ->
                         val ts = tabs[t.key()] ?: TabViewState(); val p = t.targetPlatform()
-                        val pool = visibleAll.filter { it.platform == p && (p != Platform.PC || matchesPcOs(it, os)) }
+                        val pool = (visibleAll + relay).filter { it.platform == p && (p != Platform.PC || matchesPcOs(it, os)) }
                         p to CatalogProcessor.search(ts.query, ts.category, displaySort(layout, ts), pool)
                     }
                 }
@@ -463,16 +520,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 },
                 data.map { Triple(it.apps, it.importedApps, it.orbit) }.distinctUntilChanged(),
                 snapshotFlow { installedPackagesMap },
-            ) { st, (apps, imp, orbit), pkgMap ->
+                updatesArmedFlow,
+                freshSessionTick,
+            ) { st, (apps, imp, orbit), pkgMap, armed, _ ->
+                if (!armed) return@combine Triple(emptyList(), emptyList(), Triple(st.autoUpdateEnabled, st.wifiOnly, st.autoWifiOnly))
                 val globalPre = st.orbitIncludePre
                 val installedLib = (apps + imp).filter { it.id in st.installedVersions && it.id !in st.hiddenApps && TRACK_ONLY_TAG !in it.tags }
                 val orbitItems = if (orbit.isEmpty()) emptyList() else orbit.filter { !it.paused }.map { it.toItem(st.daysFor(it), st.orbitStreamOf(it), allowPre = it.includePre || globalPre) }
+                // Apps installed from Relay were never checked for updates because they never reached this list.
+                val relayTracked = relayItems().filter { !st.installedVersions[it.id].isNullOrEmpty() && it.id !in st.hiddenApps }
                 val (arch, abis) = tracker.deviceArch()
-                val libU = availableUpdates(installedLib, st, now(), pkgMap, arch, abis)
-                val allU = if (orbitItems.isEmpty()) libU else availableUpdates(installedLib + orbitItems, st, now(), pkgMap, arch, abis)
+                // A same-version rebuild (patched builds like Morphe/ReVanced) is decided once, from the upstream pass, and
+                // published from those verdicts: recomputing it from whatever version list happens to be in state made rows
+                // flash when a screen re-warmed its cards. Mirror-only data never produces a verdict.
+                val libU = availableUpdates(installedLib, st, now(), pkgMap, arch, abis, st.rebuildVerdicts)
+                val allU = availableUpdates((installedLib + relayTracked).distinctBy { it.id } + orbitItems, st, now(), pkgMap, arch, abis, st.rebuildVerdicts)
                 Triple(allU, libU, Triple(st.autoUpdateEnabled, st.wifiOnly, st.autoWifiOnly))
             }.flowOn(Dispatchers.Default).distinctUntilChanged().collect { (u, libU, _) ->
+                if (!updatesArmedFlow.value) {
+                    if (updates.isNotEmpty()) updates = emptyList()
+                    if (libraryUpdates.isNotEmpty()) { libraryUpdates = emptyList(); libraryUpdatesByPlatform = emptyMap() }
+                    return@collect
+                }
+                // Publish only when the answer can actually have changed: a confirmation landed (upstream pass, Orbit
+                // refresh, patched-rebuild verdicts) or the installed set changed. Everything else — a card warming its
+                // bucket, a package info refresh, a tab switch re-deriving the storefront — is churn, and publishing it is
+                // what made patched-rebuild rows flash on screen and then disappear.
+                val installedSnapshot = s.installedVersions to s.installedBuilds
+                val confirmed = confirmTick.value
+                val authoritative = confirmed != lastPublishedConfirm || installedSnapshot != lastPublishedInstalled || lastPublishedConfirm < 0
+                if (!authoritative) return@collect
+                lastPublishedConfirm = confirmed
+                lastPublishedInstalled = installedSnapshot
                 val curIds = u.map { it.id }.toSet()
+                // Carry the version each row will install, decided here with the same settings this list was built from.
+                val offers = u.associate { a -> a.id to offeredUpdateVersion(a, s) }
+                if (updateOffers != offers) updateOffers = offers
                 val prevIds = lastAnnouncedUpdateIds
                 lastAnnouncedUpdateIds = curIds
                 if (updates != u) updates = u
@@ -543,6 +626,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadApps(false)
         startup()
         viewModelScope.launch { delay(4200); ensureShizuLoaded(fromBackground = true) }
+        // A load that never finishes (no network, no disk cache) must not leave the update list empty forever.
+        viewModelScope.launch { delay(12_000); updatesArmedFlow.value = true }
         ContextCompat.registerReceiver(
             ctx,
             pkgReceiver,
@@ -788,7 +873,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onResume() {
         pendingRetry?.let { (a, f) -> if (tracker.canRequestInstalls()) { pendingRetry = null; viewModelScope.launch { delay(500); installFile(a, f) } } }
-        if (installingId == null && scanningId == null) refreshInstalledNow()
+        // Always re-read the package list: an install completed while the app was in the background is exactly the case
+        // where a stale "not installed" state used to stick.
+        refreshInstalledNow()
         if (startupReady) maybeRefreshOrbit(minAgeMs = 5 * 60_000L)
         announceQuest(); cloudBackup(); reportAutoUpdates(); leaderboardSync()
         refreshVerifier() // the user may have flipped it in system Settings meanwhile
@@ -859,7 +946,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadApps(manual: Boolean) = viewModelScope.launch {
         if (manual) {
             if (refreshing) return@launch
-            refreshing = true; haptic(H.LIGHT); forceWarmAfterManualRefresh = true; resolvedInSession.clear(); libraryUpstreamResolved.clear(); upstreamRepoChecked.clear(); upstreamRepoResults.clear(); orbitPreCheckedInSession.clear(); repo.invalidateBuckets()
+            refreshing = true; haptic(H.LIGHT); forceWarmAfterManualRefresh = true; resolvedInSession.clear(); libraryUpstreamResolved.clear(); upstreamRepoChecked.clear(); upstreamRepoResults.clear(); liveRepoKeys.clear(); orbitPreCheckedInSession.clear(); repo.invalidateBuckets()
             if (d.orbit.isNotEmpty()) orbitRefresh()
         }
         if (d.apps.isEmpty()) loading = true
@@ -875,12 +962,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (mirrorSource.isEmpty()) mirrorSource = c.source
                 lastSavedCatalogApps = c.apps; lastSavedCatalogConfig = c.config; lastSavedCatalogSource = c.source
                 upd { it.copy(apps = c.apps) }; loading = false; scheduleInstalledSync()
+                // The catalog on screen is enough to show the Updates lane on the first frame. Rows that need upstream
+                // confirmation (patched rebuilds) stay out of it on their own, per app.
+                updatesArmedFlow.value = true
             } else if ((st.devConfigEnabled || st.useRemoteJson) && st.loadLocalData) {
                 val e = withContext(Dispatchers.IO) { runCatching { repo.embeddedApps() }.getOrNull() } ?: return@launch
                 if (!primary && gen == loadGen) process(e, null)
             }
         }
         try {
+            // The catalog that just painted from disk is on screen by now; give that first composition the CPU to itself
+            // before the network payload is processed. The 1876-app pass is the heaviest thing a launch does.
+            if (!manual) delay(CATALOG_LOAD_BEAT_MS)
             devStatus = if (st.devConfigEnabled) "loading" else "idle"; devError = null
             val r = repo.loadCatalog(st, manual, withMirror = false)
             if (r.config != null) {
@@ -932,6 +1025,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             loading = false; refreshing = false
         }
+        // From here the session has seen a freshly loaded (or attempted) catalog, not just the one on disk.
+        updatesArmedFlow.value = true
     }
 
     private suspend fun process(raw: JsonElement?, mirror: Map<String, List<CatalogProcessor.Release>>?, stars: Map<String, Int>? = null) {
@@ -1014,22 +1109,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (shardTargets.isEmpty()) return
             val resolved = resolveBatch(shardTargets, concurrency = concurrency, allowUpstream = false)
             if (applyResolved(resolved, fromUpstream = false)) scheduleCacheSave()
+            else if (resolved.isNotEmpty()) freshSessionTick.update { it + 1 }
             return
         }
         upstreamCacheReady.join()
         val tNow = now()
         val cooldownMs = if (forceUpstream) 0L else 5 * 60_000L
+        var markedFromCache = false
         val targets = eligible.filter { app ->
             val key = appRepo(app)?.let(::upstreamRepoKey) ?: return@filter false
             val lastChecked = maxOf(upstreamRepoChecked[key] ?: 0L, Orbit.lastUpstreamCheckAt("lib:$key"))
-            if (!forceUpstream && lastChecked > 0L && (tNow - lastChecked) < cooldownMs) {
+            // Patched rebuilds keep one version name forever, so their update row is decided purely by release dates: they
+            // always take a live check instead of trusting a "checked recently" mark, or a stale date would flash a row.
+            val needsLiveCheck = isPatchedBuildApp(app)
+            if (!forceUpstream && !needsLiveCheck && lastChecked > 0L && (tNow - lastChecked) < cooldownMs) {
                 upstreamRepoChecked.putIfAbsent(key, lastChecked)
-                libraryUpstreamResolved += app.id
+                if (libraryUpstreamResolved.add(app.id)) markedFromCache = true
                 false
             } else {
-                forceUpstream || app.id !in libraryUpstreamResolved || (tNow - lastChecked) >= cooldownMs
+                forceUpstream || needsLiveCheck || app.id !in libraryUpstreamResolved || (tNow - lastChecked) >= cooldownMs
             }
         }
+        if (markedFromCache) freshSessionTick.update { it + 1 }
         if (targets.isEmpty()) return
 
         val repoByKey = LinkedHashMap<String, RepoSource>()
@@ -1065,6 +1166,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     upstreamRepoChecked[k] = checkedAt
                     upstreamRepoResults[k] = live
                     Orbit.markUpstreamChecked("lib:$k", checkedAt)
+                    liveRepoKeys += k
                 }
             }
         }
@@ -1090,6 +1192,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                     upstreamRepoChecked[k] = checkedAt
                                     upstreamRepoResults[k] = attempt.getOrDefault(emptyList())
                                     Orbit.markUpstreamChecked("lib:$k", checkedAt)
+                                    liveRepoKeys += k
                                 }
                             }
                         }
@@ -1192,6 +1295,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 libraryUpstreamResolved += app.id
                 upstreamRepoChecked[key] = now()
                 upstreamRepoResults[key] = missing
+                liveRepoKeys += key
             }
             return ok to if (missing.isEmpty()) shardReleases else CatalogProcessor.mergeReleases(missing, shardReleases)
         }
@@ -1206,6 +1310,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             libraryUpstreamResolved += app.id
             upstreamRepoChecked[key] = now()
             upstreamRepoResults[key] = live
+            liveRepoKeys += key
         }
         return attempt.isSuccess to if (live.isEmpty()) shardReleases else CatalogProcessor.mergeReleases(live, shardReleases)
     }
@@ -1233,6 +1338,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (resolved.isEmpty()) return false
         fun mergeItem(cur: AppItem): AppItem {
             val next = resolved[cur.id] ?: return cur
+            // Mirror data must never replace an app this session already confirmed upstream: a stale mirror release date
+            // flipped patched rebuilds into "update" rows while a screen warmed its cards again (switching tabs and back).
+            if (!fromUpstream && cur.id in libraryUpstreamResolved) return cur
             return if (fromUpstream) next else CatalogProcessor.preserveFresherStreams(next, cur)
         }
         var changed = false
@@ -1245,11 +1353,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         selectedApp?.let { cur ->
             resolved[cur.id]?.let { next ->
-                val merged = if (fromUpstream) next else CatalogProcessor.preserveFresherStreams(next, cur)
+                val merged = if (fromUpstream || cur.id !in libraryUpstreamResolved) {
+                    if (fromUpstream) next else CatalogProcessor.preserveFresherStreams(next, cur)
+                } else cur
                 if (merged != cur) selectedApp = merged
             }
         }
+        // Upstream data is the only thing allowed to decide a patched-rebuild row.
+        if (fromUpstream) {
+            recordRebuildVerdicts(resolved.values)
+            confirmTick.update { it + 1 }
+        }
+        freshSessionTick.update { it + 1 }
         return changed
+    }
+
+    /** Records the rebuild verdict for each of [items] from data that was just confirmed against the upstream source.
+     *  Only a live fetch may decide one: a mirror bucket's release dates lag a CI rebuild, and a verdict taken from them is
+     *  what made patched-rebuild rows appear for a few seconds and then disappear. Verdicts are persisted with the settings,
+     *  so on the next launch the row is already there instead of surfacing once the live pass lands. */
+    private fun recordRebuildVerdicts(items: Collection<AppItem>) {
+        if (items.isEmpty()) return
+        val st = s
+        val next = HashMap<String, RebuildVerdict>(st.rebuildVerdicts)
+        for (a in items) {
+            val inst = st.installedVersions[a.id]
+            val live = Orbit.owns(a.id) || (appRepo(a)?.let(::upstreamRepoKey)?.let { it in liveRepoKeys } == true)
+            if (inst.isNullOrEmpty() || !isPatchedBuildApp(a) || !live) { next.remove(a.id); continue }
+            val build = st.installedBuilds[a.id]
+            next[a.id] = RebuildVerdict(inst, installedBuildStamp(build), hasAvailableUpdateForSettings(a, st, inst, installedPackagesMap))
+        }
+        if (next == st.rebuildVerdicts) return
+        set { it.copy(rebuildVerdicts = next) }
+        freshSessionTick.update { it + 1 }
+        confirmTick.update { it + 1 }
+    }
+
+    /** True when this app really has an update, judged exactly like the Updates list (patched rebuilds included).
+     *  App pages use this instead of the raw check so a page can never claim an update the lane would not show. */
+    fun hasConfirmedUpdate(app: AppItem): Boolean {
+        val st = s
+        return availableUpdates(listOf(app), st, now(), installedPackagesMap, tracker.deviceArch().first, tracker.deviceArch().second, st.rebuildVerdicts).isNotEmpty()
     }
 
     fun reload() { if (!refreshing) loadApps(true) }
@@ -1598,6 +1742,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .setContentIntent(PendingIntent.getActivity(ctx, app.id.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build())
     }
 
+    /** Drops the "ready to install" reminder for [appId]. A finished install must not leave the notification behind in the shade. */
+    private fun clearReadyNotification(appId: String) = runCatching { NotificationManagerCompat.from(ctx).cancel(appId.hashCode()) }
+
     /** Pilots who already beat Chapter 1 hear once that Chapter 2 is out; everyone else walks into it from the sheet. */
     private fun announceQuest() {
         val ch = questChapter(s.adWatchCount); if (ch <= s.questChapterSeen) return
@@ -1847,10 +1994,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (targetFile != null && s.deleteApk && purgeApk(app.id, targetFile)) toast(ctx.getString(R.string.vm_installed_apk_deleted))
+        clearReadyNotification(app.id)
         Store.settings.save(); Store.data.save()
         sound(SoundEvent.APP_INSTALL)
         refreshInstalledPackagesMap()
         scanningId = null; installingId = null; maybeNudgeDonate()
+        // The package list can still lag the completed install by a moment; confirm it so the row never stays "Install".
+        onPackageInstalled(pkgKey)
     }
 
     private suspend fun commitInstallImmediately(app: AppItem, pkgKey: String, file: String, pending: PendingBuildInstall) {
@@ -1923,12 +2073,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 return
             }
         }
-        expectations -= pkgKey; scanningId = null; delay(2200); syncInstalledApps()
+        expectations -= pkgKey; scanningId = null; delay(2200); syncInstalledApps(); onPackageInstalled(pkgKey)
     }
 
     /** Groups apps sharing a package, probes candidates, and assigns the install to exactly one owner. */
     private suspend fun syncTargets(targets: List<AppItem>): Map<String, Pair<Boolean, String>> {
-        val st = s; val all = allApps()
+        val st = s; val all = installedUniverse()
         val (groups, cand, info) = withContext(Dispatchers.Default) {
             val byPkg = all.filter { !it.packageName.isNullOrBlank() }.groupBy { normalizePackageName(it.packageName) }
             val groups = LinkedHashMap<String, List<AppItem>>()
@@ -2104,7 +2254,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun syncInstalledApps() = reconcileMutex.withLock {
-        val all = allApps().filter { !it.packageName.isNullOrBlank() }; if (all.isEmpty()) return@withLock
+        val all = installedUniverse().filter { !it.packageName.isNullOrBlank() }; if (all.isEmpty()) return@withLock
         val r = syncTargets(all); val now = now(); val d0 = d; val st0 = s
         val installed = mutableListOf<Triple<String, String, String?>>(); val doneReady = mutableSetOf<String>(); val cleanup = mutableMapOf<String, CleanupEntry>()
         val remote = mutableMapOf<String, String>(); val owners = mutableMapOf<String, String>()
@@ -2114,6 +2264,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val (inst, v) = r[a.id] ?: (false to ""); val file = d0.readyToInstall[a.id]
             if (inst && installingId != a.id) installed += Triple(a.id, v, file ?: d0.appLibrary[a.id]?.fileName)
             if (!inst || installingId == a.id) return@forEach
+            // Installed outside Orion's verified flow (system installer, shade tap): drop the ready reminder still showing.
+            if (a.id in d0.readyToInstall) clearReadyNotification(a.id)
 
             val hitPkg = normalizePackageName(st0.resolvedPackageNames[a.id] ?: a.packageName)
             val pkgInfo = if (hitPkg.isNotEmpty()) installedPackagesMap[hitPkg] ?: withContext(Dispatchers.IO) { tracker.freshPkgInfo(hitPkg) } else PkgInfo(false)
@@ -2685,9 +2837,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (finalEntry.error == null) {
             orbitResolvedInSession += id
             if (checkedPre) orbitPreCheckedInSession += id
+            freshSessionTick.update { it + 1 }
+            confirmTick.update { it + 1 }
         } else orbitResolvedInSession -= id
         val st = s
         val item = finalEntry.toItem(st.daysFor(finalEntry), st.orbitStreamOf(finalEntry), allowPre = finalEntry.includePre || st.orbitIncludePre)
+        if (finalEntry.error == null) recordRebuildVerdicts(listOf(item))
         if (selectedApp?.id == id) selectedApp = item
         return item
     }
@@ -2745,6 +2900,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (materiallyChanged) Store.flush()
                 orbitResolvedInSession.addAll(updatedEntries.values.filter { it.error == null }.map { it.id })
                 if (s.orbitIncludePre) orbitPreCheckedInSession.addAll(updatedEntries.values.filter { it.error == null }.map { it.id })
+                val confirmed = updatedEntries.values.filter { it.error == null }.map { e -> e.toItem(s.daysFor(e), s.orbitStreamOf(e), allowPre = e.includePre || s.orbitIncludePre) }
+                recordRebuildVerdicts(confirmed)
+                freshSessionTick.update { it + 1 }
+                confirmTick.update { it + 1 }
                 selectedApp?.let { sel ->
                     updatedEntries[sel.id]?.let { entry ->
                         val st = s
@@ -2898,6 +3057,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return (prep?.apps ?: shizuCache?.apps.orEmpty().filterNot(ShizuRepo::isAppStoreApp))
             .map { resolvedExternalCache["shizu:${it.slug}"] ?: prep?.itemsBySlug?.get(it.slug) ?: ShizuRepo.toAppItem(it, resolvedShizuDetailCache[it.slug], cats) }
     }
+
+    private var relayMemoKey: List<Any?> = emptyList()
+    private var relayMemoValue: List<AppItem> = emptyList()
+
+    /** The Relay catalog as store items, rebuilt only when its data or a detail fetch changes. */
+    @Synchronized fun relayItems(): List<AppItem> {
+        val key = listOf(shizuCache, shizuDetailVersion, relayPrepared, resolvedExternalCache.size)
+        if (key != relayMemoKey) {
+            relayMemoKey = key
+            relayMemoValue = if (shizuCache == null && relayPrepared == null) emptyList() else shizuItemsForBundles()
+        }
+        return relayMemoValue
+    }
+
+    /** Installed state and update checks work from this list: the catalog, Orbit, and the Relay catalog that used to live on its own. */
+    fun installedUniverse(): List<AppItem> = (allApps() + relayItems()).distinctBy { it.id }
+
+    /** Everything My Apps can list: the catalog, Orbit, and the Relay catalog as one set. */
+    fun myAppsUniverse(): List<AppItem> = mergeCatalogTwins(allApps(), relayItems())
 
     fun prefetchShizuHeroDetails(slugs: List<String>) {
         val todo = slugs.distinct().take(5).filter { !resolvedShizuDetailCache.containsKey(it) && prefetchedShizuSlugs.add(it) }
@@ -3200,8 +3378,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun classicApps() = if (showAllSorted) viewAllApps ?: visibleForTab() else visibleForTab()
     fun showModernHome() = s.storeLayout == "modern" && isModernHome(tabState)
 
-    private var modernColsKey: List<Any?>? = null
-    private var modernColsCache: List<StoreCollection> = emptyList()
+    private val modernColsByTab = HashMap<String, Pair<List<Any?>, List<StoreCollection>>>()
     fun modernCollections(): List<StoreCollection> {
         if (showAllSorted || !showModernHome()) return emptyList()
         val sort = effectiveSort
@@ -3212,7 +3389,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val bundles = s.customBundles
         val ctxNow = resCtx
         val key = listOf(tab, sort, cols, updatesForP, bundles, vis, ctxNow, d.apps, lookup, s.removedBundleApps, s.extraBundleApps)
-        if (modernColsKey == key) return modernColsCache
+        // Kept per tab and sort, so coming back to a tab reuses the home it already built instead of assembling it again
+        // while the switch is being felt.
+        val cacheId = tab.key() + "|" + sort.name
+        modernColsByTab[cacheId]?.let { (k, v) -> if (k == key) return v }
         val result = if (sort != SortOption.HOME) {
             sortedModernCollections(vis, sort, ctx = ctxNow)
         } else {
@@ -3231,8 +3411,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
-        modernColsKey = key
-        modernColsCache = result
+        modernColsByTab[cacheId] = key to result
+        if (modernColsByTab.size > 6) modernColsByTab.keys.filter { it != cacheId }.forEach { modernColsByTab.remove(it) }
         return result
     }
 
