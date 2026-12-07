@@ -2966,6 +2966,7 @@
     <string name="vm_downgrade_title">%1$s इंस्टॉल किए गए वर्ज़न से पुराना है</string>
     <string name="vm_downgrade_body">डाउनलोड किया गया APK, जिसका वर्ज़न कोड %1$d है, आपके फ़ोन पर मौजूद वर्ज़न %2$d से पुराना है। जब तक आप पहले मौजूदा ऐप अनइंस्टॉल नहीं करते, Android डाउनग्रेड की अनुमति नहीं देता।</string>
     <string name="ai_provider_note_aimlapi">कई लैब्स के चैट मॉडल, एक ही कुंजी से</string>
+    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM और भी, एक ही कुंजी से</string>
     <string name="apptracker_missing_package_name">इस ऐप का कोई मान्य पैकेज नाम नहीं है, इसलिए इसे बदला नहीं जा सकता।</string>
     <string name="apptracker_restore_blocked_shizuku">Android ने Shizuku से %1$s को रीस्टोर करने से रोक दिया। इसे सिस्टम सेटिंग्स में दोबारा चालू करें या Root मोड का उपयोग करें।</string>
     <string name="detail_other_sources">अन्य स्रोत</string>

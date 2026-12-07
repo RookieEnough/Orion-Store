@@ -2966,6 +2966,7 @@
     <string name="vm_downgrade_title">Mas luma ang %1$s kaysa sa naka-install na build</string>
     <string name="vm_downgrade_body">Ang na-download na APK na may version code na %1$d ay mas luma kaysa sa bersyong nasa telepono mo na %2$d. Hinaharang ng Android ang downgrade maliban na lang kung i-uninstall mo muna ang kasalukuyang app.</string>
     <string name="ai_provider_note_aimlapi">Mga chat model mula sa maraming lab, isang key lang</string>
+    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM at iba pa, isang key lang</string>
     <string name="apptracker_missing_package_name">Walang wastong pangalan ng package ang app na ito, kaya hindi ito mababago.</string>
     <string name="apptracker_restore_blocked_shizuku">Hinarang ng Android ang pag-restore ng %1$s gamit ang Shizuku. I-enable ito muli sa Settings ng system o gumamit ng Root mode.</string>
     <string name="detail_other_sources">Iba pang pinagmulan</string>

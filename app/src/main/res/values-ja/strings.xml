@@ -2966,6 +2966,7 @@
     <string name="vm_downgrade_title">%1$s はインストール済みのビルドより古いバージョンです</string>
     <string name="vm_downgrade_body">ダウンロードした APK のバージョンコード %1$d は、端末にインストールされているバージョン %2$d より古いです。ダウングレードするには、先に既存のアプリをアンインストールする必要があります。</string>
     <string name="ai_provider_note_aimlapi">複数のラボのチャットモデルを1つのキーで</string>
+    <string name="ai_provider_note_worldrouter">Claude、DeepSeek、GLM などを1つのキーで</string>
     <string name="apptracker_missing_package_name">このアプリには有効なパッケージ名がないため、変更できません。</string>
     <string name="apptracker_restore_blocked_shizuku">Android により Shizuku 経由での %1$s の復元がブロックされました。システム設定から再有効化するか、Root モードを使用してください。</string>
     <string name="detail_other_sources">その他のソース</string>

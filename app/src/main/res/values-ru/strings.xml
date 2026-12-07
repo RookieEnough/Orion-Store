@@ -2966,6 +2966,7 @@
     <string name="vm_downgrade_title">%1$s старее установленной сборки</string>
     <string name="vm_downgrade_body">Загруженный APK с кодом версии %1$d старее версии на вашем телефоне, %2$d. Android блокирует откат версии, пока вы не удалите текущее приложение.</string>
     <string name="ai_provider_note_aimlapi">Чат-модели от разных разработчиков, один ключ</string>
+    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM и другие, один ключ</string>
     <string name="apptracker_missing_package_name">У этого приложения нет корректного имени пакета, поэтому его нельзя изменить.</string>
     <string name="apptracker_restore_blocked_shizuku">Android заблокировал восстановление %1$s через Shizuku. Включите приложение в настройках системы или используйте Root-режим.</string>
     <string name="detail_other_sources">Другие источники</string>
