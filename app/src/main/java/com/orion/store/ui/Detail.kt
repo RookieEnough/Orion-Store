@@ -38,6 +38,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -326,8 +327,8 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                     val h = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight)
                     val side = Modifier.size(ButtonDefaults.MediumContainerHeight)
                     val big = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight)
-                    @Composable fun Main(icon: ImageVector?, label: String, enabled: Boolean = true, busy: Boolean = false, onClick: () -> Unit) =
-                        Button(onClick, modifier = h.weight(1f), enabled = enabled, shapes = ButtonDefaults.shapesFor(ButtonDefaults.MediumContainerHeight)) {
+                    @Composable fun Main(icon: ImageVector?, label: String, enabled: Boolean = true, busy: Boolean = false, focus: androidx.compose.ui.focus.FocusRequester? = null, onClick: () -> Unit) =
+                        Button(onClick, modifier = h.weight(1f).let { m -> if (focus != null) m.focusRequester(focus) else m }, enabled = enabled, shapes = ButtonDefaults.shapesFor(ButtonDefaults.MediumContainerHeight)) {
                             if (busy) LoadingIndicator(Modifier.size(28.dp), color = LocalContentColor.current) else icon?.let { Icon(it, null) }
                             Spacer(Modifier.width(10.dp)); Text(label, style = big, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -356,7 +357,10 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                                 isZip -> if (s.rootMode) stringResource(R.string.detail_flash_module) else stringResource(R.string.detail_export_zip)
                                 else -> stringResource(R.string.logic_install_now)
                             }
-                            Main(if (isZip) Sym.BoltFilled else Sym.InstallMobile, readyLabel, enabled = !installing && vm.flashingId != app.id, busy = installing || vm.flashingId == app.id) { action() }
+                            // TV: when the download finishes the Download button is replaced by Install, so the remote's focus would be lost; put it on Install
+                            val installFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                            if (Device.isTv) LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { installFocus.requestFocus() } }
+                            Main(if (isZip) Sym.BoltFilled else Sym.InstallMobile, readyLabel, enabled = !installing && vm.flashingId != app.id, busy = installing || vm.flashingId == app.id, focus = installFocus) { action() }
                             Side(Sym.Delete, if (isZip) stringResource(R.string.detail_remove_zip) else stringResource(R.string.detail_remove_apk), enabled = !installing && vm.flashingId != app.id) { vm.haptic(H.MEDIUM); vm.deleteReadyFile(app, ready) }
                         }
                         cleanup != null && android && !isMagisk -> {
