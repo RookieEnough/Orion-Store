@@ -98,7 +98,14 @@ class AppTracker(val ctx: Context) {
         pm.getPackageInfo(pkg, 0).toPkgInfo(includeSize = true)
     } catch (_: PackageManager.NameNotFoundException) { PkgInfo(false) }
 
-    fun freshPkgInfo(pkg: String): PkgInfo = appInfo(pkg)
+    /** Orion tracks package names lower-cased, but Android compares them case-sensitively (`com.gitlab.mudlej.MjPdfReader`).
+     *  Returns the name the package manager knows for [pkg], or [pkg] itself when nothing matches. */
+    private fun installedNameOf(pkg: String): String = runCatching { pm.getPackageInfo(pkg, 0); pkg }.getOrElse {
+        if (pkg.any { c -> c.isUpperCase() }) pkg
+        else runCatching { pm.getInstalledPackages(0).firstOrNull { it.packageName.equals(pkg, ignoreCase = true) }?.packageName }.getOrNull() ?: pkg
+    }
+
+    fun freshPkgInfo(pkg: String): PkgInfo = appInfo(installedNameOf(pkg))
 
     fun singleApkSize(f: File): Long {
         val lower = f.name.lowercase()
@@ -108,7 +115,8 @@ class AppTracker(val ctx: Context) {
 
     @Suppress("DEPRECATION")
     fun installerOf(pkg: String): String = runCatching {
-        if (Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(pkg).installingPackageName else pm.getInstallerPackageName(pkg)
+        val name = installedNameOf(pkg)
+        if (Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(name).installingPackageName else pm.getInstallerPackageName(name)
     }.getOrNull().orEmpty()
 
     fun labelOf(pkg: String): String = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
