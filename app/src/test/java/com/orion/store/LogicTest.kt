@@ -2661,4 +2661,23 @@ class LogicTest {
         val updates = availableUpdates(listOf(ytItem, musicItem), settings, 1000L, rebuildVerdicts = verdicts)
         assertEquals(listOf("youtube-revanced", "yt-music-revanced"), updates.map { it.id })
     }
+
+    @Test
+    fun variantFormFactorFromFileName() {
+        assertEquals(FormFactor.PHONE, variantFormFactor(AppVariant(name = "Audify-1.9.6.apk")))
+        assertEquals(FormFactor.TV, variantFormFactor(AppVariant(name = "AudifyTV-1.9.6.apk")))
+        assertEquals(FormFactor.TV, variantFormFactor(AppVariant(name = "app-android-tv-arm64.apk")))
+        assertEquals(FormFactor.WATCH, variantFormFactor(AppVariant(name = "AudifyWear-1.9.6.apk")))
+        assertEquals(FormFactor.PHONE, variantFormFactor(AppVariant(name = "Settings-1.0.apk")))
+    }
+
+    @Test
+    fun formFactorFirstThenRecommended() {
+        val phone = AppVariant(name = "Audify-1.9.6.apk"); val tv = AppVariant(name = "AudifyTV-1.9.6.apk")
+        val list = listOf(phone to (true to true), tv to (true to true))
+        assertEquals(tv, applyFormFactor(list, FormFactor.TV).first().first)
+        assertEquals(listOf(true, false), applyFormFactor(list, FormFactor.TV).map { it.second.second })
+        val only = listOf(phone to (true to true))
+        assertEquals(only, applyFormFactor(only, FormFactor.TV))
+    }
 }

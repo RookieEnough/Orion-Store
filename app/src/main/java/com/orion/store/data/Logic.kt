@@ -1190,6 +1190,31 @@ fun variantLabel(v: AppVariant, all: List<AppVariant> = emptyList()): String {
     return "$base · $extra"
 }
 
+enum class FormFactor { PHONE, TV, WATCH }
+
+private val TV_BUILD_WORD = Regex("""(?:^|[^a-z])(?:android[-_ ]?tv|atv|tv)(?:$|[^a-z])""", RegexOption.IGNORE_CASE)
+private val TV_BUILD_CAMEL = Regex("""[a-z]TV(?:$|[^A-Za-z])""")
+private val WATCH_BUILD_WORD = Regex("""(?:^|[^a-z])(?:wear(?:[-_ ]?os)?|watch)(?:$|[^a-z])""", RegexOption.IGNORE_CASE)
+private val WATCH_BUILD_CAMEL = Regex("""[a-z]Wear(?:$|[^A-Za-z])""")
+
+/** Which kind of device a build is made for, judged from its file name only ("AudifyTV-1.9.6.apk" is TV, "AudifyWear" is a watch). */
+fun variantFormFactor(v: AppVariant): FormFactor {
+    val n = v.name.ifBlank { v.url.substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/') }
+    return when {
+        TV_BUILD_WORD.containsMatchIn(n) || TV_BUILD_CAMEL.containsMatchIn(n) -> FormFactor.TV
+        WATCH_BUILD_WORD.containsMatchIn(n) || WATCH_BUILD_CAMEL.containsMatchIn(n) -> FormFactor.WATCH
+        else -> FormFactor.PHONE
+    }
+}
+
+/** Puts builds made for [device] first and marks only those as recommended. When no build matches the device (a phone-only app on a TV),
+ *  the list is left as it was, so the architecture recommendation still applies. */
+fun applyFormFactor(list: List<Pair<AppVariant, Pair<Boolean, Boolean>>>, device: FormFactor): List<Pair<AppVariant, Pair<Boolean, Boolean>>> {
+    if (list.none { variantFormFactor(it.first) == device }) return list
+    return list.map { (v, c) -> v to (c.first to (c.second && variantFormFactor(v) == device)) }
+        .sortedByDescending { variantFormFactor(it.first) == device }
+}
+
 /** Chooses the best installable variant for this device: locked preferred architecture first (when enabled and present),
  *  then recommended ABI, then compatible ABI. */
 fun pickVariant(variants: List<AppVariant>, s: Settings, deviceArch: String, abis: List<String>): AppVariant? {

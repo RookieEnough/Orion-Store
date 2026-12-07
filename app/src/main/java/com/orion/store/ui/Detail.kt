@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -687,9 +688,11 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         val rawPrimary = remember(activeTarget, shown, app.variants) {
             (activeTarget?.variants ?: shown?.variants ?: app.variants).filter(::isInstallableVariant).distinctBy { it.url }
         }
+        val deviceFormFactor = with(LocalContext.current) { remember { if (Device.isTv) FormFactor.TV else if (packageManager.hasSystemFeature("android.hardware.type.watch")) FormFactor.WATCH else FormFactor.PHONE } }
         val list2 = remember(rawPrimary, raw, abis) {
             rawPrimary.map { it to archCompat(it.arch, raw, abis) }
                 .sortedWith(compareByDescending<Pair<AppVariant, Pair<Boolean, Boolean>>> { it.second.second }.thenByDescending { it.second.first })
+                .let { applyFormFactor(it, deviceFormFactor) }
         }
         val hiddenList = remember(baseOpt, rawPrimary, raw, abis) {
             val seenUrls = rawPrimary.mapTo(HashSet()) { it.url }
