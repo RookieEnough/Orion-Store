@@ -204,6 +204,7 @@
     <string name="community_continue_quest">Продолжить задание</string>
     <string name="community_copy_markdown">Скопировать разметку</string>
     <string name="community_could_not_auto_detect_repo_metadata">Не удалось определить метаданные репозитория прямо сейчас.</string>
+    <string name="community_detect_failed_reason">Auto-detect failed: %1$s. The name and author were filled from the link; you can add the rest yourself.</string>
     <string name="community_could_not_save_bundle">Не удалось сохранить набор.</string>
     <string name="community_could_not_submit_bundle_try_again">Не удалось отправить набор. Попробуйте еще раз.</string>
     <string name="community_deep_breath">Глубокий вдох</string>
@@ -318,6 +319,7 @@
     <string name="community_remove">Удалить %1$s</string>
     <string name="community_remove_screenshot">Удалить скриншот %1$s</string>
     <string name="community_repo_found_but_orion_could_not">Репозиторий найден, но Orion не смог обнаружить метаданные Android.</string>
+    <string name="community_host_is_limiting_requests">This host is limiting requests from your network right now. Wait a minute and try again, or fill the fields in yourself.</string>
     <string name="community_repo_url">URL репозитория *</string>
     <string name="community_repo_url_is_required">Требуется URL репозитория.</string>
     <string name="community_rest_at_camp_close">Отдых в лагере (Свернуть)</string>
