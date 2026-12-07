@@ -204,6 +204,7 @@
     <string name="community_continue_quest">Continuar la misión</string>
     <string name="community_copy_markdown">Copiar Markdown</string>
     <string name="community_could_not_auto_detect_repo_metadata">Ahora mismo no se han podido detectar los datos del repo automáticamente.</string>
+    <string name="community_detect_failed_reason">Auto-detect failed: %1$s. The name and author were filled from the link; you can add the rest yourself.</string>
     <string name="community_could_not_save_bundle">No se ha podido guardar el pack.</string>
     <string name="community_could_not_submit_bundle_try_again">No se ha podido enviar el pack. Inténtalo de nuevo.</string>
     <string name="community_deep_breath">Respira hondo</string>
@@ -318,6 +319,7 @@
     <string name="community_remove">Quitar %1$s</string>
     <string name="community_remove_screenshot">Quitar captura de pantalla %1$s</string>
     <string name="community_repo_found_but_orion_could_not">Repo encontrado, pero Orion no ha podido detectar los datos de Android.</string>
+    <string name="community_host_is_limiting_requests">This host is limiting requests from your network right now. Wait a minute and try again, or fill the fields in yourself.</string>
     <string name="community_repo_url">URL del repo *</string>
     <string name="community_repo_url_is_required">La URL del repo es obligatoria.</string>
     <string name="community_rest_at_camp_close">Descansar en el campamento (Cerrar)</string>
