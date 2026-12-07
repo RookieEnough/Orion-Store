@@ -204,6 +204,7 @@
     <string name="community_continue_quest">Ipagpatuloy ang Quest</string>
     <string name="community_copy_markdown">Kopyahin ang Markdown</string>
     <string name="community_could_not_auto_detect_repo_metadata">Hindi ma-auto-detect ang repo metadata sa ngayon.</string>
+    <string name="community_detect_failed_reason">Auto-detect failed: %1$s. The name and author were filled from the link; you can add the rest yourself.</string>
     <string name="community_could_not_save_bundle">Hindi na-save ang bundle.</string>
     <string name="community_could_not_submit_bundle_try_again">Hindi na-submit ang bundle. Subukan ulit.</string>
     <string name="community_deep_breath">Malalim na Hinga</string>
@@ -318,6 +319,7 @@
     <string name="community_remove">Alisin ang %1$s</string>
     <string name="community_remove_screenshot">Alisin ang screenshot %1$s</string>
     <string name="community_repo_found_but_orion_could_not">Nahanap ang repo, pero hindi na-detect ni Orion ang Android metadata.</string>
+    <string name="community_host_is_limiting_requests">This host is limiting requests from your network right now. Wait a minute and try again, or fill the fields in yourself.</string>
     <string name="community_repo_url">URL ng Repo *</string>
     <string name="community_repo_url_is_required">Kailangan ang repo URL.</string>
     <string name="community_rest_at_camp_close">Magpahinga sa camp (Isara)</string>
