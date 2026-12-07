@@ -3279,7 +3279,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (t != Tab.ABOUT && k in s.hiddenTabs) return
         val (_, d2) = s.resolvedDocks()
         if (t != Tab.ABOUT && k in d2 && !s.dock2Enabled) return
-        haptic(H.LIGHT); val was = tab; tab = t
+        haptic(H.LIGHT); val was = tab; val carried = if (was.platform != null && t.platform != null && t != was) tabState.query else ""
+        tab = t
+        // What was typed in the search box follows the user to the other store tab, so a search made on one tab can be repeated on another without retyping
+        if (carried.isNotEmpty()) tabUpd { it.copy(query = carried) }
         activeDock = if (t != Tab.ABOUT && k in d2) 1 else 0
         if (t == Tab.SHIZU) ensureShizuLoaded()
         if (t == Tab.ORBIT) maybeRefreshOrbit(minAgeMs = 2 * 60_000L)
