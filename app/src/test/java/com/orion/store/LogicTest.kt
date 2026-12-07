@@ -333,6 +333,22 @@ class LogicTest {
         assertTrue(hasAvailableUpdateForSettings(app.copy(availableVersions = listOf(app.availableVersions.first().copy(version = "3.5.7", tag = "v3.5.7"))), s))
     }
 
+    @Test fun anOfferRecordedAboveTheInstalledVersionDoesNotHideTheUpdate() {
+        // 3.2.1 was installed outside Orion while only 3.2.2 is listed; the recorded offer was stamped with the newest listing.
+        val app = AppItem(
+            id = "mj-pdf-reader", name = "Mj Pdf Reader", packageName = "com.gitlab.mudlej.MjPdfReader", latestVersion = "3.2.2",
+            availableVersions = listOf(
+                VersionOption("Stable", "3.2.2", "2026-12-07T00:00:00Z", listOf(AppVariant("Universal", "https://x/mj.apk", 100L, "mj.apk")), tag = "V3.2.2"),
+            ),
+        )
+        val build = InstalledBuild("3.2.1", "3.2.2", "", lastUpdateTime = 1_000L)
+        val s = Settings(installedVersions = mapOf("mj-pdf-reader" to "3.2.1"), installedBuilds = mapOf("mj-pdf-reader" to build))
+        assertNull(installedAs(app, "3.2.1", build))
+        assertTrue(hasAvailableUpdateForSettings(app, s))
+        // The same stamp on the matching version is still the build on the phone
+        assertEquals("3.2.2", installedAs(app, "3.2.2", build.copy(versionName = "3.2.2"))?.displayVersion())
+    }
+
     @Test fun secondaryApksAreNeverRecommended() {
         // Cromite's Hide extra APKs drawer listed arm64_SystemWebView.apk with the blue Recommended badge, because the
         // architecture check ran on the filtered-out files too. Secondary files keep the compatibility hint only.

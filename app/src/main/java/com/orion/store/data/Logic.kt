@@ -587,10 +587,23 @@ fun installedAs(app: AppItem, installed: String, build: InstalledBuild?): Versio
         baseMatches.firstOrNull { compareVersions(it.displayVersion(), installed) == 0 }
             ?: baseMatches.firstOrNull { prereleaseSpec(it.displayVersion()) == null && prereleaseSpec(it.rawVersion()) == null }
     }
-    // A stamp that names a build newer than the one on the phone is not the build on the phone
-    if (byStamp != null && (byName == null || compareVersions(byStamp.displayVersion(), installed) <= 0)) return byStamp
+    // A stamp that names a build newer than the one on the phone is not the build on the phone. That also holds when nothing in the
+    // catalog carries the installed name (an older release can drop out of the list): both sides are plain dotted releases and the
+    // recorded offer is the higher one, so the phone is behind it. Returning it hid every later update ("3.2.1 installed, 3.2.2 recorded").
+    val stampAhead = byStamp != null && isPlainReleaseAheadOf(byStamp.displayVersion(), installed)
+    if (byStamp != null && !stampAhead && (byName == null || compareVersions(byStamp.displayVersion(), installed) <= 0)) return byStamp
     if (byName != null) return byName
-    return byStamp
+    return byStamp.takeIf { !stampAhead }
+}
+
+/** True when [offered] and [installed] are both plain dotted releases (no channel suffix, no date or build-number naming) and
+ *  [offered] is the higher one. Such a recorded offer cannot be the build on the phone. */
+internal fun isPlainReleaseAheadOf(offered: String, installed: String): Boolean {
+    val sp = parseVersionSpec(offered) ?: return false
+    val ip = parseVersionSpec(installed) ?: return false
+    return sp.tier == 4 && ip.tier == 4 &&
+        (sp.core.firstOrNull() ?: 0L) < 10_000L && (ip.core.firstOrNull() ?: 0L) < 10_000L &&
+        compareVersions(offered, installed) > 0
 }
 
 /** Formats the version transition for Update pills and rows, showing release dates when a rebuild keeps the same APK version. */
@@ -633,7 +646,7 @@ fun hasAvailableUpdate(
     if (isComparableVersion(offerCmp) && isComparableVersion(installed) && compareVersions(offerCmp, installed) < 0) return false
 
     val known = installedAs(app, installed, build) ?: build?.takeIf {
-        it.versionName == installed || compareVersions(it.versionName, installed) == 0
+        (it.versionName == installed || compareVersions(it.versionName, installed) == 0) && !isPlainReleaseAheadOf(it.offered, installed)
     }?.let {
         val offeredTag = if (prereleaseSpec(it.offered) != null || prereleaseSpec(it.versionName) == null) "" else it.versionName
         VersionOption(stream, it.offered, "", emptyList(), offeredTag)
