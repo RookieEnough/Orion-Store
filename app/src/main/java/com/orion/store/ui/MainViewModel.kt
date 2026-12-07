@@ -1498,7 +1498,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!tracker.canRequestInstalls()) { fError = ctx.getString(R.string.vm_grant_install_permission_then_tap_install); runCatching { ctx.startActivity(tracker.installSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; return@launch }
         fStatus = "installing"; snap { it.copy(status = "installing") }
         try {
-            tracker.install(sn.downloadFileName, s.installerPreference, s.installerPackage)
+            // Honour root / Shizuku here too; if that route fails, fall back to the system installer as before
+            val elevated = (s.rootMode || s.useShizuku) && tracker.elevatedReady()
+            if (elevated) runCatching { tracker.installShizuku(sn.downloadFileName, s.updateLock) }.onFailure { tracker.install(sn.downloadFileName, s.installerPreference, s.installerPackage) }
+            else tracker.install(sn.downloadFileName, s.installerPreference, s.installerPackage)
             runCatching { tracker.deleteFile(sn.downloadFileName) }
             snap { it.copy(status = "installed") }; fStatus = "installed"; haptic(H.SUCCESS)
         } catch (e: Exception) {
