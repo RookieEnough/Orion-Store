@@ -276,25 +276,31 @@ fun cardStateOf(
     pkgInfo: com.orion.store.platform.PkgInfo? = null,
     deviceArch: String = "Universal",
     abis: List<String> = emptyList(),
+    now: Long = System.currentTimeMillis(),
 ): Pair<CardState, Float> {
     val local = s.installedVersions[app.id]
     val build = s.installedBuilds[app.id]
     val installer = s.installSources[app.id].orEmpty()
-    val isUpdatable = hasAvailableUpdate(
-        app = app,
-        installed = local,
-        stream = s.streamFor(app),
-        build = build,
-        installedVersionCode = pkgInfo?.versionCode ?: 0L,
-        installedLastUpdateTime = pkgInfo?.lastUpdateTime ?: build?.lastUpdateTime ?: 0L,
-        installedApkSize = pkgInfo?.baseApkSize ?: build?.apkSize ?: 0L,
-        installedIsSplit = pkgInfo?.isSplit ?: false,
-        installerPkg = installer,
-        enableRebuildDateCheck = s.enableRebuildDateCheck,
-        deviceArch = deviceArch,
-        abis = abis,
-        settings = s,
-    )
+    val isUpdatable = !local.isNullOrEmpty() &&
+        TRACK_ONLY_TAG !in app.tags &&
+        app.id !in s.hiddenApps &&
+        isManaged(app.id, s) &&
+        hasAvailableUpdate(
+            app = app,
+            installed = local,
+            stream = s.streamFor(app),
+            build = build,
+            installedVersionCode = pkgInfo?.versionCode ?: 0L,
+            installedLastUpdateTime = pkgInfo?.lastUpdateTime ?: build?.lastUpdateTime ?: 0L,
+            installedApkSize = pkgInfo?.baseApkSize ?: build?.apkSize ?: 0L,
+            installedIsSplit = pkgInfo?.isSplit ?: false,
+            installerPkg = installer,
+            enableRebuildDateCheck = s.enableRebuildDateCheck,
+            deviceArch = deviceArch,
+            abis = abis,
+            settings = s,
+        ) &&
+        !isUpdateIgnored(app, s, now)
     return when {
         app.id in d.activeDownloads -> CardState.DOWNLOADING to (dlProgress[app.id] ?: d.downloadProgress[app.id] ?: 0f)
         app.id in d.readyToInstall -> CardState.READY to 1f

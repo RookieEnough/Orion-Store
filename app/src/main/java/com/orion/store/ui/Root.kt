@@ -476,7 +476,8 @@ fun Header(vm: MainViewModel) {
         // The pill carries the shield on store tabs; the Dev tab has no pill, so it sits here. The megaphone, when there is news, lives here too.
         if (vm.tab == Tab.ABOUT) ShieldButton(vm)
         else AnnouncementButton(vm)
-        val queueCount = d.activeDownloads.size + d.readyToInstall.size + vm.updates.size
+        val pendingUpdates = vm.updates.count { it.id !in d.activeDownloads && it.id !in d.readyToInstall }
+        val queueCount = d.activeDownloads.size + d.readyToInstall.size + pendingUpdates
         IconButton({ vm.openSettings() }) {
             BadgedBox({
                 when {
