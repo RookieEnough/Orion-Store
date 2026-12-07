@@ -204,6 +204,7 @@
     <string name="community_continue_quest">क्वेस्ट जारी रखें</string>
     <string name="community_copy_markdown">मार्कडाउन कॉपी करें</string>
     <string name="community_could_not_auto_detect_repo_metadata">अभी रेपो की जानकारी अपने आप नहीं मिल पाई.</string>
+    <string name="community_detect_failed_reason">Auto-detect failed: %1$s. The name and author were filled from the link; you can add the rest yourself.</string>
     <string name="community_could_not_save_bundle">बंडल सेव नहीं हो पाया.</string>
     <string name="community_could_not_submit_bundle_try_again">बंडल सबमिट नहीं हो पाया. फिर से कोशिश करें.</string>
     <string name="community_deep_breath">गहरी साँस</string>
@@ -318,6 +319,7 @@
     <string name="community_remove">%1$s हटाएँ</string>
     <string name="community_remove_screenshot">स्क्रीनशॉट %1$s हटाएँ</string>
     <string name="community_repo_found_but_orion_could_not">रेपो मिल गया, लेकिन Orion को Android की जानकारी नहीं मिल पाई.</string>
+    <string name="community_host_is_limiting_requests">This host is limiting requests from your network right now. Wait a minute and try again, or fill the fields in yourself.</string>
     <string name="community_repo_url">रेपो URL *</string>
     <string name="community_repo_url_is_required">रेपो URL देना ज़रूरी है.</string>
     <string name="community_rest_at_camp_close">कैंप में आराम करें (बंद करें)</string>
