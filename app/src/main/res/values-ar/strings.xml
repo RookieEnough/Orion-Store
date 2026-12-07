@@ -204,6 +204,7 @@
     <string name="community_continue_quest">أكمل المهمة</string>
     <string name="community_copy_markdown">نسخ Markdown</string>
     <string name="community_could_not_auto_detect_repo_metadata">تعذر اكتشاف بيانات المستودع تلقائيًا الآن.</string>
+    <string name="community_detect_failed_reason">Auto-detect failed: %1$s. The name and author were filled from the link; you can add the rest yourself.</string>
     <string name="community_could_not_save_bundle">تعذر حفظ الحزمة.</string>
     <string name="community_could_not_submit_bundle_try_again">تعذر إرسال الحزمة. حاول مرة أخرى.</string>
     <string name="community_deep_breath">نفس عميق</string>
@@ -318,6 +319,7 @@
     <string name="community_remove">إزالة %1$s</string>
     <string name="community_remove_screenshot">إزالة لقطة الشاشة %1$s</string>
     <string name="community_repo_found_but_orion_could_not">تم العثور على المستودع، لكن Orion لم يستطع اكتشاف بيانات Android.</string>
+    <string name="community_host_is_limiting_requests">This host is limiting requests from your network right now. Wait a minute and try again, or fill the fields in yourself.</string>
     <string name="community_repo_url">رابط المستودع *</string>
     <string name="community_repo_url_is_required">رابط المستودع مطلوب.</string>
     <string name="community_rest_at_camp_close">استرح في المخيم (إغلاق)</string>
