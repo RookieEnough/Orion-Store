@@ -204,6 +204,7 @@
     <string name="community_continue_quest">Kontynuuj Zadanir</string>
     <string name="community_copy_markdown">Skopiuj Markdown</string>
     <string name="community_could_not_auto_detect_repo_metadata">Automatyczne wykrycie metadanych repozytorium się nie powiodło.</string>
+    <string name="community_detect_failed_reason">Auto-detect failed: %1$s. The name and author were filled from the link; you can add the rest yourself.</string>
     <string name="community_could_not_save_bundle">Nie można zapisać pakietu.</string>
     <string name="community_could_not_submit_bundle_try_again">Nie można zatwierdzić pakietu. Spróbuj ponownie.</string>
     <string name="community_deep_breath">Głęboki Oddech</string>
@@ -318,6 +319,7 @@
     <string name="community_remove">Usuń %1$s</string>
     <string name="community_remove_screenshot">Usuń zrzut ekranu %1$s</string>
     <string name="community_repo_found_but_orion_could_not">Repozytorium znalezione, ale Orion nie mógł wykryć metadanych Androida.</string>
+    <string name="community_host_is_limiting_requests">This host is limiting requests from your network right now. Wait a minute and try again, or fill the fields in yourself.</string>
     <string name="community_repo_url">URL Repozytorium *</string>
     <string name="community_repo_url_is_required">URL Repozytorium jest wymagane.</string>
     <string name="community_rest_at_camp_close">Odpocznij w obozie (Zamknij)</string>
