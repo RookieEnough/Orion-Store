@@ -204,6 +204,7 @@
     <string name="community_continue_quest">继续任务</string>
     <string name="community_copy_markdown">复制 Markdown</string>
     <string name="community_could_not_auto_detect_repo_metadata">暂时无法自动识别仓库元数据。</string>
+    <string name="community_detect_failed_reason">Auto-detect failed: %1$s. The name and author were filled from the link; you can add the rest yourself.</string>
     <string name="community_could_not_save_bundle">合集保存失败。</string>
     <string name="community_could_not_submit_bundle_try_again">合集提交失败，请重试。</string>
     <string name="community_deep_breath">深呼吸</string>
@@ -318,6 +319,7 @@
     <string name="community_remove">移除 %1$s</string>
     <string name="community_remove_screenshot">删除截图 %1$s</string>
     <string name="community_repo_found_but_orion_could_not">找到了仓库，但 Orion 未能识别出安卓元数据。</string>
+    <string name="community_host_is_limiting_requests">This host is limiting requests from your network right now. Wait a minute and try again, or fill the fields in yourself.</string>
     <string name="community_repo_url">仓库链接 *</string>
     <string name="community_repo_url_is_required">仓库链接必填。</string>
     <string name="community_rest_at_camp_close">在营地休息（关闭）</string>
