@@ -407,7 +407,7 @@ fun AiSettingsSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
 
 private val CLOUD = AiProvider.entries - AiProvider.LOCAL
 private val PROVIDER_NOTES: Map<AiProvider, Int> = mapOf(AiProvider.GEMINI to R.string.ai_provider_note_gemini, AiProvider.OPENAI to R.string.ai_provider_note_openai, AiProvider.CLAUDE to R.string.ai_provider_note_claude,
-    AiProvider.OPENROUTER to R.string.ai_provider_note_openrouter, AiProvider.AIMLAPI to R.string.ai_provider_note_aimlapi, AiProvider.GROQ to R.string.ai_provider_note_groq, AiProvider.DEEPSEEK to R.string.ai_provider_note_deepseek,
+    AiProvider.OPENROUTER to R.string.ai_provider_note_openrouter, AiProvider.AIMLAPI to R.string.ai_provider_note_aimlapi, AiProvider.WORLDROUTER to R.string.ai_provider_note_worldrouter, AiProvider.GROQ to R.string.ai_provider_note_groq, AiProvider.DEEPSEEK to R.string.ai_provider_note_deepseek,
     AiProvider.MISTRAL to R.string.ai_provider_note_mistral, AiProvider.CUSTOM to R.string.ai_provider_note_custom)
 
 /** Where Orion AI runs: two big choices, then one clean dropdown for the cloud provider. */

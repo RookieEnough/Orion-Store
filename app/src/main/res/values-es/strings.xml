@@ -2966,6 +2966,7 @@
     <string name="vm_downgrade_title">%1$s es anterior a la versión instalada</string>
     <string name="vm_downgrade_body">El APK descargado con código de versión %1$d es anterior al instalado en tu teléfono, %2$d. Android bloquea los retrocesos de versión si no desinstalas primero la app actual.</string>
     <string name="ai_provider_note_aimlapi">Modelos de chat de muchos laboratorios, una clave</string>
+    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM y más, una sola clave</string>
     <string name="apptracker_missing_package_name">Esta app no tiene un nombre de paquete válido, así que no se puede cambiar.</string>
     <string name="apptracker_restore_blocked_shizuku">Android bloqueó la restauración de %1$s con Shizuku. Reactívala en Ajustes del sistema o usa el modo Root.</string>
     <string name="detail_other_sources">Otras fuentes</string>

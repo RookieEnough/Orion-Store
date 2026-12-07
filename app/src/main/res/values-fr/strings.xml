@@ -2966,6 +2966,7 @@
     <string name="vm_downgrade_title">%1$s est plus ancien que la version installée</string>
     <string name="vm_downgrade_body">L\'APK téléchargé avec le code de version %1$d est plus ancien que celui installé sur votre téléphone, %2$d. Android bloque les rétrogradations tant que l\'application actuelle n\'est pas désinstallée.</string>
     <string name="ai_provider_note_aimlapi">Modèles de discussion de plusieurs labos, une clé</string>
+    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM et plus, une seule clé</string>
     <string name="apptracker_missing_package_name">Cette application n\'a pas de nom de paquet valide et ne peut pas être modifiée.</string>
     <string name="apptracker_restore_blocked_shizuku">Android a bloqué la restauration de %1$s via Shizuku. Réactivez-la dans les Paramètres du système ou utilisez le mode Root.</string>
     <string name="detail_other_sources">Autres sources</string>
