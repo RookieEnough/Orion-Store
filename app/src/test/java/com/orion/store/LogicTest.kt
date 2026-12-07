@@ -2287,4 +2287,28 @@ class LogicTest {
         val emptyState = com.orion.store.ui.cardStateOf(normal, Settings(), DataState(), emptyMap())
         assertEquals(com.orion.store.ui.CardState.NONE to 0f, emptyState)
     }
+
+    @Test
+    fun `cardStateOf matches availableUpdates eligibility for unmanaged and ignored apps`() {
+        val now = 1_700_000_000_000L
+        val app = AppItem(id = "app1", name = "App One", packageName = "com.example.one", latestVersion = "2.0.0")
+        val unmanaged = Settings(
+            installedVersions = mapOf("app1" to "1.0.0"),
+            installSources = mapOf("app1" to "com.android.vending"),
+            skipOtherStores = true,
+        )
+        assertTrue(availableUpdates(listOf(app), unmanaged, now).isEmpty())
+        assertEquals(com.orion.store.ui.CardState.INSTALLED, com.orion.store.ui.cardStateOf(app, unmanaged, DataState(), emptyMap(), now = now).first)
+
+        val ignored = Settings(
+            installedVersions = mapOf("app1" to "1.0.0"),
+            ignoredUpdates = mapOf("app1" to IgnoredUpdate(type = "never", version = "2.0.0", timestamp = now)),
+        )
+        assertTrue(availableUpdates(listOf(app), ignored, now).isEmpty())
+        assertEquals(com.orion.store.ui.CardState.INSTALLED, com.orion.store.ui.cardStateOf(app, ignored, DataState(), emptyMap(), now = now).first)
+
+        val managed = Settings(installedVersions = mapOf("app1" to "1.0.0"))
+        assertEquals(1, availableUpdates(listOf(app), managed, now).size)
+        assertEquals(com.orion.store.ui.CardState.UPDATE, com.orion.store.ui.cardStateOf(app, managed, DataState(), emptyMap(), now = now).first)
+    }
 }
