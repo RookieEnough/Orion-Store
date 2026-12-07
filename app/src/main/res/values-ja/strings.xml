@@ -204,6 +204,7 @@
     <string name="community_continue_quest">クエストを続ける</string>
     <string name="community_copy_markdown">Markdown をコピー</string>
     <string name="community_could_not_auto_detect_repo_metadata">今はリポジトリのメタデータを自動検出できませんでした。</string>
+    <string name="community_detect_failed_reason">Auto-detect failed: %1$s. The name and author were filled from the link; you can add the rest yourself.</string>
     <string name="community_could_not_save_bundle">バンドルを保存できませんでした。</string>
     <string name="community_could_not_submit_bundle_try_again">バンドルを申請できませんでした。もう一度お試しください。</string>
     <string name="community_deep_breath">深呼吸</string>
@@ -318,6 +319,7 @@
     <string name="community_remove">%1$s を削除</string>
     <string name="community_remove_screenshot">スクリーンショット %1$s を削除</string>
     <string name="community_repo_found_but_orion_could_not">リポジトリは見つかりましたが、Android メタデータを検出できませんでした。</string>
+    <string name="community_host_is_limiting_requests">This host is limiting requests from your network right now. Wait a minute and try again, or fill the fields in yourself.</string>
     <string name="community_repo_url">リポジトリ URL *</string>
     <string name="community_repo_url_is_required">リポジトリ URL は必須です。</string>
     <string name="community_rest_at_camp_close">野営地で休む（閉じる）</string>
