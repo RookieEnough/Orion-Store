@@ -204,6 +204,7 @@
     <string name="community_continue_quest">Continue Quest</string>
     <string name="community_copy_markdown">Copy Markdown</string>
     <string name="community_could_not_auto_detect_repo_metadata">Could not auto-detect repo metadata right now.</string>
+    <string name="community_detect_failed_reason">Auto-detect failed: %1$s. The name and author were filled from the link; you can add the rest yourself.</string>
     <string name="community_could_not_save_bundle">Could not save bundle.</string>
     <string name="community_could_not_submit_bundle_try_again">Could not submit bundle. Try again.</string>
     <string name="community_deep_breath">Deep Breath</string>
@@ -318,6 +319,7 @@
     <string name="community_remove">Remove %1$s</string>
     <string name="community_remove_screenshot">Remove screenshot %1$s</string>
     <string name="community_repo_found_but_orion_could_not">Repo found, but Orion could not detect Android metadata.</string>
+    <string name="community_host_is_limiting_requests">This host is limiting requests from your network right now. Wait a minute and try again, or fill the fields in yourself.</string>
     <string name="community_repo_url">Repo URL *</string>
     <string name="community_repo_url_is_required">Repo URL is required.</string>
     <string name="community_rest_at_camp_close">Rest at Camp (Close)</string>
