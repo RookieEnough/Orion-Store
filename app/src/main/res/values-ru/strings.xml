@@ -897,7 +897,10 @@
     <string name="settings_orion_is_serverless">Orion безсерверный</string>
     <string name="settings_orion_reinstalls_the_same_apk_of">Orion переустанавливает тот же APK каждого приложения каталога, который вы установили из другого источника и становится его установщиком. Данные приложения остаются. Другой магазин прекращает их обновлять.</string>
     <string name="settings_orion_s_notification_walks_you_through">Уведомление Orion проведут вас по каждому шагу и продвинуться сами.</string>
-    <string name="settings_orion_store_v_apps_in_catalog">Orion Store v%1$s · %2$s приложения в каталоге</string>
+    <string name="settings_orion_store_v">Orion Store v%1$s</string>
+    <string name="settings_beta">Beta</string>
+    <string name="settings_beta_on">Beta builds on: Orion may update you to an unstable pre-release.</string>
+    <string name="settings_beta_off">Beta builds off: you are on stable releases only.</string>
     <string name="settings_orion_xtra">Orion Xtra</string>
     <string name="settings_other_stores_must_ask_you_before">Другие магазины должны попросить вас перед обновлением приложений которых Orion установил</string>
     <string name="settings_pair_orion">Сопрясти Orion</string>
@@ -1552,6 +1555,12 @@
     <string name="myapps_unignore">Не игнорировать</string>
     <string name="myapps_uninstall">Удалить</string>
     <string name="orbit_remove_from_orbit">Убрать из Орбиты</string>
+    <string name="orbit_selected_count">%1$d selected</string>
+    <string name="orbit_select_all">Select all</string>
+    <string name="orbit_remove_selected">Remove selected</string>
+    <string name="orbit_mark_for_removal">Mark for removal</string>
+    <string name="guide_swipe_to_remove_many">Swipe to remove many</string>
+    <string name="guide_swipe_an_orbit_app_right_and_it">Swipe an Orbit app right and it is marked for removal: keep swiping the ones you want gone, then remove them all at once from the bar at the top. Cancel clears the marks and leaves everything in place.</string>
     <string name="root_downloads">Загрузки</string>
     <string name="root_search_orbit">Поиск в вашей Орбите</string>
     <string name="settings_apps_you_track_from_their_own_source">Приложения, которые вы отслеживаете из их собственного источника</string>
