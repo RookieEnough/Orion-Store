@@ -716,9 +716,12 @@ fun hasAvailableUpdate(
         if (recordedMs <= 0L) return false
         // A rebuild re-upload moves only the file's upload date. When the served option carries a
         // variant with the exact byte size of the build on the phone, it is the same build, and
-        // the newer date alone is not an update (the Morphe rebuild treadmill).
+        // the newer date alone is not an update (the Morphe rebuild treadmill). A verified install
+        // receipt (recorded by this app for this variant) is exempt: a genuine same-day rebuild
+        // can share the byte count, and its newer date must still flag.
+        val verifiedReceipt = build != null && build.sourceAppId == app.id && build.variantKey.isNotEmpty() && build.variantKey == target.variantKey
         val recordedSize = build?.apkSize?.takeIf { it > 0L } ?: installedApkSize
-        if (recordedSize > 0L && offerOpt?.variants?.any { it.size == recordedSize } == true) return false
+        if (!verifiedReceipt && recordedSize > 0L && offerOpt?.variants?.any { it.size == recordedSize } == true) return false
         return remoteMs > recordedMs + 60_000L
     }
 
