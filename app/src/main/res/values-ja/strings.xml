@@ -897,7 +897,10 @@
     <string name="settings_orion_is_serverless">Orion はサーバーレスです</string>
     <string name="settings_orion_reinstalls_the_same_apk_of">Orion は、別のソースからインストールした各カタログアプリについて、同じ APK を再インストールしてインストーラーになります。アプリのデータはそのまま。他のストアはそれらのアップデートをしなくなります。</string>
     <string name="settings_orion_s_notification_walks_you_through">Orion の通知が各ステップを案内し、自動で次に進みます。</string>
-    <string name="settings_orion_store_v_apps_in_catalog">Orion Store v%1$s · カタログに %2$s 件のアプリ</string>
+    <string name="settings_orion_store_v">Orion Store v%1$s</string>
+    <string name="settings_beta">Beta</string>
+    <string name="settings_beta_on">Beta builds on: Orion may update you to an unstable pre-release.</string>
+    <string name="settings_beta_off">Beta builds off: you are on stable releases only.</string>
     <string name="settings_orion_xtra">Orion Xtra</string>
     <string name="settings_other_stores_must_ask_you_before">他のストアは、Orion がインストールしたアプリをアップデートする前に、あなたに確認しなければなりません</string>
     <string name="settings_pair_orion">Orion をペアリング</string>
@@ -1552,6 +1555,12 @@
     <string name="myapps_unignore">無視を解除</string>
     <string name="myapps_uninstall">アンインストール</string>
     <string name="orbit_remove_from_orbit">オービットから削除</string>
+    <string name="orbit_selected_count">%1$d selected</string>
+    <string name="orbit_select_all">Select all</string>
+    <string name="orbit_remove_selected">Remove selected</string>
+    <string name="orbit_mark_for_removal">Mark for removal</string>
+    <string name="guide_swipe_to_remove_many">Swipe to remove many</string>
+    <string name="guide_swipe_an_orbit_app_right_and_it">Swipe an Orbit app right and it is marked for removal: keep swiping the ones you want gone, then remove them all at once from the bar at the top. Cancel clears the marks and leaves everything in place.</string>
     <string name="root_downloads">ダウンロード</string>
     <string name="root_search_orbit">オービットを検索</string>
     <string name="settings_apps_you_track_from_their_own_source">入手元から直接追跡しているアプリ</string>
