@@ -11,12 +11,12 @@
     <string name="about_captain_code">Code du capitaine</string>
     <string name="about_check_package">Vérifier le package</string>
     <string name="about_choose_a_payment_method_to_support">Choisissez un mode de paiement pour soutenir le développement.</string>
-    <string name="about_choose_your_avatar">Choisir votre avatar</string>
-    <string name="about_claim_global_rank">Revendiquer le rang mondial</string>
-    <string name="about_clears_every_setting_cache_and_library">Efface tous les réglages, le cache et les données de la bibliothèque, puis redémarre Orion. Les fichiers APK téléchargés restent sur l\'appareil.</string>
+    <string name="about_choose_your_avatar">Choisissez votre avatar</string>
+    <string name="about_claim_global_rank">Revendiquer son classement mondial</string>
+    <string name="about_clears_every_setting_cache_and_library">Efface tous les paramètres, le cache et les entrées de la bibliothèque, puis redémarre Orion. Les fichiers APK téléchargés restent sur le disque.</string>
     <string name="about_close_developer_options">FERMER LES OPTIONS POUR LES DÉVELOPPEURS</string>
     <string name="about_copy_paypal">Copier PayPal</string>
-    <string name="about_copy_the_upi_id_to_pay">Copiez l\'identifiant UPI pour payer depuis votre application</string>
+    <string name="about_copy_the_upi_id_to_pay">Copiez l\'identifiant UPI pour effectuer le paiement depuis votre application</string>
     <string name="about_copy_token">Copier le jeton</string>
     <string name="about_copy_upi">Copier UPI</string>
     <string name="about_deck_clean">Deck: propre</string>
@@ -28,7 +28,7 @@
     <string name="about_forever_locked_to_this_device">Verrouillé pour toujours sur cet appareil</string>
     <string name="about_fuel_the_code">Alimentez le code</string>
     <string name="about_github_access">Accès GitHub</string>
-    <string name="about_github_api_quota">Quota API GitHub</string>
+    <string name="about_github_api_quota">Quota de l\'API GitHub</string>
     <string name="about_global_top_contributors">Meilleurs contributeurs mondiaux</string>
     <string name="about_hall_of_fame">Panthéon</string>
     <string name="about_hall_of_fame_2">Panthéon</string>
@@ -531,7 +531,7 @@
     <string name="gate_under_overhaul">En refonte</string>
     <string name="gate_virustotal_api_key">Clé API VirusTotal</string>
     <string name="gate_we_re_polishing_the_store_with">Nous peaufinons le store grâce à une refonte majeure. Tenez bon, l\'attente en vaudra la peine.</string>
-    <string name="guide_a_dino_runner_that_keeps_you">Un runner Dino qui vous tient compagnie pendant la maintenance du store, avec jusqu\'à 300 XP par jour et trois badges Dino.</string>
+    <string name="guide_a_dino_runner_that_keeps_you">Un Dino Runner qui vous tient compagnie pendant la maintenance du magasin, vous rapportant jusqu\'à 300 XP par jour et trois badges Dino.</string>
     <string name="guide_a_download_broken_report_it_from">Un téléchargement cassé ? Signalez-le depuis la page de l\'application, les détails sont remplis pour vous.</string>
     <string name="guide_a_few_easter_eggs_and_secret">Quelques easter eggs et badges secrets sont cachés dans l\'application. La FAQ contient une énigme pour commencer.</string>
     <string name="guide_a_floating_arrow_appears_once_you">Une flèche flottante apparaît après un long défilement. Un simple appui et vous revenez en haut.</string>
@@ -701,7 +701,7 @@
     <string name="guide_sort_by_newest_oldest_name_or">Triez par date, des plus récentes aux plus anciennes, par nom ou par taille, et réduisez la liste à une seule catégorie grâce aux boutons de filtrage.</string>
     <string name="guide_source_and_safety">Source et sécurité</string>
     <string name="guide_spot_apps_holding_risky_permissions_like">Identifiez les applications disposant d\'autorisations à risque, telles que la localisation, le microphone, les contacts et le stockage, puis révoquez-les.</string>
-    <string name="guide_spotted_a_wrong_icon_dead_link">Vous avez repéré une icône erronée, un lien mort, une plateforme incorrecte ou une description obsolète ? Envoyez-nous une correction pour ce champ précis, en précisant s\'il s\'agit d\'Android, de la télévision ou d\'un PC.</string>
+    <string name="guide_spotted_a_wrong_icon_dead_link">Vous avez repéré une icône erronée, un lien mort, une plateforme incorrecte ou une description obsolète ? Envoyez-nous une correction pour ce champ précis, y compris pour basculer entre Android, TV et PC.</string>
     <string name="guide_stable_releases_only">Versions stables uniquement</string>
     <string name="guide_submit_an_app">Proposer une application</string>
     <string name="guide_suggest_an_app_from_github_gitlab">Suggérez une application depuis GitHub, GitLab ou Codeberg. Orion détecte son nom, son package et sa description, accepte les exports Obtainium et ouvre une issue GitHub prête à l\'emploi.</string>
@@ -789,7 +789,7 @@
     <string name="root_got_it">Compris</string>
     <string name="root_my_apps">Mes applications</string>
     <string name="root_open_queue">Ouvrir la file d\'attente</string>
-    <string name="root_orion_on_tv_is_in_beta">Orion sur TV est en bêta</string>
+    <string name="root_orion_on_tv_is_in_beta">Orion sur TV est en version bêta</string>
     <string name="root_report_a_tv_bug">Signaler un bug TV</string>
     <string name="root_search">Rechercher %1$s</string>
     <string name="root_search_my_apps">Rechercher dans mes applications</string>
@@ -1855,7 +1855,7 @@
     <string name="community_reach_level_every_ad_app_and">Atteignez le niveau %1$d. Chaque publicité, application et proposition rapporte de l’XP.</string>
     <string name="community_redo">Refaire</string>
     <string name="community_release">Version</string>
-    <string name="community_score_in_a_single_dino_run">Marquez %1$d en une seule partie de Dino Run.</string>
+    <string name="community_score_in_a_single_dino_run">Réalisez un score de %1$d en une seule partie de Dino Run.</string>
     <string name="community_selected">Sélectionné</string>
     <string name="community_some_version_numbers_love_being_tapped">Certains numéros de version adorent être touchés. Beaucoup.</string>
     <string name="community_source">Source</string>
@@ -2397,7 +2397,7 @@
     <string name="community_screenshots_required_or_confirm">Il faut au moins 3 captures (ou cochez ci-dessous s\'il n\'y en a pas).</string>
     <string name="community_suggested_release_keyword">Suggéré d\'après les fichiers : correspond à \"%1$s\"</string>
     <string name="community_tv_source_required">Ajoutez l\'URL d\'un dépôt ou un lien de téléchargement direct.</string>
-    <string name="community_tv_where_releases_live">Le dépôt suivi par Orion pour les sorties, ou un lien direct.</string>
+    <string name="community_tv_where_releases_live">Le dépôt Orion à consulter pour les nouvelles versions, ou un lien de téléchargement direct.</string>
     <string name="detail_add_to_orbit">Ajouter à Orbite</string>
     <string name="detail_auto_update_back">%1$s repasse en mise à jour auto</string>
     <string name="detail_auto_update_skip">%1$s est exclue des mises à jour auto</string>
@@ -2497,7 +2497,7 @@
     <string name="guide_pre_releases_desc">Incluez Beta, Alpha et Nightly dans Orion Store ou Orbite dès qu\'elles dépassent la stable, ou gardez uniquement les versions stables.</string>
     <string name="guide_relay_shizuku">Relais</string>
     <string name="guide_relay_shizuku_desc">Découvrez une sélection d\'applications Android optimisées pour Shizuku proposée par awesome-shizuku, avec téléchargement direct des fichiers APK, captures d\'écran, guides d\'utilisation de Shizuku et la possibilité de les ajouter à Orbit d\'un simple clic.</string>
-    <string name="guide_right_build_desc_30">Orion choisit l\'APK adapté au processeur de votre téléphone, simplifie les variantes (ARMv7a, ARMv8a, Universel, TV) et vous laisse changer librement.</string>
+    <string name="guide_right_build_desc_30">Orion sélectionne l\'APK adapté au processeur de votre téléphone, uniformise toutes les désignations de variantes en ARMv7a, ARMv8a, Universal ou TV pour plus de clarté, et vous permet de changer d\'architecture vous-même.</string>
     <string name="guide_share_with_library_desc_30">Appuyez longuement sur une application Orbit pour la partager : cela ouvre un formulaire de soumission prérempli afin que tout le monde puisse trouver l\'application, et cela compte comme une contribution qui rapporte des XP. Une application partagée est marquée dans la bibliothèque. Tous les cinq applications ajoutées, Orion vous le rappelle. Ce rappel reste affiché jusqu\'à ce que vous appuyiez sur « Partager maintenant » ou « Plus tard ».</string>
     <string name="guide_silent_shizuku_desc_30">Avec Shizuku ou Shizuku-Next en marche, tout s\'installe et se met à jour sans confirmation. Shizuku-Next apparaît aussi dans la liste des installateurs.</string>
     <string name="guide_skip_24h_desc_30">Le débogage sans fil intégré installe aussitôt après une configuration guidée rapide, et Orion le réactive au besoin.</string>
