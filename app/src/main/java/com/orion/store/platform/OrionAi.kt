@@ -18,7 +18,7 @@ import kotlin.coroutines.coroutineContext
 enum class AiProvider(val id: String, val label: String, val base: String, val model: String, val keyUrl: String, val keyHint: String) {
     AIMLAPI("aimlapi", "AI/ML API", "https://api.aimlapi.com/v1", "google/gemini-3.5-flash-lite", "https://aimlapi.com/app/keys", "AI/ML API key"),
     GEMINI("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-2.5-flash", "https://aistudio.google.com/apikey", "AIza..."),
-    OPENAI("openai", "ChatGPT", "https://api.openai.com/v1", "gpt-5-mini", "https://platform.openai.com/api-keys", "sk-..."),
+    OPENAI("openai", "ChatGPT", "https://api.openai.com/v1", "gpt-6.1-terra", "https://platform.openai.com/api-keys", "sk-..."),
     CLAUDE("claude", "Claude", "https://api.anthropic.com/v1", "claude-haiku-4-5", "https://console.anthropic.com/settings/keys", "sk-ant-..."),
     OPENROUTER("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openrouter/auto", "https://openrouter.ai/keys", "sk-or-..."),
     GROQ("groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "https://console.groq.com/keys", "gsk_..."),
@@ -149,7 +149,7 @@ object OrionAi {
             else -> {
                 val body = buildJsonObject {
                     put("model", m); put("stream", true)
-                    when { m.startsWith("gpt-5") -> put("reasoning_effort", "minimal"); Regex("^o\\d").containsMatchIn(m) -> put("reasoning_effort", "low") }
+                    when { m.startsWith("gpt-5") -> put("reasoning_effort", "minimal"); m.startsWith("gpt-6") -> put("reasoning_effort", "low"); Regex("^o\\d").containsMatchIn(m) -> put("reasoning_effort", "low") }
                     putJsonArray("messages") {
                         addJsonObject { put("role", "system"); put("content", system) }
                         turns.forEach { t -> addJsonObject { put("role", if (t.user) "user" else "assistant"); put("content", t.text) } }
