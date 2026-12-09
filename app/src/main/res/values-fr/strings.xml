@@ -897,7 +897,10 @@
     <string name="settings_orion_is_serverless">Orion fonctionne sans serveur</string>
     <string name="settings_orion_reinstalls_the_same_apk_of">Orion réinstalle le même APK pour chaque application du catalogue installée depuis une autre source et en devient le programme d\'installation. Les données sont conservées. L\'autre boutique cesse de les mettre à jour.</string>
     <string name="settings_orion_s_notification_walks_you_through">La notification d\'Orion vous guide à chaque étape et avance toute seule.</string>
-    <string name="settings_orion_store_v_apps_in_catalog">Orion Store v%1$s · %2$s applications dans le catalogue</string>
+    <string name="settings_orion_store_v">Orion Store v%1$s</string>
+    <string name="settings_beta">Beta</string>
+    <string name="settings_beta_on">Beta builds on: Orion may update you to an unstable pre-release.</string>
+    <string name="settings_beta_off">Beta builds off: you are on stable releases only.</string>
     <string name="settings_orion_xtra">Orion Xtra</string>
     <string name="settings_other_stores_must_ask_you_before">Les autres boutiques d\'applications doivent vous demander votre accord avant de mettre à jour les applications installées par Orion</string>
     <string name="settings_pair_orion">Associer Orion</string>
@@ -1552,6 +1555,12 @@
     <string name="myapps_unignore">Réactiver la notification</string>
     <string name="myapps_uninstall">Désinstaller</string>
     <string name="orbit_remove_from_orbit">Retirer d\'Orbite</string>
+    <string name="orbit_selected_count">%1$d selected</string>
+    <string name="orbit_select_all">Select all</string>
+    <string name="orbit_remove_selected">Remove selected</string>
+    <string name="orbit_mark_for_removal">Mark for removal</string>
+    <string name="guide_swipe_to_remove_many">Swipe to remove many</string>
+    <string name="guide_swipe_an_orbit_app_right_and_it">Swipe an Orbit app right and it is marked for removal: keep swiping the ones you want gone, then remove them all at once from the bar at the top. Cancel clears the marks and leaves everything in place.</string>
     <string name="root_downloads">Téléchargements</string>
     <string name="root_search_orbit">Rechercher dans votre Orbite</string>
     <string name="settings_apps_you_track_from_their_own_source">Applications dont vous suivez l\'activité à partir de leur propre source</string>
