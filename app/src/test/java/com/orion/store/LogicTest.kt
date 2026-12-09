@@ -2888,5 +2888,11 @@ class LogicTest {
                 AppVariant("Universal", "https://x/m.apk", 112_000_000L, "messenger-universal-morphe-patches-v588.1.0.66.98.apk", date = "2026-12-09T20:18:01Z"))),
         ))
         assertTrue(hasAvailableUpdateForSettings(bigger, s))
+        // A verified install receipt is exempt from the size guard: a genuine same-day rebuild
+        // can share the byte count, and its newer date must still flag (existing behavior).
+        val verified = s.copy(installedBuilds = mapOf("messenger-revanced" to InstalledBuild(
+            "588.1.0.66.98", "588.1.0.66.98", "2026-12-08T18:14:00Z", lastUpdateTime = 1_000L,
+            sourceAppId = "messenger-revanced", variantKey = "Universal", apkSize = 111_984_196L)))
+        assertTrue(hasAvailableUpdateForSettings(messenger, verified))
     }
 }
