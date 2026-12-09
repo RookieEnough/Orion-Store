@@ -531,23 +531,28 @@ private fun SearchPill(vm: MainViewModel, scope: String) {
     // Read through LocalD: vm.tabState is a plain StateFlow read, invisible to Compose, so this skippable pill never saw the typed text.
     val q = when { lib -> vm.libraryQuery; orbit -> vm.orbitQuery; shizu -> vm.shizuQuery; magisk -> vm.magiskQuery; else -> LocalD.current.tab(vm.tab.key()).query }
     val set: (String) -> Unit = { when { lib -> vm.libraryQuery = it; orbit -> vm.orbitQuery = it; shizu -> vm.shizuQuery = it; magisk -> vm.magiskQuery = it; else -> vm.search(it) } }
+    // The field keeps its own text so typing never waits on the store's state: writing the query into the persisted state
+    // recomposes the whole catalog, and doing that per keystroke made the box lag behind the keyboard and drop letters.
+    var typed by remember { mutableStateOf(q) }
+    LaunchedEffect(q) { if (q != typed) typed = q }
+    LaunchedEffect(typed) { if (typed != q) { kotlinx.coroutines.delay(120); set(typed) } }
     // Capped so the pill keeps a search bar's proportions on tablets and TVs instead of running across the whole store
     Row(Modifier.fillMaxWidth().widthIn(max = 680.dp).height(52.dp).clip(Pill).background(cs.surfaceContainerHigh).padding(start = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Logo(vm)
         var searchFocused by remember { mutableStateOf(false) }
-        BasicTextField(q, set, Modifier.weight(1f).onFocusChanged { st ->
+        BasicTextField(typed, { typed = it }, Modifier.weight(1f).onFocusChanged { st ->
             if (st.isFocused && !searchFocused) vm.sound(com.orion.store.platform.SoundEvent.SEARCH_ACTIVATE)
             searchFocused = st.isFocused
         }.padding(horizontal = 12.dp), singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary),
             decorationBox = { field ->
                 Box(contentAlignment = Alignment.CenterStart) {
-                    if (q.isEmpty()) Text(when { lib -> stringResource(R.string.root_search_my_apps); orbit -> stringResource(R.string.root_search_orbit); shizu -> stringResource(R.string.root_search_relay); magisk -> stringResource(R.string.root_search_magisk); else -> stringResource(R.string.root_search, scope) }, style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    if (typed.isEmpty()) Text(when { lib -> stringResource(R.string.root_search_my_apps); orbit -> stringResource(R.string.root_search_orbit); shizu -> stringResource(R.string.root_search_relay); magisk -> stringResource(R.string.root_search_magisk); else -> stringResource(R.string.root_search, scope) }, style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     field()
                 }
             })
-        AnimatedContent(q.isNotEmpty(), label = "trail") { typing ->
-            if (typing) IconButton({ set("") }) { Icon(Sym.Close, stringResource(R.string.guide_clear_search)) }
+        AnimatedContent(typed.isNotEmpty(), label = "trail") { typing ->
+            if (typing) IconButton({ typed = ""; set("") }) { Icon(Sym.Close, stringResource(R.string.guide_clear_search)) }
             else ShieldButton(vm)
         }
     }

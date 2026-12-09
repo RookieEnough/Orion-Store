@@ -91,6 +91,10 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
     var pickedSources by remember { mutableStateOf(setOf<String>()) }
     var pickedTags by remember { mutableStateOf(setOf<String>()) }
     var updatesOnly by remember { mutableStateOf(false) }
+    // Batch removal (#327): long-press any card to start picking, then remove everything picked in one go.
+    var selecting by remember { mutableStateOf(false) }; var picked by remember { mutableStateOf(setOf<String>()) }
+    fun togglePick(id: String) { picked = if (id in picked) picked - id else picked + id; if (picked.isEmpty()) selecting = false }
+    androidx.activity.compose.BackHandler(selecting) { selecting = false; picked = emptySet() }
     var tokens by remember { mutableStateOf(false) }
     var sourcesHelp by remember { mutableStateOf(false) }
     LaunchedEffect(vm.orbitIncoming) {
@@ -147,7 +151,11 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item("header", span = full) { Header(vm) }
             item("bar", span = full) {
-                OrbitBar(
+                if (selecting) {
+                    SelectionBar(count = picked.size,
+                        onCancel = { selecting = false; picked = emptySet() },
+                        onRemove = { vm.orbitRemoveMany(picked); selecting = false; picked = emptySet() })
+                } else OrbitBar(
                     sources, tags, pickedSources, pickedTags, updatesOnly, updates.size, s.orbitSort,
                     { pickedSources = emptySet(); pickedTags = emptySet(); updatesOnly = false },
                     { updatesOnly = !updatesOnly },
@@ -163,7 +171,14 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
                 if (title.isNotEmpty() && groups.size > 1) item("h-$title", span = full) { SectionTitle(title, Modifier.padding(start = 16.dp, top = 6.dp)) }
                 items(apps, key = { it.id }) { o ->
                     val item = items[o.id] ?: return@items
-                    OrbitCard(vm, o, item, twinMap[o.id], Modifier.padding(horizontal = 16.dp), onOpen = { vm.selectApp(item, "orbit") }) { shareNow = false; acting = o.id }
+                    // Swipe right to mark an Orbit app for removal: the first swipe starts the batch, each further swipe adds one.
+                    SwipeRow(RoundedCornerShape(28.dp), Modifier.padding(horizontal = 16.dp),
+                        right = SwipeAction(if (o.id in picked) Sym.Close else Sym.Delete, stringResource(R.string.orbit_mark_for_removal),
+                            cs.error, cs.onError, removes = false) { if (o.id in picked) togglePick(o.id) else { selecting = true; togglePick(o.id) } },
+                        hint = false) {
+                        OrbitCard(vm, o, item, twinMap[o.id], Modifier.fillMaxWidth(), selected = o.id in picked,
+                            onOpen = { if (selecting) togglePick(o.id) else vm.selectApp(item, "orbit") }) { shareNow = false; acting = o.id }
+                    }
                 }
             }
         }
@@ -455,9 +470,22 @@ private fun OrbitEmpty() = Column(Modifier.fillMaxWidth().padding(horizontal = 4
         Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
 }
 
+/** Shown instead of the filters while marking Orbit apps: how many are marked, remove them together, or cancel. */
+@Composable
+private fun SelectionBar(count: Int, onCancel: () -> Unit, onRemove: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), shape = RoundedCornerShape(24.dp), color = cs.errorContainer) {
+        Row(Modifier.padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.orbit_selected_count, count), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = cs.onErrorContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.common_cancel), color = cs.onErrorContainer) }
+            FilledTonalButton(onClick = onRemove, enabled = count > 0, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.orbit_remove_selected)) }
+        }
+    }
+}
+
 /** One Orbit app: icon with its install state, name, where it stands, and the single action it needs now. */
 @Composable
-private fun OrbitCard(vm: MainViewModel, o: OrbitApp, item: AppItem, twin: AppItem?, modifier: Modifier, onOpen: () -> Unit, onMore: () -> Unit) {
+private fun OrbitCard(vm: MainViewModel, o: OrbitApp, item: AppItem, twin: AppItem?, modifier: Modifier, selected: Boolean = false, onOpen: () -> Unit, onMore: () -> Unit) {
     val s = LocalS.current; val cs = MaterialTheme.colorScheme
     val card = cardState(item)
     val (st, p) = card
@@ -479,7 +507,7 @@ private fun OrbitCard(vm: MainViewModel, o: OrbitApp, item: AppItem, twin: AppIt
         o.trackOnly -> stringResource(R.string.orbit_tracking_suffix, offeredVer) to cs.onSurfaceVariant
         else -> listOfNotNull("v$offeredVer", relDate, src.label).joinToString(" · ") to cs.onSurfaceVariant
     }
-    Surface(modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).combinedClickableOrbit(onOpen, onMore, stringResource(R.string.detail_more_options)), shape = RoundedCornerShape(28.dp), color = cs.surfaceContainer) {
+    Surface(modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).combinedClickableOrbit(onOpen, onMore, stringResource(R.string.detail_more_options)), shape = RoundedCornerShape(28.dp), color = if (selected) cs.secondaryContainer else cs.surfaceContainer) {
         Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             AppIcon(item, 52.dp, state = true, from = "orbit", card = card)
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {

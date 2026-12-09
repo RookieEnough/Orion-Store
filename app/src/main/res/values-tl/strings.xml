@@ -892,7 +892,10 @@
     <string name="settings_orion_is_serverless">Serverless ang Orion</string>
     <string name="settings_orion_reinstalls_the_same_apk_of">Ini-reinstall ng Orion ang parehong APK ng bawat catalog app na in-install mo mula sa ibang source at siya na ang magiging installer nito. Mananatili ang data ng app. Hindi na ito ia-update ng ibang store.</string>
     <string name="settings_orion_s_notification_walks_you_through">Gagabayan ka ng notification ng Orion sa bawat hakbang at kusang magpapatuloy ito.</string>
-    <string name="settings_orion_store_v_apps_in_catalog">Orion Store v%1$s · %2$s app sa catalog</string>
+    <string name="settings_orion_store_v">Orion Store v%1$s</string>
+    <string name="settings_beta">Beta</string>
+    <string name="settings_beta_on">Naka-on ang beta builds: maaaring i-update ka ng Orion sa hindi stable na pre-release.</string>
+    <string name="settings_beta_off">Naka-off ang beta builds: mga stable release lang ang matatanggap mo.</string>
     <string name="settings_orion_xtra">Orion Xtra</string>
     <string name="settings_other_stores_must_ask_you_before">Dapat humingi muna ng pahintulot sa iyo ang ibang store bago i-update ang mga app na in-install ng Orion.</string>
     <string name="settings_pair_orion">I-pair ang Orion</string>

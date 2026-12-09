@@ -133,6 +133,7 @@ private val CHAPTERS = listOf(
         Feature(Sym.Publish, R.string.guide_share_with_the_orion_library, R.string.guide_share_with_library_desc_30),
         Feature(Sym.Bookmark, R.string.guide_already_in_library, R.string.guide_already_in_library_desc),
         Feature(Sym.NotificationsOff, R.string.guide_pause_updates, R.string.guide_hold_an_orbit_app_on_the),
+        Feature(Sym.Delete, R.string.guide_swipe_to_remove_many, R.string.guide_swipe_an_orbit_app_right_and_it, { navTo(Tab.ORBIT) }),
     )),
     Chapter("install", R.string.guide_installing_your_way, R.string.guide_from_one_tap_installs_to_fully, Sym.InstallMobile, Color(0xFFF97316), MaterialShapes.Gem, listOf(
         Feature(Sym.Android, R.string.guide_choose_your_installer, R.string.guide_use_the_system_installer_pick_one, settings("installer")),

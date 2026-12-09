@@ -892,7 +892,10 @@
     <string name="settings_orion_is_serverless">Orion безсерверный</string>
     <string name="settings_orion_reinstalls_the_same_apk_of">Orion переустанавливает тот же APK каждого приложения каталога, который вы установили из другого источника и становится его установщиком. Данные приложения остаются. Другой магазин прекращает их обновлять.</string>
     <string name="settings_orion_s_notification_walks_you_through">Уведомление Orion проведут вас по каждому шагу и продвинуться сами.</string>
-    <string name="settings_orion_store_v_apps_in_catalog">Orion Store v%1$s · %2$s приложения в каталоге</string>
+    <string name="settings_orion_store_v">Orion Store v%1$s</string>
+    <string name="settings_beta">Бета</string>
+    <string name="settings_beta_on">Бета-сборки включены: Orion может обновить вас до нестабильной предварительной версии.</string>
+    <string name="settings_beta_off">Бета-сборки выключены: вы остаётесь на стабильных версиях.</string>
     <string name="settings_orion_xtra">Orion Xtra</string>
     <string name="settings_other_stores_must_ask_you_before">Другие магазины должны попросить вас перед обновлением приложений которых Orion установил</string>
     <string name="settings_pair_orion">Сопрясти Orion</string>

@@ -186,7 +186,7 @@ fun identityExport(s: Settings, favorites: List<String>, now: Long, orbit: List<
         put("quickTiles", s.quickTiles?.let { json.encodeToJsonElement(it) } ?: JsonNull); put("settingsOrder", json.encodeToJsonElement(s.settingsOrder))
         put("autoUpdateEnabled", s.autoUpdateEnabled); put("autoInstall", s.autoInstall); put("wifiOnly", s.wifiOnly); put("autoWifiOnly", s.autoWifiOnly); put("stableOnly", s.stableOnly)
         put("autoSkip", json.encodeToJsonElement(s.autoSkip)); put("checkEveryMin", s.checkEveryMin)
-        put("includePreReleases", s.includePreReleases); put("orbitIncludePre", s.orbitIncludePre)
+        put("includePreReleases", s.includePreReleases); put("orbitIncludePre", s.orbitIncludePre); put("storeBeta", s.storeBeta)
         put("orbitSort", json.encodeToJsonElement(s.orbitSort)); put("orbitMinAgeDays", s.orbitMinAgeDays)
         put("seenOrbitHello", s.seenOrbitHello); put("orbitSharePromptAt", s.orbitSharePromptAt)
         put("deleteApk", s.deleteApk); put("useShizuku", s.useShizuku); put("installCurrentUserOnly", s.installCurrentUserOnly)
@@ -265,7 +265,7 @@ fun mergeIdentity(d: JsonObject, c: Settings): Settings {
         wifiOnly = d.or("wifiOnly", c.wifiOnly), autoWifiOnly = d.or("autoWifiOnly", c.autoWifiOnly),
         autoSkip = d.or("autoSkip", c.autoSkip), checkEveryMin = d.or("checkEveryMin", c.checkEveryMin),
         stableOnly = restoredStable,
-        includePreReleases = restoredPre, orbitIncludePre = d.or("orbitIncludePre", c.orbitIncludePre),
+        includePreReleases = restoredPre, orbitIncludePre = d.or("orbitIncludePre", c.orbitIncludePre), storeBeta = d.or("storeBeta", c.storeBeta),
         orbitSort = d.or("orbitSort", c.orbitSort), orbitMinAgeDays = d.or("orbitMinAgeDays", c.orbitMinAgeDays),
         seenOrbitHello = d.or("seenOrbitHello", c.seenOrbitHello), orbitSharePromptAt = d.or("orbitSharePromptAt", c.orbitSharePromptAt),
         deleteApk = d.or("deleteApk", c.deleteApk),
@@ -1013,7 +1013,19 @@ private fun Hub(vm: MainViewModel, s: Settings, d: DataState, active: Int, ready
         Row(Modifier.padding(start = 24.dp, end = 16.dp, top = 24.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 Text("Settings", style = MaterialTheme.typography.displaySmallEmphasized)
-                Text(stringResource(R.string.settings_orion_store_v_apps_in_catalog, STORE_VERSION, vm.allApps().size), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.settings_orion_store_v, STORE_VERSION), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                    // Orion's own beta channel: one small switch on the version line, off by default. A card for it would
+                    // cost more space than the setting is worth.
+                    if (vm.config?.storeBeta?.enabled != false) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.settings_beta), style = MaterialTheme.typography.labelSmall,
+                            color = if (s.storeBeta) cs.primary else cs.onSurfaceVariant)
+                        Spacer(Modifier.width(2.dp))
+                        Switch(checked = s.storeBeta, onCheckedChange = { vm.setBetaChannel(it) },
+                            modifier = Modifier.graphicsLayer { scaleX = .62f; scaleY = .62f }.size(width = 52.dp, height = 32.dp))
+                    }
+                }
             }
             // Announcements already read leave the header; the latest one stays readable here until a new one arrives
             val ann = vm.config?.announcement?.takeIf { it.isNotBlank() }
@@ -1681,7 +1693,10 @@ private val LANG_CHOICES = listOf(
     LangChoice("ja", "あ", "日本語", "日本 · Japanese"),
     LangChoice("zh-CN", "中", "简体中文", "中国 · Simplified Chinese"),
     LangChoice("pl", "PL", "Polski", "Polska · Polish"),
+    LangChoice("pt", "PT", "Português", "Brasil · Portugal · Portuguese"),
     LangChoice("ru", "РУ", "Русский", "Россия · Russian"),
+    LangChoice("th", "ท", "ไทย", "ไทย · Thai"),
+    LangChoice("tr", "TR", "Türkçe", "Türkiye · Turkish"),
     LangChoice("ar", "ع", "العربية", "Arabic"),
 )
 

@@ -892,7 +892,10 @@
     <string name="settings_orion_is_serverless">Orion لا يعتمد على خوادم</string>
     <string name="settings_orion_reinstalls_the_same_apk_of">يعيد Orion تثبيت نفس ملف APK لكل تطبيق كتالوج ثبته من مصدر آخر ويصبح هو مثبته. تبقى بيانات التطبيق كما هي. ويتوقف المتجر الآخر عن تحديثها.</string>
     <string name="settings_orion_s_notification_walks_you_through">إشعار Orion يرشدك في كل خطوة وينتقل تلقائيا.</string>
-    <string name="settings_orion_store_v_apps_in_catalog">Orion Store v%1$s · %2$s تطبيق في الكتالوج</string>
+    <string name="settings_orion_store_v">Orion Store v%1$s</string>
+    <string name="settings_beta">بيتا</string>
+    <string name="settings_beta_on">تم تشغيل إصدارات بيتا: قد يحدّثك Orion إلى إصدار تجريبي غير مستقر.</string>
+    <string name="settings_beta_off">إصدارات بيتا متوقفة: أنت على الإصدارات المستقرة فقط.</string>
     <string name="settings_orion_xtra">Orion Xtra</string>
     <string name="settings_other_stores_must_ask_you_before">يجب على المتاجر الأخرى أن تسألك قبل تحديث التطبيقات التي يثبتها Orion</string>
     <string name="settings_pair_orion">إقران Orion</string>

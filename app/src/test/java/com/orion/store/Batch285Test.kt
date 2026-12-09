@@ -426,7 +426,7 @@ class Batch285Test {
                 else -> baseCtx.getString(id, "DemoApp")
             }
         }
-        val localeTags = listOf("ar", "es", "fr", "hi", "ja", "pl", "ru", "tl", "fil", "zh-CN")
+        val localeTags = listOf("ar", "es", "fr", "hi", "ja", "pl", "pt", "ru", "th", "tr", "tl", "fil", "zh-CN")
         for (tag in localeTags) {
             val locale = java.util.Locale.forLanguageTag(tag)
             val cfg = android.content.res.Configuration(baseCtx.resources.configuration).apply {
@@ -439,7 +439,10 @@ class Batch285Test {
                     else -> locCtx.getString(id, "DemoApp")
                 }
                 assertTrue("Blank string for $tag / $id", resolved.isNotBlank())
-                assertNotEquals("Expected localized translation for $tag / $id", enValues[id], resolved)
+                // "Orbit" stays "Orbit" as a proper feature name in Turkish Crowdin
+                if (!(tag == "tr" && id == R.string.guide_orbit)) {
+                    assertNotEquals("Expected localized translation for $tag / $id", enValues[id], resolved)
+                }
             }
         }
     }
@@ -594,6 +597,21 @@ class Batch285Test {
         assertEquals("टीवी", hiCtx.getString(R.string.root_tab_tv))
         assertEquals("रिले", hiCtx.getString(R.string.root_tab_relay))
         assertEquals("मैजिस्क", hiCtx.getString(R.string.root_tab_magisk))
+
+        val thCtx = Lang.localizedContext(app, "th")
+        val trCtx = Lang.localizedContext(app, "tr")
+        assertEquals("มีเดีย", localizedCategory(thCtx, "Media"))
+        assertEquals("พีซี", thCtx.getString(R.string.root_tab_pc))
+        assertEquals("ทีวี", thCtx.getString(R.string.root_tab_tv))
+        assertEquals("รีเลย์", thCtx.getString(R.string.root_tab_relay))
+        assertEquals("แมจิสก์", thCtx.getString(R.string.root_tab_magisk))
+        assertEquals("Medya", localizedCategory(trCtx, "Media"))
+        assertEquals("Bugün Öne Çıkanlar", trCtx.getString(R.string.relay_featured_today))
+        val ptCtx = Lang.localizedContext(app, "pt")
+        assertEquals("Mídia", localizedCategory(ptCtx, "Media"))
+        assertEquals("Destaques de Hoje", ptCtx.getString(R.string.relay_featured_today))
+        assertEquals("Limpeza", ptCtx.getString(R.string.settings_sweep))
+        assertEquals("Órbita (Orbit)", ptCtx.getString(R.string.guide_orbit))
     }
 
     @Test fun saveFileRoundTripsCosmeticUnlockDinoAndGameProgress() {

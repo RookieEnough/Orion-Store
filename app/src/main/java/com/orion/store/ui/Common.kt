@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -312,7 +313,11 @@ fun cardState(app: AppItem): Pair<CardState, Float> {
     val installedVer = s.installedVersions[app.id]
     val active = d.activeDownloads[app.id]
     val ready = d.readyToInstall[app.id]
-    if (installedVer.isNullOrEmpty() && active == null && ready == null) return CardState.NONE to 0f
+    if (installedVer.isNullOrEmpty() && active == null && ready == null) {
+        // Nothing recorded yet: let the VM ask PackageManager, so a tile cannot stay "Install" for an app the phone has.
+        LaunchedEffect(app.id) { vm.checkInstalledLater(app) }
+        return CardState.NONE to 0f
+    }
     val (arch, abis) = remember { vm.tracker.deviceArch() }
     val pkg = remember(app.id, s.resolvedPackageNames[app.id], vm.installedPackagesMap) { vm.pkgInfoFor(app) }
     val build = s.installedBuilds[app.id]
@@ -458,9 +463,10 @@ fun OrionSheet(onDismiss: () -> Unit, dismissible: Boolean = true, content: @Com
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || canHide }); val scope = rememberCoroutineScope()
     val dismiss by rememberUpdatedState(onDismiss)
     val close: () -> Unit = remember { { scope.launch { state.hide() }.invokeOnCompletion { dismiss() } } }
-    ModalBottomSheet(onDismiss, sheetState = state, sheetMaxWidth = 640.dp, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    ModalBottomSheet(onDismiss, sheetState = state, sheetMaxWidth = 640.dp, sheetGesturesEnabled = !Device.isTv, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         // A sheet is its own window: shared elements can't measure across windows ("layouts are not part of the same hierarchy")
-        CompositionLocalProvider(LocalSheetClose provides close, LocalShared provides null) { content() }
+        // On TV the sheet holds D-pad focus: without it the remote's up/down drags the sheet or moves the page behind it
+        CompositionLocalProvider(LocalSheetClose provides close, LocalShared provides null) { Column(Modifier.fillMaxWidth().trapFocus()) { content() } }
     }
 }
 
@@ -633,13 +639,16 @@ fun ThemeRevealHost(content: @Composable () -> Unit) {
 fun Modifier.trackCenter(into: MutableState<Offset>) = onGloballyPositioned { into.value = it.boundsInRoot().center }
 
 /** TV: a full-screen overlay pulls D-pad focus in and keeps it. Otherwise the remote keeps moving through the screen underneath,
- *  so the overlay never scrolls. */
+ *  so the overlay never scrolls. Focus is pulled back in whenever the focused element leaves the screen (a button that turns into
+ *  another one, a sheet that closes), so the remote never ends up on the page behind. */
 @Composable
 fun Modifier.trapFocus(): Modifier {
     if (!Device.isTv) return this
     val fr = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { fr.requestFocus() } }
-    return focusRequester(fr).focusProperties { onExit = { cancelFocusChange() } }.focusGroup()
+    var inside by remember { mutableStateOf(false) }
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(inside, windowFocused) { if (!inside && windowFocused) { androidx.compose.runtime.withFrameNanos { }; runCatching { fr.requestFocus() } } }
+    return focusRequester(fr).onFocusChanged { inside = it.hasFocus }.focusProperties { onExit = { cancelFocusChange() } }.focusGroup()
 }
 
 /** Lets a horizontal scroller inside a column padded by [h] run to the screen edges. Follow it with horizontalScroll and then

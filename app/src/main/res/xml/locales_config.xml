@@ -10,4 +10,7 @@
     <locale android:name="fil" />
     <locale android:name="fr" />
     <locale android:name="pl" />
+    <locale android:name="pt" />
+    <locale android:name="th" />
+    <locale android:name="tr" />
 </locale-config>

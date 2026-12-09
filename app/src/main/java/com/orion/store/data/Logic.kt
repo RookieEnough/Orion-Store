@@ -284,11 +284,14 @@ fun compareVersions(a: String?, b: String?): Int {
     return compareParsedVersions(pa, pb)
 }
 
-/** Parses ISO-8601 timestamps (full `2026-12-04T15:02:00Z` or date-only `2026-12-04`) to UTC epoch milliseconds. */
+/** Parses ISO-8601 timestamps (full `2026-12-04T15:02:00Z` or date-only `2026-12-04`) to UTC epoch milliseconds.
+ *  Cached: update badges ask for the same handful of release dates from every row, on every recomposition. */
+private val epochCache = java.util.concurrent.ConcurrentHashMap<String, Long>()
 fun parseReleaseEpochMs(raw: String?): Long {
     val s = raw?.trim().orEmpty()
     if (s.isEmpty()) return 0L
-    return runCatching { java.time.Instant.parse(s).toEpochMilli() }
+    epochCache[s]?.let { return it }
+    val parsed = runCatching { java.time.Instant.parse(s).toEpochMilli() }
         .recoverCatching { java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli() }
         .recoverCatching {
             java.time.LocalDate.parse(s.take(10))
@@ -297,6 +300,9 @@ fun parseReleaseEpochMs(raw: String?): Long {
                 .toEpochMilli()
         }
         .getOrDefault(0L)
+    if (epochCache.size > 512) epochCache.clear()
+    epochCache[s] = parsed
+    return parsed
 }
 
 private fun effectiveOptionEpochMs(o: VersionOption): Long {
@@ -587,10 +593,24 @@ fun installedAs(app: AppItem, installed: String, build: InstalledBuild?): Versio
         baseMatches.firstOrNull { compareVersions(it.displayVersion(), installed) == 0 }
             ?: baseMatches.firstOrNull { prereleaseSpec(it.displayVersion()) == null && prereleaseSpec(it.rawVersion()) == null }
     }
-    // A stamp that names a build newer than the one on the phone is not the build on the phone
-    if (byStamp != null && (byName == null || compareVersions(byStamp.displayVersion(), installed) <= 0)) return byStamp
+    // A stamp that names a build newer than the one on the phone is not the build on the phone. That also holds when nothing
+    // in the catalog carries the installed name (an older release can drop out of the list): both sides are plain dotted
+    // releases and the recorded offer is the higher one, so the phone is behind it. Returning it hid every later update
+    // ("3.2.1 installed, 3.2.2 recorded").
+    val stampAhead = byStamp != null && isPlainReleaseAheadOf(byStamp.displayVersion(), installed)
+    if (byStamp != null && !stampAhead && (byName == null || compareVersions(byStamp.displayVersion(), installed) <= 0)) return byStamp
     if (byName != null) return byName
-    return byStamp
+    return byStamp.takeIf { !stampAhead }
+}
+
+/** True when [offered] and [installed] are both plain dotted releases (no channel suffix, no date or build-number naming) and
+ *  [offered] is the higher one. Such a recorded offer cannot be the build on the phone. */
+internal fun isPlainReleaseAheadOf(offered: String, installed: String): Boolean {
+    val sp = parseVersionSpec(offered) ?: return false
+    val ip = parseVersionSpec(installed) ?: return false
+    return sp.tier == 4 && ip.tier == 4 &&
+        (sp.core.firstOrNull() ?: 0L) < 10_000L && (ip.core.firstOrNull() ?: 0L) < 10_000L &&
+        compareVersions(offered, installed) > 0
 }
 
 /** Formats the version transition for Update pills and rows, showing release dates when a rebuild keeps the same APK version. */
@@ -604,6 +624,19 @@ fun formatUpdateTransition(installed: String?, offered: String, build: Installed
         else "v$offClean · ${offerDate.take(10)}"
     }
     return "v$instClean → v$offClean"
+}
+
+/** How far an offered release may predate the build on the phone before it is a stale listing rather than an update. A store
+ *  ships releases later than the project publishes them, so a few weeks of drift is normal; years are not. */
+private const val STALE_OFFER_DAYS = 180L
+
+/** True when the offer was published long before the build on the phone. Appwatcher publishes 1.10 in 2018 while Play ships
+ *  1.7.0 today, and comparing the numbers alone turned that stale release into an update. */
+fun offerPredatesInstalled(offerDate: String?, installedMs: Long): Boolean {
+    if (installedMs <= 0L) return false
+    val offered = parseReleaseEpochMs(offerDate)
+    if (offered <= 0L) return false
+    return offered < installedMs - STALE_OFFER_DAYS * 86_400_000L
 }
 
 fun hasAvailableUpdate(
@@ -631,9 +664,11 @@ fun hasAvailableUpdate(
     // An older build is never an update. Without this, a release whose payload carries a higher versionCode (a rebuild of
     // an older tag, or a listing whose number lags behind the installed one) flipped a downgrade into an "update".
     if (isComparableVersion(offerCmp) && isComparableVersion(installed) && compareVersions(offerCmp, installed) < 0) return false
+    // A release published long before the installed build is an old listing, not an update — however high its number.
+    if (offerPredatesInstalled(offerOpt?.date, installedLastUpdateTime)) return false
 
     val known = installedAs(app, installed, build) ?: build?.takeIf {
-        it.versionName == installed || compareVersions(it.versionName, installed) == 0
+        (it.versionName == installed || compareVersions(it.versionName, installed) == 0) && !isPlainReleaseAheadOf(it.offered, installed)
     }?.let {
         val offeredTag = if (prereleaseSpec(it.offered) != null || prereleaseSpec(it.versionName) == null) "" else it.versionName
         VersionOption(stream, it.offered, "", emptyList(), offeredTag)
@@ -1190,6 +1225,31 @@ fun variantLabel(v: AppVariant, all: List<AppVariant> = emptyList()): String {
     return "$base · $extra"
 }
 
+enum class FormFactor { PHONE, TV, WATCH }
+
+private val TV_BUILD_WORD = Regex("""(?:^|[^a-z])(?:android[-_ ]?tv|atv|tv)(?:$|[^a-z])""", RegexOption.IGNORE_CASE)
+private val TV_BUILD_CAMEL = Regex("""[a-z]TV(?:$|[^A-Za-z])""")
+private val WATCH_BUILD_WORD = Regex("""(?:^|[^a-z])(?:wear(?:[-_ ]?os)?|watch)(?:$|[^a-z])""", RegexOption.IGNORE_CASE)
+private val WATCH_BUILD_CAMEL = Regex("""[a-z]Wear(?:$|[^A-Za-z])""")
+
+/** Which kind of device a build is made for, judged from its file name only ("AudifyTV-1.9.6.apk" is TV, "AudifyWear" is a watch). */
+fun variantFormFactor(v: AppVariant): FormFactor {
+    val n = v.name.ifBlank { v.url.substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/') }
+    return when {
+        TV_BUILD_WORD.containsMatchIn(n) || TV_BUILD_CAMEL.containsMatchIn(n) -> FormFactor.TV
+        WATCH_BUILD_WORD.containsMatchIn(n) || WATCH_BUILD_CAMEL.containsMatchIn(n) -> FormFactor.WATCH
+        else -> FormFactor.PHONE
+    }
+}
+
+/** Puts builds made for [device] first and marks only those as recommended. When no build matches the device (a phone-only app on
+ *  a TV), the list is left as it was, so the architecture recommendation still applies. */
+fun applyFormFactor(list: List<Pair<AppVariant, Pair<Boolean, Boolean>>>, device: FormFactor): List<Pair<AppVariant, Pair<Boolean, Boolean>>> {
+    if (list.none { variantFormFactor(it.first) == device }) return list
+    return list.map { (v, c) -> v to (c.first to (c.second && variantFormFactor(v) == device)) }
+        .sortedByDescending { variantFormFactor(it.first) == device }
+}
+
 /** Chooses the best installable variant for this device: locked preferred architecture first (when enabled and present),
  *  then recommended ABI, then compatible ABI. */
 fun pickVariant(variants: List<AppVariant>, s: Settings, deviceArch: String, abis: List<String>): AppVariant? {
@@ -1334,8 +1394,50 @@ private fun naturalCompare(a: String, b: String): Int {
     return ta.size.compareTo(tb.size)
 }
 
-fun isStoreUpdateAvailable(cur: String, latest: String?) = !latest.isNullOrEmpty() && compareSemver(cur, latest) < 0
-fun shouldForceStoreUpdate(cur: String, min: String?) = !min.isNullOrEmpty() && compareSemver(cur, min) < 0
+fun isStoreUpdateAvailable(cur: String, latest: String?) = !latest.isNullOrEmpty() && compareStoreVersion(cur, latest) < 0
+fun shouldForceStoreUpdate(cur: String, min: String?) = !min.isNullOrEmpty() && compareStoreVersion(cur, min) < 0
+
+/** Version comparison for Orion's own channel, pre-release aware: `3.6.0-beta.2` ranks below `3.6.0`, `beta.10` above
+ *  `beta.9`, and `rc.1` above `beta.2`. The catalog's [compareSemver] ignores suffixes on purpose (app versions are compared
+ *  by their numbers there), but the store's own beta channel cannot: with the plain comparison a user on `3.6.0-beta.1`
+ *  would never be offered `3.6.0-beta.2`, because both read as 3.6.0. */
+fun compareStoreVersion(a: String, b: String): Int {
+    fun core(v: String) = v.trim().removePrefix("v").removePrefix("V")
+    val pa = core(a); val pb = core(b)
+    val ca = pa.substringBefore('-'); val prea = pa.substringAfter('-', "").takeIf { it.isNotBlank() }
+    val cb = pb.substringBefore('-'); val preb = pb.substringAfter('-', "").takeIf { it.isNotBlank() }
+    val na = ca.split('.').map { it.trim().toIntOrNull() ?: -1 }
+    val nb = cb.split('.').map { it.trim().toIntOrNull() ?: -1 }
+    if (na.any { it < 0 } || nb.any { it < 0 }) return naturalCompare(pa, pb)
+    for (i in 0 until maxOf(na.size, nb.size)) {
+        val c = na.getOrElse(i) { 0 }.compareTo(nb.getOrElse(i) { 0 })
+        if (c != 0) return c
+    }
+    // Same numbers: a release outranks any pre-release of it.
+    if (prea == null && preb == null) return 0
+    if (prea == null) return 1
+    if (preb == null) return -1
+    return comparePrerelease(prea, preb)
+}
+
+/** Semver ordering for the pre-release part: numeric identifiers compare numerically and rank below alphanumeric ones. */
+private fun comparePrerelease(a: String, b: String): Int {
+    val xa = a.split('.', '-', '_').filter { it.isNotEmpty() }
+    val xb = b.split('.', '-', '_').filter { it.isNotEmpty() }
+    for (i in 0 until maxOf(xa.size, xb.size)) {
+        val x = xa.getOrNull(i) ?: return -1
+        val y = xb.getOrNull(i) ?: return 1
+        val xn = x.toBigIntegerOrNull(); val yn = y.toBigIntegerOrNull()
+        val c = when {
+            xn != null && yn != null -> xn.compareTo(yn)
+            xn != null -> -1
+            yn != null -> 1
+            else -> x.compareTo(y, ignoreCase = true)
+        }
+        if (c != 0) return c
+    }
+    return 0
+}
 fun forcedStoreFileName(v: String) = "OrionStore_$v.apk"
 fun canResumeForcedUpdate(snap: ForcedSnapshot?, cur: String, target: String?, min: String?): Boolean =
     snap != null && snap.schemaVersion == 1 && !target.isNullOrEmpty() && (shouldForceStoreUpdate(cur, min) || isStoreUpdateAvailable(cur, target)) &&
@@ -1511,10 +1613,11 @@ fun MyAppRow.matches(f: MyAppsFilter) = when (f) {
 
 fun MyAppRow.matchesQuery(q: String) = q.isBlank() || q.trim().lowercase().let { t -> listOfNotNull(app.name, app.author, app.category, app.packageName).any { t in it.lowercase() } }
 
-/** My Apps lists the catalog and the Relay catalog as one set. An app both catalogs carry becomes a single row: the Relay
- *  icon and category (the build the user installed from Relay) behind the catalog entry that holds install and update
- *  state. Relay-only apps are appended as themselves. */
-fun mergeCatalogTwins(catalog: List<AppItem>, relay: List<AppItem>): List<AppItem> {
+/** My Apps lists the catalog and the Relay catalog as one set. An app both catalogs carry becomes a single row, and that row
+ *  is the listing it was installed from — `Settings.installProvenance` — so the page it opens cannot drift later. Without a
+ *  recorded provenance the listing that still carries a local record wins; failing that, the catalog entry with the Relay
+ *  icon and category, as before. */
+fun mergeCatalogTwins(catalog: List<AppItem>, relay: List<AppItem>, installedIds: Set<String> = emptySet(), touchedIds: Set<String> = emptySet(), provenance: Map<String, String> = emptyMap()): List<AppItem> {
     if (relay.isEmpty()) return catalog
     val relayByPkg = HashMap<String, AppItem>()
     for (r in relay) normalizePackageName(r.packageName).takeIf { it.isNotEmpty() }?.let { k -> relayByPkg.putIfAbsent(k, r) }
@@ -1525,6 +1628,17 @@ fun mergeCatalogTwins(catalog: List<AppItem>, relay: List<AppItem>): List<AppIte
         val twin = if (pkg.isEmpty() || pkg in covered) null else relayByPkg[pkg]
         if (twin == null) { out += a; continue }
         covered += pkg
+        val relayInstalled = twin.id in installedIds; val catalogInstalled = a.id in installedIds
+        val relayTouched = relayInstalled || twin.id in touchedIds; val catalogTouched = catalogInstalled || a.id in touchedIds
+        val from = provenance[pkg]
+        val useRelay = when {
+            from == twin.id -> true                              // installed from Relay: its listing, permanently
+            from == a.id -> false                                // installed from the catalog: the catalog entry
+            relayTouched && !catalogTouched -> true
+            relayInstalled && !catalogInstalled -> true
+            else -> false
+        }
+        if (useRelay) { out += twin; continue }
         out += a.copy(
             icon = twin.icon.ifEmpty { a.icon },
             category = twin.category.ifEmpty { a.category },
@@ -1534,6 +1648,8 @@ fun mergeCatalogTwins(catalog: List<AppItem>, relay: List<AppItem>): List<AppIte
     relay.forEach { r -> normalizePackageName(r.packageName).let { k -> if (k.isEmpty() || k !in covered) out += r } }
     return out
 }
+
+
 // endregion
 
 // region modern storefront helpers
@@ -1652,12 +1768,17 @@ fun hasEnoughSpaceForDownload(primary: java.io.File, fallback: java.io.File, min
 
 data class InstallExpectation(val appId: String, val version: String?)
 
-fun resolveOwnedAppId(group: List<AppItem>, pkgKey: String, installed: String, s: Settings, expectation: InstallExpectation?): String? {
+/** @param provenance which listing each package was installed from (see Settings.installProvenance). It wins over every
+ *  guess: once an app was installed from Relay, the Relay entry stays the owner for good instead of drifting back to the
+ *  catalog entry on a later sync. @param preferredIds ids that already hold a local record for this package. */
+fun resolveOwnedAppId(group: List<AppItem>, pkgKey: String, installed: String, s: Settings, expectation: InstallExpectation?, preferredIds: Set<String> = emptySet()): String? {
     if (group.isEmpty()) return null
     if (group.size == 1) return group[0].id.ifEmpty { null }
     val ids = group.map { it.id }.toSet()
     if (expectation != null && expectation.appId in ids &&
         (expectation.version.isNullOrEmpty() || !isComparableVersion(expectation.version) || compareVersions(installed, expectation.version) >= 0)) return expectation.appId
+    s.installProvenance[pkgKey]?.takeIf { it in ids }?.let { return it }
+    preferredIds.singleOrNull { it in ids }?.let { return it }
     val owner = s.packageOwners[pkgKey]?.takeIf { it in ids }
     if (owner != null && isSameVersion(s.lastRemoteVersions[owner], installed)) return owner
     group.filter { isSameVersion(s.lastRemoteVersions[it.id], installed) }.singleOrNull()?.let { return it.id }

@@ -179,6 +179,11 @@ const val CURRENT_REBUILD_TRACKING_VERSION = 1
     /** Remote kill switch cached from StoreConfig; disabling skips same-version rebuild date checks without mutating saved receipts. */
     val enableRebuildDateCheck: Boolean = true,
     /** Incremented only when a hotfix requires resetting rebuild tracking fields across upgrades. */
+    /** Which listing an app was installed from, keyed by normalized package: `shizu:…` for a Relay install, the catalog id
+     *  otherwise. Stored so the decision never has to be re-derived (and re-guessed) after the fact. */
+    val installProvenance: Map<String, String> = emptyMap(),
+    /** Which release wrote the on-disk caches; a mismatch drops them once (see CacheJanitor). */
+    val cacheFormat: Int = 0,
     val storedRebuildTrackingVersion: Int = 0,
     val ignoredUpdates: Map<String, IgnoredUpdate> = emptyMap(),
     /** Catalog app IDs hidden from Store browsing and update prompts. */
@@ -209,6 +214,8 @@ const val CURRENT_REBUILD_TRACKING_VERSION = 1
     /** Orion AI: the button on store tabs, chat sounds, and the provider in use. Keys stay on this device and only go to their own provider. */
     val aiButton: Boolean = true,
     val aiSounds: Boolean = true,
+    /** Follow Orion's own pre-releases. Off by default: beta builds are allowed to be buggy. */
+    val storeBeta: Boolean = false,
     val soundEnabled: Boolean = true,
     val soundRespectSilent: Boolean = false,    val soundVolume: Float = 0.7f,
     val soundClick: Boolean = true,

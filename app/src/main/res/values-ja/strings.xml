@@ -892,7 +892,10 @@
     <string name="settings_orion_is_serverless">Orion はサーバーレスです</string>
     <string name="settings_orion_reinstalls_the_same_apk_of">Orion は、別のソースからインストールした各カタログアプリについて、同じ APK を再インストールしてインストーラーになります。アプリのデータはそのまま。他のストアはそれらのアップデートをしなくなります。</string>
     <string name="settings_orion_s_notification_walks_you_through">Orion の通知が各ステップを案内し、自動で次に進みます。</string>
-    <string name="settings_orion_store_v_apps_in_catalog">Orion Store v%1$s · カタログに %2$s 件のアプリ</string>
+    <string name="settings_orion_store_v">Orion Store v%1$s</string>
+    <string name="settings_beta">ベータ</string>
+    <string name="settings_beta_on">ベータ版がオン: Orion が不安定なプレリリースに更新する場合があります。</string>
+    <string name="settings_beta_off">ベータ版がオフ: 安定版のみを受け取ります。</string>
     <string name="settings_orion_xtra">Orion Xtra</string>
     <string name="settings_other_stores_must_ask_you_before">他のストアは、Orion がインストールしたアプリをアップデートする前に、あなたに確認しなければなりません</string>
     <string name="settings_pair_orion">Orion をペアリング</string>

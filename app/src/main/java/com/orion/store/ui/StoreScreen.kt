@@ -86,9 +86,11 @@ fun StoreTab(vm: MainViewModel, platform: String, contentPadding: PaddingValues)
             browseGrid.scrollToItem(0)
         }
     }
-    // Pre-warm Tier-3 release metadata for visible cards only when missing, without restarting mid-scroll.
+    // Pre-warm Tier-3 release metadata for visible cards only when missing, without restarting mid-scroll. Never while a
+    // query is typing: it used to fire a batch of network resolves on every settled keystroke, which is exactly when the
+    // user is watching the list react.
     LaunchedEffect(view, vm.tabReady, vm.loading, modern) {
-        if (!vm.tabReady || vm.loading) return@LaunchedEffect
+        if (!vm.tabReady || vm.loading || ts.query.isNotBlank()) return@LaunchedEffect
         val sample = if (modern && modernHome.isNotEmpty() && vm.showModernHome() && !vm.showAllSorted && vm.expandedView == null) {
             modernHome.flatMap { it.apps.take(4) }
         } else {

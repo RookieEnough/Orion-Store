@@ -892,7 +892,10 @@
     <string name="settings_orion_is_serverless">Orion 没有服务器</string>
     <string name="settings_orion_reinstalls_the_same_apk_of">Orion 会重新安装每个来自其他来源的目录应用的同一 APK，并成为它的更新方。应用数据保持不变，其他商店将停止更新它们。</string>
     <string name="settings_orion_s_notification_walks_you_through">Orion 的通知会一步步带你操作，并自动进入下一步。</string>
-    <string name="settings_orion_store_v_apps_in_catalog">Orion Store v%1$s · 目录中共有 %2$s 个应用</string>
+    <string name="settings_orion_store_v">Orion Store v%1$s</string>
+    <string name="settings_beta">测试版</string>
+    <string name="settings_beta_on">已开启测试版：Orion 可能会将你更新到不稳定的预发布版本。</string>
+    <string name="settings_beta_off">已关闭测试版：你只会收到稳定版本。</string>
     <string name="settings_orion_xtra">扩展工具</string>
     <string name="settings_other_stores_must_ask_you_before">其他商店更新 Orion 安装的应用前必须先征求同意</string>
     <string name="settings_pair_orion">配对 Orion</string>

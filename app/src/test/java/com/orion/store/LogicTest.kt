@@ -470,6 +470,146 @@ class LogicTest {
         assertFalse(hasAvailableUpdateForSettings(app, stableOnly))
     }
 
+    @Test fun storeChannelRanksPreReleasesProperly() {
+        // The store's own update check must see beta.2 as newer than beta.1, and the release as newer than its pre-releases.
+        assertTrue(compareStoreVersion("3.6.0-beta.1", "3.6.0-beta.2") < 0)
+        assertTrue(compareStoreVersion("3.6.0-beta.2", "3.6.0-beta.1") > 0)
+        assertTrue(compareStoreVersion("3.6.0-beta.10", "3.6.0-beta.9") > 0)
+        assertTrue(compareStoreVersion("3.6.0-beta.2", "3.6.0") < 0)
+        assertTrue(compareStoreVersion("3.6.0", "3.6.0-beta.2") > 0)
+        assertTrue(compareStoreVersion("3.5.7", "3.6.0-beta.1") < 0)
+        assertTrue(compareStoreVersion("3.6.0-rc.1", "3.6.0-beta.2") > 0)
+        assertEquals(0, compareStoreVersion("3.6.0-beta.1", "3.6.0-beta.1"))
+        assertEquals(0, compareStoreVersion("3.6", "3.6.0"))
+        // The channel helper: a beta user is offered the next beta and the final release, never a downgrade
+        assertTrue(isStoreUpdateAvailable("3.6.0-beta.1", "3.6.0-beta.2"))
+        assertTrue(isStoreUpdateAvailable("3.6.0-beta.2", "3.6.0"))
+        assertFalse(isStoreUpdateAvailable("3.6.0", "3.6.0-beta.2"))
+        assertFalse(isStoreUpdateAvailable("3.6.0-beta.2", "3.6.0-beta.1"))
+        // Stable builds keep behaving exactly as before
+        assertTrue(isStoreUpdateAvailable("3.5.6", "3.5.7"))
+        assertFalse(isStoreUpdateAvailable("3.5.7", "3.5.7"))
+    }
+
+    @Test fun orionDataConfigCarriesTheBetaChannel() {
+        val raw = """
+            {"latestStoreVersion":"3.5.7","minStoreVersion":"2.0.0",
+             "storeDownloadUrl":"https://github.com/RookieEnough/Orion-Store/releases/download/3.5.7/app-release.apk",
+             "storeBeta":{"enabled":true,"latestVersion":"3.6.0-beta.1",
+               "downloadUrl":"https://github.com/RookieEnough/Orion-Store/releases/download/3.6.0-beta.1/app-release.apk",
+               "notesUrl":"https://github.com/RookieEnough/Orion-Store/releases/tag/3.6.0-beta.1"}}
+        """.trimIndent()
+        val c = json.decodeFromString<StoreConfig>(raw)
+        assertEquals("3.6.0-beta.1", c.storeBeta?.latestVersion)
+        assertTrue(c.storeBeta?.enabled == true)
+        assertTrue(c.storeBeta!!.downloadUrl.endsWith("3.6.0-beta.1/app-release.apk"))
+        // Absent block: the toggle still exists; nothing beta is offered
+        val plain = json.decodeFromString<StoreConfig>("""{"latestStoreVersion":"3.5.7"}""")
+        assertNull(plain.storeBeta)
+        assertNull(plain.storeBeta?.latestVersion?.ifEmpty { null })
+        // Beta off by default, so a fresh install never follows pre-releases
+        assertFalse(Settings().storeBeta)
+    }
+
+    @Test fun anOfferRecordedAboveTheInstalledVersionDoesNotHideTheUpdate() {
+        // 3.2.1 was installed outside Orion while only 3.2.2 is listed; the recorded offer was stamped with the newest listing.
+        val app = AppItem(
+            id = "mj-pdf-reader", name = "Mj Pdf Reader", packageName = "com.gitlab.mudlej.MjPdfReader", latestVersion = "3.2.2",
+            availableVersions = listOf(
+                VersionOption("Stable", "3.2.2", "2026-12-07T00:00:00Z", listOf(AppVariant("Universal", "https://x/mj.apk", 100L, "mj.apk")), tag = "V3.2.2"),
+            ),
+        )
+        val build = InstalledBuild("3.2.1", "3.2.2", "", lastUpdateTime = 1_000L)
+        val s = Settings(installedVersions = mapOf("mj-pdf-reader" to "3.2.1"), installedBuilds = mapOf("mj-pdf-reader" to build))
+        assertNull(installedAs(app, "3.2.1", build))
+        assertTrue(hasAvailableUpdateForSettings(app, s))
+        // The same stamp on the matching version is still the build on the phone
+        assertEquals("3.2.2", installedAs(app, "3.2.2", build.copy(versionName = "3.2.2"))?.displayVersion())
+    }
+
+    @Test fun variantFormFactorFromFileName() {
+        assertEquals(FormFactor.PHONE, variantFormFactor(AppVariant(name = "Audify-1.9.6.apk")))
+        assertEquals(FormFactor.TV, variantFormFactor(AppVariant(name = "AudifyTV-1.9.6.apk")))
+        assertEquals(FormFactor.TV, variantFormFactor(AppVariant(name = "app-android-tv-arm64.apk")))
+        assertEquals(FormFactor.WATCH, variantFormFactor(AppVariant(name = "AudifyWear-1.9.6.apk")))
+        assertEquals(FormFactor.PHONE, variantFormFactor(AppVariant(name = "Settings-1.0.apk")))
+    }
+
+    @Test fun formFactorFirstThenRecommended() {
+        val phone = AppVariant(name = "Audify-1.9.6.apk"); val tv = AppVariant(name = "AudifyTV-1.9.6.apk")
+        val list = listOf(phone to (true to true), tv to (true to true))
+        assertEquals(tv, applyFormFactor(list, FormFactor.TV).first().first)
+        assertEquals(listOf(true, false), applyFormFactor(list, FormFactor.TV).map { it.second.second })
+        val only = listOf(phone to (true to true))
+        assertEquals(only, applyFormFactor(only, FormFactor.TV))
+    }
+
+    @Test fun anOfferPublishedYearsBeforeTheInstalledBuildIsNotAnUpdate() {
+        // Appwatcher: 1.10 is a 2018 release, Play ships 1.7.0 today. The number alone made Orion offer that old tag.
+        val app = AppItem(
+            id = "appwatcher", name = "App Watcher", packageName = "com.appwatcher",
+            latestVersion = "1.10", availableVersions = listOf(
+                VersionOption("Stable", "1.10", "2018-05-20T00:00:00Z", listOf(AppVariant("Universal", "https://x/w.apk", 1L, "w.apk")), tag = "1.10"),
+            ),
+        )
+        val installedMs = 1_764_000_000_000L // late 2025
+        assertFalse(hasAvailableUpdate(app, "1.7.0", installedLastUpdateTime = installedMs))
+        assertTrue(offerPredatesInstalled("2018-05-20T00:00:00Z", installedMs))
+        // A release that merely ships later than the project published it is still an update
+        val fresh = app.copy(
+            latestVersion = "1.8.0",
+            availableVersions = listOf(VersionOption("Stable", "1.8.0", "2025-11-01T00:00:00Z", listOf(AppVariant("Universal", "https://x/w.apk", 1L, "w.apk")), tag = "1.8.0")),
+        )
+        assertTrue(hasAvailableUpdate(fresh, "1.7.0", installedLastUpdateTime = installedMs))
+        assertFalse(offerPredatesInstalled("2025-11-01T00:00:00Z", installedMs))
+        // No known install date: unchanged behaviour
+        assertFalse(offerPredatesInstalled("2018-05-20T00:00:00Z", 0L))
+    }
+
+    @Test fun storedProvenanceKeepsARelayInstallOnTheRelayListing() {
+        // The row used to drift back to the catalog page minutes later, because a sync re-guessed ownership from versions.
+        val catalogApp = AppItem(id = "shizucallrecorder", name = "ShizuCall Recorder", packageName = "com.kitsumed.shizucallrecorder")
+        val relayApp = AppItem(id = "shizu:kitsumed/ShizuCallRecorder", name = "ShizuCallRecorder", packageName = "com.kitsumed.shizucallrecorder")
+        val pkg = "com.kitsumed.shizucallrecorder"
+        val group = listOf(catalogApp, relayApp)
+        // Provenance wins over every record-based guess, in both directions
+        assertEquals(relayApp.id, resolveOwnedAppId(group, pkg, "2.0.0", Settings(installProvenance = mapOf(pkg to relayApp.id)), null))
+        assertEquals(catalogApp.id, resolveOwnedAppId(group, pkg, "2.0.0", Settings(installProvenance = mapOf(pkg to catalogApp.id)), null))
+        // Even when both listings carry an install record, the stored provenance decides the My Apps row
+        val both = mergeCatalogTwins(listOf(catalogApp), listOf(relayApp), setOf(catalogApp.id, relayApp.id), emptySet(), mapOf(pkg to relayApp.id))
+        assertEquals(relayApp.id, both.single().id)
+        val catalogRow = mergeCatalogTwins(listOf(catalogApp), listOf(relayApp), setOf(catalogApp.id, relayApp.id), emptySet(), mapOf(pkg to catalogApp.id))
+        assertEquals(catalogApp.id, catalogRow.single().id)
+    }
+    @Test fun theListingThatHoldsTheDownloadKeepsTheInstallRecord() {
+        // Installing from Relay used to record the install on the catalog entry, so My Apps then opened the catalog page.
+        val catalogApp = AppItem(id = "shizucallrecorder", name = "ShizuCall Recorder", packageName = "com.kitsumed.shizucallrecorder")
+        val relayApp = AppItem(id = "shizu:kitsumed/ShizuCallRecorder", name = "ShizuCallRecorder", packageName = "com.kitsumed.shizucallrecorder")
+        val group = listOf(catalogApp, relayApp)
+        assertEquals(relayApp.id, resolveOwnedAppId(group, "com.kitsumed.shizucallrecorder", "2.0.0", Settings(), null, setOf(relayApp.id)))
+        assertEquals(catalogApp.id, resolveOwnedAppId(group, "com.kitsumed.shizucallrecorder", "2.0.0", Settings(), null, setOf(catalogApp.id)))
+        // No local record to prefer: the existing version heuristics decide, as before
+        assertNull(resolveOwnedAppId(group, "com.kitsumed.shizucallrecorder", "2.0.0", Settings(), null, emptySet()))
+    }
+    @Test fun relayInstalledAppOpensTheRelayListing() {
+        val catalogApp = AppItem(id = "shizucallrecorder", name = "ShizuCall Recorder", packageName = "com.kitsumed.shizucallrecorder", category = "Utility")
+        val relayApp = AppItem(id = "shizu:kitsumed/ShizuCallRecorder", name = "ShizuCallRecorder", packageName = "com.kitsumed.shizucallrecorder", category = "Communication")
+        // Installed from Relay: the row must be the Relay listing, so the page it opens matches the icon it shows.
+        val relayInstalled = mergeCatalogTwins(listOf(catalogApp), listOf(relayApp), setOf("shizu:kitsumed/ShizuCallRecorder"))
+        assertEquals("shizu:kitsumed/ShizuCallRecorder", relayInstalled.single().id)
+        // Installed from Apps: catalog identity stays, with the Relay icon as before
+        val catalogInstalled = mergeCatalogTwins(listOf(catalogApp), listOf(relayApp), setOf("shizucallrecorder"))
+        assertEquals("shizucallrecorder", catalogInstalled.single().id)
+        assertEquals("Communication", catalogInstalled.single().category)
+        // Downloading from Relay then installing (records under the Relay id only) must keep a row at all: My Apps hides an
+        // entry that carries no record, so the listing that has them has to be the one chosen.
+        val downloadedThenInstalled = mergeCatalogTwins(listOf(catalogApp), listOf(relayApp), setOf("shizu:kitsumed/ShizuCallRecorder"), setOf("shizu:kitsumed/ShizuCallRecorder"))
+        assertEquals("shizu:kitsumed/ShizuCallRecorder", downloadedThenInstalled.single().id)
+        // A catalog download with the install later recorded under the catalog id keeps the catalog row
+        val catalogDownloaded = mergeCatalogTwins(listOf(catalogApp), listOf(relayApp), setOf("shizucallrecorder"), setOf("shizucallrecorder"))
+        assertEquals("shizucallrecorder", catalogDownloaded.single().id)
+    }
+
     @Test fun latestVersionIsAnchoredToReleaseDatesNotVersionNumbers() {
         // AppWatcher numbers its 2018 prerelease 1.23 while the current line is 1.7.x, and only the newest release (1.7.0)
         // ships an .aab, so the newest installable build is 1.4.7. Ranking by number offered the 2018 build as "latest".

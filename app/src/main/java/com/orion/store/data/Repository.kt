@@ -74,7 +74,7 @@ object Net {
      *  The disk cache lets the mirror revalidate with its ETag (a 304 when nothing changed) and serves the last good copy offline. */
     val catalog: OkHttpClient by lazy {
         client.newBuilder().callTimeout(120, TimeUnit.SECONDS).connectTimeout(10, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
-            .apply { cacheDir?.let { cache(Cache(it, 64L * 1024 * 1024)) } }.build()
+            .apply { cacheDir?.let { cache(Cache(it, 24L * 1024 * 1024)) } }.build()
     }
 
     const val BROWSER_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"

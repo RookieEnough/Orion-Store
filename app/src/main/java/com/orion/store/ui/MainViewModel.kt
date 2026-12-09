@@ -376,6 +376,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // 2.0: carry the web build's profile, badges and settings over, once. The flag is written before the read starts, so a
         // throwaway WebView that gets reaped mid-flight cannot leave every later cold start re-running the carry-over.
         if (!s.webMigrated) { set { it.copy(webMigrated = true) }; WebMigration.read(ctx, ::migrateWeb) }
+        // Keep the on-disk caches honest across updates: an older build's caches are dropped once, and oversized HTTP/image
+        // caches are trimmed, so nobody has to clear Orion's cache by hand to get a fresh, fast install.
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { com.orion.store.platform.CacheJanitor.maintain(ctx, s.cacheFormat) { f -> set { it.copy(cacheFormat = f) } } }
+        }
         recordDoubleDockBoot()
         // Versioned rebuild tracking migration: 0 -> 1 preserves 3.5.4 records for in-place lastUpdateTime stamping; future bumps (1 -> 2) reset rebuild fields cleanly.
         when {
@@ -1408,6 +1413,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         config = null; storeUpdateAvailable = false; forcedUrl = ""; forcedMobileApproved = false; fStatus = "inactive"; fText = ""; fExportPath = ""; fResult = null; clearSnap()
     }
 
+    /** Opt in or out of Orion's own pre-releases, and re-check immediately so the answer is visible at once. */
+    fun setBetaChannel(on: Boolean) {
+        if (s.storeBeta == on) return
+        set { it.copy(storeBeta = on) }
+        haptic(H.SELECTION)
+        config?.let(::evaluateStoreUpdate)
+        toast(ctx.getString(if (on) R.string.settings_beta_on else R.string.settings_beta_off))
+    }
+
     private fun evaluateStoreUpdate(c: StoreConfig) {
         if (fStatus == "mobile_data_confirm") {
             c.storeDownloadUrl?.ifEmpty { null }?.let { forcedUrl = it }
@@ -1416,9 +1430,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (fStatus in FORCED_GUARD) { c.storeDownloadUrl?.ifEmpty { null }?.let { forcedUrl = it }; return }
         storeUpdateAvailable = false; forcedUrl = ""
-        val latest = c.latestStoreVersion?.ifEmpty { null } ?: c.minStoreVersion?.ifEmpty { null }
+        val stable = c.latestStoreVersion?.ifEmpty { null } ?: c.minStoreVersion?.ifEmpty { null }
+        // Beta is opt-in and off by default: follow the pre-release only while it is actually newer than the advertised
+        // stable build, so a short-lived beta never sends anyone backwards once stable catches up. A beta entry without its
+        // own download link is ignored rather than falling back to the stable APK under a beta label.
+        val betaBlock = c.storeBeta?.takeIf { it.enabled && it.downloadUrl.isNotBlank() }
+        val beta = betaBlock?.latestVersion?.ifEmpty { null }
+        val onBeta = s.storeBeta && beta != null && (stable == null || isStoreUpdateAvailable(stable, beta))
+        val latest = if (onBeta) beta else stable
         if (latest == null || !isStoreUpdateAvailable(STORE_VERSION, latest)) { fBypassed = false; forcedMobileApproved = false; fStatus = "inactive"; fText = ""; clearSnap(); return }
-        storeUpdateAvailable = true; forcedUrl = c.storeDownloadUrl.orEmpty()
+        storeUpdateAvailable = true
+        forcedUrl = if (onBeta) betaBlock?.downloadUrl.orEmpty() else c.storeDownloadUrl.orEmpty()
         if (forcedUrl.isEmpty()) { fStatus = "inactive"; clearSnap(); return }
         val cur = s.forcedStoreUpdate
         if (canResumeForcedUpdate(cur, STORE_VERSION, latest, c.minStoreVersion) && cur != null) {
@@ -1498,7 +1520,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!tracker.canRequestInstalls()) { fError = ctx.getString(R.string.vm_grant_install_permission_then_tap_install); runCatching { ctx.startActivity(tracker.installSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; return@launch }
         fStatus = "installing"; snap { it.copy(status = "installing") }
         try {
-            tracker.install(sn.downloadFileName, s.installerPreference, s.installerPackage)
+            // Honour root / Shizuku here too; if that route fails, fall back to the system installer as before.
+            val elevated = (s.rootMode || s.useShizuku) && tracker.elevatedReady()
+            if (elevated) runCatching { tracker.installShizuku(sn.downloadFileName, s.updateLock) }
+                .onFailure { tracker.install(sn.downloadFileName, s.installerPreference, s.installerPackage) }
+            else tracker.install(sn.downloadFileName, s.installerPreference, s.installerPackage)
             runCatching { tracker.deleteFile(sn.downloadFileName) }
             snap { it.copy(status = "installed") }; fStatus = "installed"; haptic(H.SUCCESS)
         } catch (e: Exception) {
@@ -1929,7 +1955,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             set { it.copy(resolvedPackageNames = it.resolvedPackageNames + (app.id to archivePkg)) }
         }
         val effectivePkg = normalizePackageName(archivePkg ?: s.resolvedPackageNames[app.id] ?: app.packageName)
-        if (effectivePkg.isNotEmpty()) expectations[effectivePkg] = InstallExpectation(app.id, meta.first)
+        if (effectivePkg.isNotEmpty()) {
+            expectations[effectivePkg] = InstallExpectation(app.id, meta.first)
+            // Remember which listing this install belongs to: the Relay entry or the catalog one. Deriving it later from
+            // version matching is what let the row drift back to the catalog page minutes after a Relay install.
+            set { it.copy(installProvenance = it.installProvenance + (effectivePkg to app.id)) }
+        }
         val isSilentInstall = direct || shizuku || dhizuku
         val pending = withContext(Dispatchers.IO) { buildPendingForInstall(app, effectivePkg, file, isSilentInstall) }
         upd { it.withPendingBuildInstall(pending) }
@@ -1976,6 +2007,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 lastRemoteVersions = if (ver.isNotEmpty()) st.lastRemoteVersions + (app.id to ver) else st.lastRemoteVersions,
                 installedBuilds = st.installedBuilds + (app.id to rec.build),
                 packageOwners = if (pkgKey.isNotEmpty()) st.packageOwners + (pkgKey to app.id) else st.packageOwners,
+                installProvenance = if (pkgKey.isNotEmpty()) st.installProvenance + (pkgKey to app.id) else st.installProvenance,
                 installSources = st.installSources + (app.id to tracker.installerOf(pkgKey)),
                 resolvedPackageNames = if (pkgKey.isNotEmpty()) st.resolvedPackageNames + (app.id to pkgKey) else st.resolvedPackageNames,
             )
@@ -2040,13 +2072,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val pkgKey = pending.packageName.ifEmpty { normalizePackageName(s.resolvedPackageNames[app.id] ?: app.packageName) }
         val exp = pending.expectedVersionName
         val max = if (exp.isNotEmpty() && isComparableVersion(exp)) 12 else 8; val t0 = now()
+        // A full installed-apps sync holds the reconcile mutex for its whole scan, which can take seconds; waiting behind it
+        // is what left a Relay install out of My Apps until a manual pull-to-refresh. The package being present with a fresh
+        // install time is proof enough to record it, and this path needs no mutex: one PackageManager read, one atomic write.
+        if (pkgKey.isNotEmpty()) repeat(6) { attempt ->
+            delay(if (attempt == 0) 300L else 700L)
+            val fresh = withContext(Dispatchers.IO) { runCatching { tracker.freshPkgInfo(pkgKey) }.getOrNull() } ?: return@repeat
+            if (!fresh.installed || fresh.lastUpdateTime <= 0L || fresh.lastUpdateTime < t0 - 180_000L) return@repeat
+            val instSrc = withContext(Dispatchers.IO) { runCatching { tracker.installerOf(pkgKey) }.getOrDefault("") }
+            val rec = reconcileInstalledBuild(
+                appId = app.id, freshVersion = fresh.version, freshLastUpdateTime = fresh.lastUpdateTime,
+                freshApkSize = fresh.baseApkSize, freshIsSplit = fresh.isSplit, installerPkg = instSrc,
+                existing = s.installedBuilds[app.id], pendingForPackage = listOf(d.pendingBuildInstalls[app.id] ?: pending),
+                now = now(), preferredAppId = app.id, fallbackOffered = exp,
+            )
+            finalizeVerifiedInstall(app, pkgKey, file, rec)
+            return
+        }
         repeat(max) {
-            delay(1000)
+            // First probe lands quickly: an install usually commits within a few hundred milliseconds, and the row should not
+            // wait a full second (or the whole loop) to appear — that is what made Relay installs take 5-10s in My Apps.
+            delay(if (it == 0) 350L else 1000L)
             var matchedRec: ReconcileResult? = null
             reconcileMutex.withLock {
                 val freshPkg = if (pkgKey.isNotEmpty()) withContext(Dispatchers.IO) { tracker.freshPkgInfo(pkgKey) } else PkgInfo(false)
                 val instSrc = if (pkgKey.isNotEmpty()) withContext(Dispatchers.IO) { tracker.installerOf(pkgKey) } else ""
                 val livePending = d.pendingBuildInstalls[app.id] ?: pending
+                // A package whose own update time falls inside this verification window was installed by us, whatever the
+                // receipt says: Relay listings carry no comparable version, so an exact match was never going to arrive.
+                val freshInstall = freshPkg.installed && freshPkg.lastUpdateTime > 0L && freshPkg.lastUpdateTime >= t0 - 180_000L
                 if (freshPkg.installed) {
                     val rec = reconcileInstalledBuild(
                         appId = app.id,
@@ -2061,17 +2115,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         preferredAppId = app.id,
                         fallbackOffered = exp,
                     )
-                    if (rec.matchedPending && rec.ownerAppId == app.id) {
+                    if ((rec.matchedPending && rec.ownerAppId == app.id) || freshInstall) {
                         matchedRec = rec
                     }
                 }
             }
             val rec = matchedRec
             if (rec != null) {
-                delay(maxOf(0, 2500 - (now() - t0)))
+                delay(maxOf(0, 250L - (now() - t0)))
                 finalizeVerifiedInstall(app, pkgKey, file, rec)
                 return
             }
+        }
+        // The receipt never matched, but the package is on the phone: an OEM installer that reports a different version
+        // name, a split bundle whose base APK sizes cannot be compared, or a session whose result never arrived. An
+        // installed app must be recorded regardless of whether the receipt lines up.
+        val fallbackRec = withContext(Dispatchers.IO) {
+            val pkg = if (pkgKey.isNotEmpty()) runCatching { tracker.freshPkgInfo(pkgKey) }.getOrNull() else null
+            if (pkg?.installed == true) {
+                reconcileInstalledBuild(
+                    appId = app.id, freshVersion = pkg.version, freshLastUpdateTime = pkg.lastUpdateTime,
+                    freshApkSize = pkg.baseApkSize, freshIsSplit = pkg.isSplit, installerPkg = "", existing = s.installedBuilds[app.id],
+                    pendingForPackage = emptyList(), now = now(), preferredAppId = app.id, fallbackOffered = exp,
+                )
+            } else null
+        }
+        if (fallbackRec != null) {
+            finalizeVerifiedInstall(app, pkgKey, file, fallbackRec)
+            return
         }
         expectations -= pkgKey; scanningId = null; delay(2200); syncInstalledApps(); onPackageInstalled(pkgKey)
     }
@@ -2107,7 +2178,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val stale = mutableSetOf<String>(); val out = mutableMapOf<String, Pair<Boolean, String>>()
         groups.forEach { (k, g) ->
             val hit = cand.getValue(k).firstOrNull { resolvedInfo[it]?.installed == true }; val v = hit?.let { resolvedInfo.getValue(it).version }.orEmpty()
-            val owner = hit?.let { resolveOwnedAppId(g, k, v, st, expectations[k]) }
+            val owner = hit?.let {
+                // The listing the user downloaded from keeps the record (Relay vs catalog).
+                val preferred = d.appLibrary.keys + d.readyToInstall.keys
+                resolveOwnedAppId(g, k, v, st, expectations[k], preferred)
+            }
             if (hit == null) {
                 // A pending install keeps the package its APK named, so a sync while the installer is open does not forget it
                 own -= k; g.forEach { ver -= it.id; from -= it.id; if (expectations[k]?.appId != it.id) res -= it.id; out[it.id] = false to ""; if (st.lastRemoteVersions[it.id] != null) stale += it.id }
@@ -2698,8 +2773,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         scheduleInstalledSync()
     }
-    fun orbitRemove(id: String) {
-        upd { st -> st.copy(orbit = st.orbit.filter { it.id != id }) }
+    fun orbitRemove(id: String) = orbitRemoveMany(listOf(id))
+
+    /** Removes several Orbit entries in one state change (#327): picking a few hundred and deleting them one by one was the
+     *  only option, and each removal rewrote the whole list and pruned icons again. */
+    fun orbitRemoveMany(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val drop = ids.toSet()
+        upd { st -> st.copy(orbit = st.orbit.filter { it.id !in drop }) }
         viewModelScope.launch(Dispatchers.IO) { pruneOrbitIcons() }
         haptic(H.MEDIUM)
     }
@@ -2952,6 +3033,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (m != null) installedPackagesMap = m
     }
 
+    private val installChecks = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** A row that believes an app is not installed asks PackageManager itself, throttled per app. Broadcasts, install
+     *  receipts and package-info snapshots can each miss an install — a backgrounded process on Android 11+, an OEM
+     *  installer that reports a different version name, a split bundle — and a row must not stay wrong because of it.
+     *  Only apps Orion has ever downloaded or installed are checked, so a plain catalog tile costs nothing. When an install
+     *  is still plausibly in flight, the check retries on its own instead of waiting for the next recomposition. */
+    fun checkInstalledLater(app: AppItem) {
+        if (!s.installedVersions[app.id].isNullOrEmpty()) return
+        val d0 = d
+        val pending = app.id in d0.pendingBuildInstalls || app.id in d0.readyToInstall
+        val everTouched = pending || app.id in d0.appLibrary || app.id in d0.pendingCleanup || app.id in s.installedBuilds
+        if (!everTouched) return
+        val t = now()
+        if (t - (installChecks[app.id] ?: 0L) < 5_000L) return
+        if (installChecks.size > 400) installChecks.clear()
+        installChecks[app.id] = t
+        viewModelScope.launch(Dispatchers.IO) {
+            repeat(if (pending) 4 else 1) { attempt ->
+                if (attempt > 0) delay(2_500L)
+                val pkgs = packageCandidates(app, s.resolvedPackageNames[app.id])
+                if (pkgs.isEmpty()) return@launch
+                val hit = pkgs.any { runCatching { tracker.appInfo(it).installed }.getOrDefault(false) }
+                if (hit) {
+                    // The phone has it: record it through the normal sync instead of a second, parallel code path.
+                    withContext(Dispatchers.Main) { runCatching { syncInstalledApps() } }
+                    return@launch
+                }
+            }
+        }
+    }
+
     fun allExternalCatalogApps(): List<AppItem> {
         val cats = shizuCache?.categories.orEmpty()
         val relay = shizuCache?.apps.orEmpty().map { ShizuRepo.toAppItem(it, resolvedShizuDetailCache[it.slug], cats) }
@@ -3075,7 +3188,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun installedUniverse(): List<AppItem> = (allApps() + relayItems()).distinctBy { it.id }
 
     /** Everything My Apps can list: the catalog, Orbit, and the Relay catalog as one set. */
-    fun myAppsUniverse(): List<AppItem> = mergeCatalogTwins(allApps(), relayItems())
+    fun myAppsUniverse(): List<AppItem> {
+        // Two signals, because the row is hidden when it carries no record at all: `installed` is the recorded install, and
+        // `touched` covers a downloaded file or a ready APK. Whichever listing has them is the one My Apps shows, so an app
+        // installed from Relay keeps both its row and its own page.
+        val d0 = d
+        val touched = HashSet<String>(d0.appLibrary.size + d0.readyToInstall.size + d0.pendingCleanup.size + 8)
+        touched += d0.appLibrary.keys; touched += d0.readyToInstall.keys; touched += d0.pendingCleanup.keys
+        touched += s.installedVersions.keys
+        return mergeCatalogTwins(allApps(), relayItems(), s.installedVersions.keys, touched, s.installProvenance)
+    }
 
     fun prefetchShizuHeroDetails(slugs: List<String>) {
         val todo = slugs.distinct().take(5).filter { !resolvedShizuDetailCache.containsKey(it) && prefetchedShizuSlugs.add(it) }
@@ -3279,7 +3401,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (t != Tab.ABOUT && k in s.hiddenTabs) return
         val (_, d2) = s.resolvedDocks()
         if (t != Tab.ABOUT && k in d2 && !s.dock2Enabled) return
-        haptic(H.LIGHT); val was = tab; tab = t
+        haptic(H.LIGHT); val was = tab; val carried = if (was.platform != null && t.platform != null && t != was) tabState.query else ""
+        tab = t
+        // What was typed in the search box follows the user to the other store tab, so a search made on one tab can be
+        // repeated on another without retyping.
+        if (carried.isNotEmpty()) tabUpd { it.copy(query = carried) }
         activeDock = if (t != Tab.ABOUT && k in d2) 1 else 0
         if (t == Tab.SHIZU) ensureShizuLoaded()
         if (t == Tab.ORBIT) maybeRefreshOrbit(minAgeMs = 2 * 60_000L)

@@ -892,7 +892,10 @@
     <string name="settings_orion_is_serverless">Orion बिना किसी सर्वर के चलता है</string>
     <string name="settings_orion_reinstalls_the_same_apk_of">Orion हर उस कैटलॉग ऐप का वही APK फिर से इंस्टॉल करता है जो आपने किसी और सोर्स से इंस्टॉल किया था, और उसका इंस्टॉलर बन जाता है। ऐप का डेटा बना रहता है। दूसरा स्टोर फिर उन्हें अपडेट करना बंद कर देता है।</string>
     <string name="settings_orion_s_notification_walks_you_through">Orion का नोटिफ़िकेशन आपको हर स्टेप से गुज़ारता है और खुद आगे बढ़ जाता है।</string>
-    <string name="settings_orion_store_v_apps_in_catalog">Orion Store v%1$s · कैटलॉग में %2$s ऐप्स</string>
+    <string name="settings_orion_store_v">Orion Store v%1$s</string>
+    <string name="settings_beta">बीटा</string>
+    <string name="settings_beta_on">बीटा बिल्ड चालू: Orion आपको अस्थिर प्री-रिलीज़ पर अपडेट कर सकता है।</string>
+    <string name="settings_beta_off">बीटा बिल्ड बंद: आप केवल स्थिर रिलीज़ पर रहेंगे।</string>
     <string name="settings_orion_xtra">Orion Xtra</string>
     <string name="settings_other_stores_must_ask_you_before">दूसरे स्टोर को Orion के इंस्टॉल किए ऐप्स को अपडेट करने से पहले आपसे पूछना होगा</string>
     <string name="settings_pair_orion">Orion को पेयर करें</string>

@@ -41,6 +41,9 @@ class OrionActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Store.init(applicationContext)
+        // Frame watchdog: one logcat line every few seconds (tag OrionPerf) so a slow device can be diagnosed with real
+        // numbers instead of guesses. Negligible cost — a single Choreographer callback.
+        runCatching { com.orion.store.platform.Perf.start() }
         installSplashScreen().run {
             // Hold the splash until the cached catalog has painted (capped), so the first frame is the store, not a skeleton.
             val t0 = SystemClock.uptimeMillis()

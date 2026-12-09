@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -326,8 +328,8 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                     val h = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight)
                     val side = Modifier.size(ButtonDefaults.MediumContainerHeight)
                     val big = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight)
-                    @Composable fun Main(icon: ImageVector?, label: String, enabled: Boolean = true, busy: Boolean = false, onClick: () -> Unit) =
-                        Button(onClick, modifier = h.weight(1f), enabled = enabled, shapes = ButtonDefaults.shapesFor(ButtonDefaults.MediumContainerHeight)) {
+                    @Composable fun Main(icon: ImageVector?, label: String, enabled: Boolean = true, busy: Boolean = false, focus: androidx.compose.ui.focus.FocusRequester? = null, onClick: () -> Unit) =
+                        Button(onClick, modifier = h.weight(1f).let { m -> if (focus != null) m.focusRequester(focus) else m }, enabled = enabled, shapes = ButtonDefaults.shapesFor(ButtonDefaults.MediumContainerHeight)) {
                             if (busy) LoadingIndicator(Modifier.size(28.dp), color = LocalContentColor.current) else icon?.let { Icon(it, null) }
                             Spacer(Modifier.width(10.dp)); Text(label, style = big, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -356,7 +358,11 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                                 isZip -> if (s.rootMode) stringResource(R.string.detail_flash_module) else stringResource(R.string.detail_export_zip)
                                 else -> stringResource(R.string.logic_install_now)
                             }
-                            Main(if (isZip) Sym.BoltFilled else Sym.InstallMobile, readyLabel, enabled = !installing && vm.flashingId != app.id, busy = installing || vm.flashingId == app.id) { action() }
+                            // TV: when the download finishes the Download button is replaced by Install, so the remote's focus
+                            // would be lost; put it on Install.
+                            val installFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                            if (Device.isTv) LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { installFocus.requestFocus() } }
+                            Main(if (isZip) Sym.BoltFilled else Sym.InstallMobile, readyLabel, enabled = !installing && vm.flashingId != app.id, busy = installing || vm.flashingId == app.id, focus = installFocus) { action() }
                             Side(Sym.Delete, if (isZip) stringResource(R.string.detail_remove_zip) else stringResource(R.string.detail_remove_apk), enabled = !installing && vm.flashingId != app.id) { vm.haptic(H.MEDIUM); vm.deleteReadyFile(app, ready) }
                         }
                         cleanup != null && android && !isMagisk -> {
@@ -687,9 +693,11 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         val rawPrimary = remember(activeTarget, shown, app.variants) {
             (activeTarget?.variants ?: shown?.variants ?: app.variants).filter(::isInstallableVariant).distinctBy { it.url }
         }
-        val list2 = remember(rawPrimary, raw, abis) {
+        val deviceFormFactor = with(LocalContext.current) { remember { if (Device.isTv) FormFactor.TV else if (packageManager.hasSystemFeature("android.hardware.type.watch")) FormFactor.WATCH else FormFactor.PHONE } }
+        val list2 = remember(rawPrimary, raw, abis, deviceFormFactor) {
             rawPrimary.map { it to archCompat(it.arch, raw, abis) }
                 .sortedWith(compareByDescending<Pair<AppVariant, Pair<Boolean, Boolean>>> { it.second.second }.thenByDescending { it.second.first })
+                .let { applyFormFactor(it, deviceFormFactor) }
         }
         val hiddenList = remember(baseOpt, rawPrimary, raw, abis) {
             val seenUrls = rawPrimary.mapTo(HashSet()) { it.url }

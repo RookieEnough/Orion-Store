@@ -89,6 +89,9 @@ class AppTracker(val ctx: Context) {
 
     private fun PackageInfo.toPkgInfo(includeSize: Boolean): PkgInfo {
         val ai = applicationInfo
+        // Deliberately NOT gated on ApplicationInfo.FLAG_INSTALLED: that would make detection stricter, and the bug being
+        // fixed is detection coming up short. A package kept only for another profile (work profile, clone) can therefore
+        // still read as installed; that is the rarer, opposite failure, and the candidate matcher keeps it scoped.
         val split = !ai?.splitSourceDirs.isNullOrEmpty()
         val size = if (includeSize && !split && !ai?.sourceDir.isNullOrEmpty()) runCatching { File(ai.sourceDir).length() }.getOrDefault(0L) else 0L
         return PkgInfo(true, versionName.orEmpty(), PackageInfoCompat.getLongVersionCode(this), lastUpdateTime, size, split)
@@ -98,7 +101,17 @@ class AppTracker(val ctx: Context) {
         pm.getPackageInfo(pkg, 0).toPkgInfo(includeSize = true)
     } catch (_: PackageManager.NameNotFoundException) { PkgInfo(false) }
 
-    fun freshPkgInfo(pkg: String): PkgInfo = appInfo(pkg)
+    /** Orion tracks package names lower-cased, but Android compares them case-sensitively (`com.gitlab.mudlej.MjPdfReader`).
+     *  Resolves the name the package manager actually knows for [pkg]; the sweep only runs when the exact name misses. */
+    private fun installedNameOf(pkg: String): String {
+        if (pkg.isEmpty()) return pkg
+        if (runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess) return pkg
+        val canonical = runCatching { pm.getInstalledPackages(0).firstOrNull { it.packageName.equals(pkg, ignoreCase = true) }?.packageName }
+            .getOrNull()
+        return canonical?.takeIf { it.isNotEmpty() } ?: pkg
+    }
+
+    fun freshPkgInfo(pkg: String): PkgInfo = appInfo(installedNameOf(pkg))
 
     fun singleApkSize(f: File): Long {
         val lower = f.name.lowercase()
@@ -108,7 +121,8 @@ class AppTracker(val ctx: Context) {
 
     @Suppress("DEPRECATION")
     fun installerOf(pkg: String): String = runCatching {
-        if (Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(pkg).installingPackageName else pm.getInstallerPackageName(pkg)
+        val name = installedNameOf(pkg)
+        if (Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(name).installingPackageName else pm.getInstallerPackageName(name)
     }.getOrNull().orEmpty()
 
     fun labelOf(pkg: String): String = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
@@ -121,9 +135,19 @@ class AppTracker(val ctx: Context) {
         return pkgs.associateWith { all[it] ?: PkgInfo(false) }
     }
 
-    /** Every installed package in one call. Some OEM builds throw on the full list (oversized binder reply): null, so callers fall back to per-package lookups. */
+    /** Every installed package in one call. Some OEM builds throw on the full list (oversized binder reply): null, so callers fall back to per-package lookups.
+     *  Keyed by the package manager's own name *and* by its lower-cased form: Orion compares names normalized, while Android
+     *  keeps the original case (`com.gitlab.mudlej.MjPdfReader`), and a normalized lookup used to miss those packages. */
     fun installedInfos(): Map<String, PkgInfo>? = runCatching {
-        pm.getInstalledPackages(0).associate { it.packageName to it.toPkgInfo(includeSize = false) }
+        val source = pm.getInstalledPackages(0)
+        val map = HashMap<String, PkgInfo>(source.size * 2)
+        source.forEach { pkg ->
+            val info = pkg.toPkgInfo(includeSize = false)
+            map[pkg.packageName] = info
+            val normalized = com.orion.store.data.normalizePackageName(pkg.packageName)
+            if (normalized.isNotEmpty() && normalized != pkg.packageName) map[normalized] = info
+        }
+        map
     }.getOrNull()
 
     fun installedPackages(): List<Pair<String, String>> =

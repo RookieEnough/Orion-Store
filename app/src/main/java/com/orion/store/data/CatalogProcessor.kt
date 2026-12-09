@@ -609,8 +609,11 @@ object CatalogProcessor {
         val v0 = def.variants.firstOrNull()
         val counted = releases.sumOf { it.downloads }.takeIf { it > 0 }
         // The newest release's notes travel with the data, so the detail sheet no longer depends on a
-        // rate-limited per-app API call to fill "What's new".
-        val notes = releases.firstNotNullOfOrNull { it.notes?.takeIf { n -> n.isNotBlank() } } ?: app.releaseNotes
+        // rate-limited per-app API call to fill "What's new". They belong to the release the page actually shows: when that
+        // release came without notes the page fetches them itself, rather than borrowing an older release's text.
+        val shownRelease = releases.firstOrNull { def.id != null && it.id == def.id } ?: releases.firstOrNull { def.tag.isNotBlank() && it.tag == def.tag }
+        val notes = if (shownRelease != null) shownRelease.notes?.takeIf { n -> n.isNotBlank() }
+            else releases.firstNotNullOfOrNull { it.notes?.takeIf { n -> n.isNotBlank() } } ?: app.releaseNotes
         return app.copy(version = def.version, latestVersion = def.version, downloadUrl = v0?.url?.ifEmpty { null } ?: "#", variants = def.variants,
             availableVersions = latest, size = v0?.size?.takeIf { it > 0L }?.let(::formatSize) ?: app.size, downloadCount = counted ?: app.downloadCount,
             releaseNotes = notes)
