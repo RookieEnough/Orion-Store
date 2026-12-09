@@ -2657,7 +2657,7 @@
     <string name="settings_check_6h">Toutes les 6 heures</string>
     <string name="settings_check_every_min">Toutes les %1$d minutes</string>
     <string name="settings_check_only_open">Uniquement pendant qu\'Orion est ouvert</string>
-    <string name="settings_check_updates">Rechercher des MÀJ</string>
+    <string name="settings_check_updates">Vérifier les mises à jour</string>
     <string name="settings_clear_queue">Vider la file</string>
     <string name="settings_data_stays_desc_30">Enregistrez votre progression, vos paramètres, vos favoris et vos applications Orbit dans un fichier, ou laissez Orion en conserver une copie dans le cloud de votre choix. Aucune donnée n\'est transmise à un serveur Orion.</string>
     <string name="settings_days_1">1 jour</string>
@@ -2677,8 +2677,8 @@
     <string name="settings_docks_place_subtitle">Placez vos onglets · Dev reste fixé au Dock 1</string>
     <string name="settings_double_dock">Double dock</string>
     <string name="settings_download_unlinked">Ce téléchargement n\'est plus lié à aucune application</string>
-    <string name="settings_font_size">Taille du texte</string>
-    <string name="settings_font_size_desc">Ajustez la taille du texte dans toute l\'application</string>
+    <string name="settings_font_size">Taille de la police</string>
+    <string name="settings_font_size_desc">Ajustez la taille du texte dans l\'ensemble de l\'application</string>
     <string name="settings_font_size_extra_large">XL</string>
     <string name="settings_font_size_larger">Plus grand</string>
     <string name="settings_font_size_small">Petit</string>
