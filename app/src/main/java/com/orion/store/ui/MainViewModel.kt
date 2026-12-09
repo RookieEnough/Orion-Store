@@ -1947,6 +1947,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             installIssue = InstallIssue(app, ctx.getString(R.string.vm_downgrade_title, app.name),
                 ctx.getString(R.string.vm_downgrade_body, codes.first, codes.second), pkg, file); return@launch
         }
+        // An APK with another package name does not update the installed app: Android installs it next to it, as a second app
+        if (!force && k.isNotEmpty()) {
+            val apkPkg = withContext(Dispatchers.IO) { runCatching { tracker.archivePackage(tracker.resolve(file)) }.getOrNull() }?.takeIf { it.isNotBlank() }?.let(::normalizePackageName)
+            val other = if (apkPkg == null) null else withContext(Dispatchers.IO) {
+                // Only when the APK's own package is not installed yet (otherwise it updates that one) and another package of this app is
+                if (runCatching { tracker.freshPkgInfo(apkPkg).installed }.getOrDefault(true)) null
+                else listOfNotNull(k, s.resolvedPackageNames[app.id]?.let(::normalizePackageName)).firstOrNull { it != apkPkg && runCatching { tracker.freshPkgInfo(it).installed }.getOrDefault(false) }
+            }
+            if (apkPkg != null && other != null) {
+                haptic(H.WARNING); sound(SoundEvent.INSTALL_BLOCKED)
+                installIssue = InstallIssue(app, ctx.getString(R.string.vm_other_package_title, app.name),
+                    ctx.getString(R.string.vm_other_package_body, apkPkg, other), null, file); return@launch
+            }
+        }
         haptic(H.HEAVY); installingId = app.id
         if (meta.second.isNotEmpty()) set { it.copy(appStreams = it.appStreams + (app.id to meta.second)) }
         // The APK names its own package: a channel build (com.lagradost.cloudstream3.prerelease) is tracked under that name, not the catalog's
