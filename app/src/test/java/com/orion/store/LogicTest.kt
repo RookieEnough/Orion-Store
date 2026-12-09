@@ -2801,4 +2801,92 @@ class LogicTest {
         val updates = availableUpdates(listOf(ytItem, musicItem), settings, 1000L, rebuildVerdicts = verdicts)
         assertEquals(listOf("youtube-revanced", "yt-music-revanced"), updates.map { it.id })
     }
+
+    @Test fun tagVersionOutranksMisleadingAssetFilename() {
+        // Issue #324: WeatherMaster's v3.6.0 release ships a file named WeatherMaster.v5.6.0.apk
+        // whose manifest is really 3.6.0. The filename used to win, so Orion offered that old build
+        // as "5.6.0" over the real latest and Android refused the downgrade forever.
+        val wm = CatalogProcessor.processItem(
+            AppItem(id = "weathermaster", githubRepo = "PranshulGG/WeatherMaster"),
+            mapOf("pranshulgg/weathermaster" to listOf(CatalogProcessor.Release(
+                tag = "v3.6.0", name = "WeatherMaster v3.6.0", prerelease = false, date = "2026-06-30T04:37:06Z",
+                assets = listOf(Triple("WeatherMaster.v5.6.0.apk", "https://x/WeatherMaster.v5.6.0.apk", 22_635_506L)),
+            ))),
+        )
+        assertEquals(listOf("3.6.0"), wm.availableVersions.map { it.version })
+
+        // 2FAS names its file TwoFas-6.1.0-41.apk: the trailing build number used to fold into
+        // "6.1.0.41", a version no install can ever report, so the update could never clear.
+        val twofas = CatalogProcessor.processItem(
+            AppItem(id = "2fas-android", githubRepo = "twofas/2fas-android"),
+            mapOf("twofas/2fas-android" to listOf(CatalogProcessor.Release(
+                tag = "6.1.0", name = "6.1.0", prerelease = false, date = "2026-10-19T00:00:00Z",
+                assets = listOf(Triple("TwoFas-6.1.0-41.apk", "https://x/TwoFas-6.1.0-41.apk", 61_500_372L)),
+            ))),
+        )
+        assertEquals(listOf("6.1.0"), twofas.availableVersions.map { it.version })
+
+        // Opencode Mobile tags v3.0.7+10200 and names the file with the same build number after a
+        // dash. The tag's own version is 3.0.7; the filename's folded form is not a real version.
+        val oc = CatalogProcessor.processItem(
+            AppItem(id = "opencode-mobile", githubRepo = "EslamAsabry/opencode-mobile-next"),
+            mapOf("eslamasabry/opencode-mobile-next" to listOf(CatalogProcessor.Release(
+                tag = "v3.0.7+10200", name = "OpenCode Mobile 3.0.7+10200", prerelease = false, date = "2026-12-09T05:35:29Z",
+                assets = listOf(Triple("opencode-mobile-3.0.7-10200-arm64-v8a.apk", "https://x/oc.apk", 36_796_466L)),
+            ))),
+        )
+        assertEquals(listOf("3.0.7"), oc.availableVersions.map { it.version })
+
+        // A repo whose tag carries no usable version still gets its version from the filename.
+        val plain = CatalogProcessor.processItem(
+            AppItem(id = "plain", githubRepo = "some/plain"),
+            mapOf("some/plain" to listOf(CatalogProcessor.Release(
+                tag = "release", name = "release", prerelease = false, date = "2026-12-01T00:00:00Z",
+                assets = listOf(Triple("app-2.3.4.apk", "https://x/app-2.3.4.apk", 1_000L)),
+            ))),
+        )
+        assertEquals(listOf("2.3.4"), plain.availableVersions.map { it.version })
+    }
+
+    @Test fun gitHashSuffixedVersionNameIsTheSameBuild() {
+        // Issue #323: entinyGram bakes the git hash into its versionName ("13.4.6-71ffa46") while
+        // its catalog version is the bare "13.4.6". The hash form parsed as an opaque Tier 3 tag
+        // below the bare Tier 4, so the installed build read as older than its own release.
+        assertEquals(0, compareVersions("13.4.6", "13.4.6-71ffa46"))
+        assertEquals(0, compareVersions("13.4.6-71ffa46", "13.4.6"))
+        assertTrue(isSameVersion("13.4.6", "13.4.6-71ffa46"))
+        assertTrue(isSameVersion("13.4.6-71ffa46", "13.4.6"))
+        // Non-hash opaque tags are not hashes and still rank below the bare release.
+        assertTrue(compareVersions("13.4.6-T115", "13.4.6") < 0)
+        assertTrue(compareVersions("13.4.6", "13.4.6-T115") > 0)
+        assertFalse(isSameVersion("13.4.6", "13.4.6-T115"))
+    }
+
+    @Test fun rebuildReuploadWithSameSizeIsNotAnUpdate() {
+        // Issue #323: the Morphe pipeline deletes and re-uploads a build's file on every rebuild,
+        // so the upload date moves even when the artifact is unchanged. Messenger's file was
+        // re-uploaded a day later at the exact same byte size, and the date check alone offered
+        // everyone who had just installed it an "update" to the same build.
+        val messenger = AppItem(
+            id = "messenger-revanced", name = "Messenger Morphe", packageName = "com.facebook.orca",
+            gitlabRepo = "Grininja/community-builds", latestVersion = "588.1.0.66.98",
+            availableVersions = listOf(
+                VersionOption("Stable", "588.1.0.66.98", "2026-12-09T20:18:01Z",
+                    listOf(AppVariant("Universal", "https://x/m.apk", 111_984_196L, "messenger-universal-morphe-patches-v588.1.0.66.98.apk", date = "2026-12-09T20:18:01Z")),
+                    tag = "v588.1.0.66.98"),
+            ),
+        )
+        val s = Settings(
+            installedVersions = mapOf("messenger-revanced" to "588.1.0.66.98"), enableRebuildDateCheck = true,
+            installedBuilds = mapOf("messenger-revanced" to InstalledBuild(
+                "588.1.0.66.98", "588.1.0.66.98", "2026-12-08T18:14:00Z", lastUpdateTime = 1_000L, apkSize = 111_984_196L)),
+        )
+        assertFalse(hasAvailableUpdateForSettings(messenger, s))
+        // A served build of a different size is a genuinely different artifact: still an update.
+        val bigger = messenger.copy(availableVersions = listOf(
+            messenger.availableVersions.first().copy(variants = listOf(
+                AppVariant("Universal", "https://x/m.apk", 112_000_000L, "messenger-universal-morphe-patches-v588.1.0.66.98.apk", date = "2026-12-09T20:18:01Z"))),
+        ))
+        assertTrue(hasAvailableUpdateForSettings(bigger, s))
+    }
 }

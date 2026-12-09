@@ -183,12 +183,28 @@ internal fun parseVersionSpec(v: String?): ParsedVersion? {
     return ParsedVersion(core, 3, 0, segs.firstOrNull { it.first().isLetter() }.orEmpty(), emptyList(), segs)
 }
 
+private val GIT_HASH_TOKEN = Regex("^[0-9a-f]{6,}$")
+
+/** True when a Tier 3 opaque tag is nothing but a git commit hash (the "71ffa46" in a versionName
+ *  like "13.4.6-71ffa46"). Requires at least one letter and one digit so plain build numbers and
+ *  tags like "T115" never qualify. */
+private fun isGitHashSuffix(p: ParsedVersion): Boolean {
+    if (p.tier != 3) return false
+    val suffix = p.opaque.joinToString("")
+    return GIT_HASH_TOKEN.matches(suffix) && suffix.any { it.isDigit() } && suffix.any { it in 'a'..'f' }
+}
+
 private fun compareParsedVersions(a: ParsedVersion, b: ParsedVersion): Int {
     for (i in 0 until maxOf(a.core.size, b.core.size)) {
         val m = a.core.getOrNull(i) ?: 0L
         val n = b.core.getOrNull(i) ?: 0L
         if (m != n) return m.compareTo(n)
     }
+    // A bare release and the same core carrying only a git-hash suffix are the same build: some
+    // apps bake the commit hash into versionName, and ranking the hash form below bare made the
+    // installed build read as older than its own release forever. Non-hash opaque tags keep
+    // ranking below bare.
+    if ((a.tier == 4 && b.tier == 3 && isGitHashSuffix(b)) || (a.tier == 3 && b.tier == 4 && isGitHashSuffix(a))) return 0
     if (a.tier != b.tier) return a.tier.compareTo(b.tier)
     if (a.subRank != b.subRank) return a.subRank.compareTo(b.subRank)
     if (a.tier == 3 && (a.opaque.isNotEmpty() || b.opaque.isNotEmpty())) {
@@ -698,6 +714,11 @@ fun hasAvailableUpdate(
         // rebuild from the same one, and guessing from APK size or install time reported rebuilds that were not there. An
         // unknown build therefore counts as up to date; installing it once through Orion starts the comparison working.
         if (recordedMs <= 0L) return false
+        // A rebuild re-upload moves only the file's upload date. When the served option carries a
+        // variant with the exact byte size of the build on the phone, it is the same build, and
+        // the newer date alone is not an update (the Morphe rebuild treadmill).
+        val recordedSize = build?.apkSize?.takeIf { it > 0L } ?: installedApkSize
+        if (recordedSize > 0L && offerOpt?.variants?.any { it.size == recordedSize } == true) return false
         return remoteMs > recordedMs + 60_000L
     }
 
