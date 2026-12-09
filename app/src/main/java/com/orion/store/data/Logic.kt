@@ -2008,6 +2008,14 @@ fun releaseNotesApi(app: AppItem, tag: String): Pair<String, String>? {
 /** Release notes as plain readable lines. Kept: headings (still marked with #) and bullets. Dropped: HTML, images, badges, code blocks,
  *  tables, link targets and bare URLs, emphasis markers, emoji shortcodes, "by @user in #12" credits, checksums, and GitHub's
  *  Full Changelog / New Contributors / Assets boilerplate. Capped at 40 lines. */
+/** Keeps [md] within [max] characters without cutting a word in half: it stops at the last whole line (or word) and adds an ellipsis. */
+fun clipNotes(md: String, max: Int = 2000): String {
+    if (md.length <= max) return md
+    val head = md.substring(0, max)
+    val at = head.lastIndexOf('\n').takeIf { it >= max / 2 } ?: head.lastIndexOf(' ').takeIf { it >= max / 2 } ?: max
+    return head.substring(0, at).trimEnd() + "…"
+}
+
 fun cleanNotes(md: String): String {
     val drop = Regex("""(?i)^[#*_\s]*(full changelog|new contributors|assets|checksums?|sha-?256|md5|download|installation)\b.*""")
     return md.replace("\r", "")

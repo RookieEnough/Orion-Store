@@ -596,7 +596,7 @@ object CatalogProcessor {
                     }.sortedWith(compareBy({ ARCH_ORDER[it.arch] ?: 6 }, { if (X86_NAME.containsMatchIn(it.name) || X64_NAME.containsMatchIn(it.name)) 1 else 0 }))
             } else emptyList()
             val optDate = variants.fold(r.date) { acc, v -> maxIsoDate(acc, v.date) }
-            VersionOption(stream, ver, optDate, variants, r.tag, notes = r.notes?.let(::cleanNotes)?.take(2000).orEmpty(), id = r.id, secondaryVariants = secondary)
+            VersionOption(stream, ver, optDate, variants, r.tag, notes = r.notes?.let(::cleanNotes)?.let(::clipNotes).orEmpty(), id = r.id, secondaryVariants = secondary)
         }
         if (versions.isEmpty()) return app
         val latest = STREAMS.mapNotNull { st ->

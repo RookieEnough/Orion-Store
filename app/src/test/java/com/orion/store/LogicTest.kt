@@ -2801,4 +2801,14 @@ class LogicTest {
         val updates = availableUpdates(listOf(ytItem, musicItem), settings, 1000L, rebuildVerdicts = verdicts)
         assertEquals(listOf("youtube-revanced", "yt-music-revanced"), updates.map { it.id })
     }
+
+    @Test fun longNotesAreClippedAtAWholeLine() {
+        val line = "• Added a high-performance Kotlin app drawer with icon packs"
+        val md = List(60) { line }.joinToString("\n")
+        val out = clipNotes(md, 2000)
+        assertTrue(out.length <= 2001)
+        assertTrue(out.endsWith("…"))
+        assertTrue(out.removeSuffix("…").lines().all { it == line })
+        assertEquals("short", clipNotes("short", 2000))
+    }
 }

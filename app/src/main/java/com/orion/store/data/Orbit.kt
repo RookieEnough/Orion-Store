@@ -292,7 +292,7 @@ object Orbit {
         assets = assets.map { (n, u, s) -> CachedAssetDto(n, u, s, assetDates[u].orEmpty(), assetIds[u]) },
         downloads = downloads,
         channel = channel,
-        notes = notes?.take(2000),
+        notes = notes?.let(::clipNotes),
         id = id,
     )
 
@@ -1377,7 +1377,7 @@ object Orbit {
                 optDate,
                 variants,
                 r.tag,
-                notes = r.notes?.let(::cleanNotes)?.take(2000).orEmpty(),
+                notes = r.notes?.let(::cleanNotes)?.let(::clipNotes).orEmpty(),
                 id = r.id,
                 secondaryVariants = secondary,
             )
