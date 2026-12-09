@@ -897,7 +897,10 @@
     <string name="settings_orion_is_serverless">Serverless ang Orion</string>
     <string name="settings_orion_reinstalls_the_same_apk_of">Ini-reinstall ng Orion ang parehong APK ng bawat catalog app na in-install mo mula sa ibang source at siya na ang magiging installer nito. Mananatili ang data ng app. Hindi na ito ia-update ng ibang store.</string>
     <string name="settings_orion_s_notification_walks_you_through">Gagabayan ka ng notification ng Orion sa bawat hakbang at kusang magpapatuloy ito.</string>
-    <string name="settings_orion_store_v_apps_in_catalog">Orion Store v%1$s · %2$s app sa catalog</string>
+    <string name="settings_orion_store_v">Orion Store v%1$s</string>
+    <string name="settings_beta">Beta</string>
+    <string name="settings_beta_on">Beta builds on: Orion may update you to an unstable pre-release.</string>
+    <string name="settings_beta_off">Beta builds off: you are on stable releases only.</string>
     <string name="settings_orion_xtra">Orion Xtra</string>
     <string name="settings_other_stores_must_ask_you_before">Dapat humingi muna ng pahintulot sa iyo ang ibang store bago i-update ang mga app na in-install ng Orion.</string>
     <string name="settings_pair_orion">I-pair ang Orion</string>
@@ -1552,6 +1555,12 @@
     <string name="myapps_unignore">Huwag nang i-ignore</string>
     <string name="myapps_uninstall">I-uninstall</string>
     <string name="orbit_remove_from_orbit">Alisin mula sa Orbita</string>
+    <string name="orbit_selected_count">%1$d selected</string>
+    <string name="orbit_select_all">Select all</string>
+    <string name="orbit_remove_selected">Remove selected</string>
+    <string name="orbit_mark_for_removal">Mark for removal</string>
+    <string name="guide_swipe_to_remove_many">Swipe to remove many</string>
+    <string name="guide_swipe_an_orbit_app_right_and_it">Swipe an Orbit app right and it is marked for removal: keep swiping the ones you want gone, then remove them all at once from the bar at the top. Cancel clears the marks and leaves everything in place.</string>
     <string name="root_downloads">Mga Download</string>
     <string name="root_search_orbit">Hanapin ang Orbita mo</string>
     <string name="settings_apps_you_track_from_their_own_source">Mga app na sinusubaybayan mo mula sa sarili nilang source</string>
