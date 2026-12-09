@@ -202,6 +202,8 @@
     <string name="community_continue_quest">क्वेस्ट जारी रखें</string>
     <string name="community_copy_markdown">मार्कडाउन कॉपी करें</string>
     <string name="community_could_not_auto_detect_repo_metadata">अभी रेपो की जानकारी अपने आप नहीं मिल पाई.</string>
+    <string name="community_detect_failed_reason">ऑटो-डिटेक्ट नहीं हो पाया: %1$s। लिंक से नाम और डेवलपर भर दिया गया है; बाकी जानकारी आप खुद जोड़ सकते हैं।</string>
+    <string name="community_host_is_limiting_requests">यह होस्ट अभी आपके नेटवर्क से आने वाली रिक्वेस्ट रोक रहा है। एक मिनट रुककर दोबारा कोशिश करें, या जानकारी खुद भर लें।</string>
     <string name="community_could_not_save_bundle">बंडल सेव नहीं हो पाया.</string>
     <string name="community_could_not_submit_bundle_try_again">बंडल सबमिट नहीं हो पाया. फिर से कोशिश करें.</string>
     <string name="community_deep_breath">गहरी साँस</string>
@@ -1550,6 +1552,12 @@
     <string name="myapps_unignore">अनदेखा करना हटाएं</string>
     <string name="myapps_uninstall">अनइंस्टॉल करें</string>
     <string name="orbit_remove_from_orbit">ऑर्बिट से हटाएँ</string>
+    <string name="orbit_selected_count">%1$d चुने गए</string>
+    <string name="orbit_select_all">सभी चुनें</string>
+    <string name="orbit_remove_selected">चुने हुए हटाएँ</string>
+    <string name="orbit_mark_for_removal">हटाने के लिए चुनें</string>
+    <string name="guide_swipe_to_remove_many">स्वाइप करके एक साथ हटाएँ</string>
+    <string name="guide_swipe_an_orbit_app_right_and_it">किसी ऑर्बिट ऐप को दाईं ओर स्वाइप करें तो वह हटाने के लिए मार्क हो जाएगा: जिन्हें हटाना हो उन्हें स्वाइप करते जाएँ, फिर ऊपर वाले बार से सबको एक साथ हटा दें। रद्द करने से सारे निशान हट जाएँगे और कुछ नहीं हटेगा।</string>
     <string name="root_downloads">डाउनलोड</string>
     <string name="root_search_orbit">अपना ऑर्बिट सर्च करें</string>
     <string name="settings_apps_you_track_from_their_own_source">वे ऐप्स जिन्हें आप उनके अपने सोर्स से ट्रैक करते हैं</string>
@@ -2695,6 +2703,8 @@
     <string name="settings_show_second_dock_desc">पिल पर ऊपर · बार पर बाएँ स्वाइप करें</string>
     <string name="settings_shown_on_launch">ऐप खुलने पर दिखेगा</string>
     <string name="settings_sound_effects_subtitle">Orion Store में हल्के ऑडियो साउंड्स</string>
+    <string name="settings_sound_respect_silent">साइलेंट और Do Not Disturb में म्यूट रखें</string>
+    <string name="settings_sound_respect_silent_desc">जब फोन साइलेंट, वाइब्रेट या Do Not Disturb पर हो तो कोई आवाज़ न बजे</string>
     <string name="settings_sound_effects_summary">%1$d%% वॉल्यूम · हर एक्शन के लिए चुनें</string>
     <string name="settings_sounds_category_desc">साउंड इफ़ेक्ट और वॉल्यूम</string>
     <string name="settings_sounds_category_title">साउंड्स</string>
@@ -2981,6 +2991,16 @@
     <string name="settings_reset_build_tracking">बिल्ड ट्रैकिंग रीसेट करें</string>
     <string name="settings_reset_build_tracking_desc">कैश की गई रीबिल्ड तिथियां और लंबित इंस्टॉल स्थिति साफ़ करें</string>
     <string name="vm_build_tracking_reset">बिल्ड ट्रैकिंग रीसेट हो गई</string>
+    <string name="apptracker_shizuku_not_installed">Shizuku इंस्टॉल नहीं है। साइलेंट इंस्टॉल और एडवांस्ड टूल्स इस्तेमाल करने के लिए पहले Shizuku इंस्टॉल करें।</string>
+    <string name="settings_shizuku_not_installed">इस डिवाइस पर Shizuku इंस्टॉल नहीं है। इस फीचर के लिए पहले Shizuku इंस्टॉल करें।</string>
+    <string name="orbit_repo_tokens_title">हर रिपॉज़िटरी के अलग टोकन</string>
+    <string name="orbit_repo_tokens_desc">खास रिपॉज़िटरी या ओनर (जैसे github.com/org/repo या owner/repo) के लिए अलग टोकन सेट करें। खास मैच होने पर ग्लोबल होस्ट टोकन की जगह वही चलेगा।</string>
+    <string name="orbit_repo_scope_label">रिपॉज़िटरी URL या owner/repo</string>
+    <string name="orbit_repo_scope_hint">github.com/owner/repo या owner/repo</string>
+    <string name="orbit_repo_token_label">टोकन</string>
+    <string name="orbit_add_repo_token">टोकन जोड़ें</string>
+    <string name="orbit_app_token_label">सोर्स टोकन (वैकल्पिक)</string>
+    <string name="orbit_app_token_hint">सिर्फ इस रिपॉज़िटरी के लिए ग्लोबल होस्ट टोकन को ओवरराइड करता है</string>
     <string name="detail_show_all_apks">सभी APK दिखाएँ (%1$d छिपे हुए)</string>
     <string name="detail_hide_extra_apks">अतिरिक्त APK छिपाएँ</string>
     <string name="detail_extra_apk_hint">इस लिस्टिंग के लिए डिफ़ॉल्ट रूप से फ़िल्टर किए गए</string>

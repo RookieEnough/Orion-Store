@@ -202,6 +202,8 @@
     <string name="community_continue_quest">Kontynuuj Zadanir</string>
     <string name="community_copy_markdown">Skopiuj Markdown</string>
     <string name="community_could_not_auto_detect_repo_metadata">Automatyczne wykrycie metadanych repozytorium się nie powiodło.</string>
+    <string name="community_detect_failed_reason">Nie udało się automatycznie pobrać danych: %1$s. Nazwa i autor zostały uzupełnione z linku; resztę możesz wpisać ręcznie.</string>
+    <string name="community_host_is_limiting_requests">Ten serwer chwilowo ogranicza zapytania z Twojej sieci. Odczekaj minutę i spróbuj ponownie albo wypełnij pola ręcznie.</string>
     <string name="community_could_not_save_bundle">Nie można zapisać pakietu.</string>
     <string name="community_could_not_submit_bundle_try_again">Nie można zatwierdzić pakietu. Spróbuj ponownie.</string>
     <string name="community_deep_breath">Głęboki Oddech</string>
@@ -1550,6 +1552,12 @@
     <string name="myapps_unignore">Przestań ignorować</string>
     <string name="myapps_uninstall">Odinstaluj</string>
     <string name="orbit_remove_from_orbit">Usuń z Orbity</string>
+    <string name="orbit_selected_count">Wybrano: %1$d</string>
+    <string name="orbit_select_all">Zaznacz wszystko</string>
+    <string name="orbit_remove_selected">Usuń zaznaczone</string>
+    <string name="orbit_mark_for_removal">Zaznacz do usunięcia</string>
+    <string name="guide_swipe_to_remove_many">Przesuń, aby usunąć wiele naraz</string>
+    <string name="guide_swipe_an_orbit_app_right_and_it">Przesuń kartę aplikacji w Orbicie w prawo, aby zaznaczyć ją do usunięcia: zaznacz kolejne, które chcesz usunąć, a potem skasuj wszystkie naraz paskiem u góry. Anuluj usuwa zaznaczenia i zostawia wszystko tak, jak było.</string>
     <string name="root_downloads">Pobrane</string>
     <string name="root_search_orbit">Szukaj w swojej Orbicie</string>
     <string name="settings_apps_you_track_from_their_own_source">Aplikacje śledzone z ich własnego źródła</string>
@@ -2695,6 +2703,8 @@
     <string name="settings_show_second_dock_desc">W górę na pigułce · w bok na pasku</string>
     <string name="settings_shown_on_launch">Otwierany po starcie</string>
     <string name="settings_sound_effects_subtitle">Delikatne dźwięki w Sklepie Orion</string>
+    <string name="settings_sound_respect_silent">Wycisz w trybie cichym i Nie przeszkadzać</string>
+    <string name="settings_sound_respect_silent_desc">Nie odtwarza dźwięków, gdy telefon jest wyciszony, na wibracji lub w trybie Nie przeszkadzać</string>
     <string name="settings_sound_effects_summary">Głośność %1$d%% · dopasuj każdą akcję</string>
     <string name="settings_sounds_category_desc">Dźwięki interfejsu i głośność</string>
     <string name="settings_sounds_category_title">Dźwięki</string>
@@ -2981,6 +2991,16 @@
     <string name="settings_reset_build_tracking">Resetuj śledzenie kompilacji</string>
     <string name="settings_reset_build_tracking_desc">Wyczyść zapisane daty kompilacji i stan oczekujących instalacji</string>
     <string name="vm_build_tracking_reset">Zresetowano śledzenie kompilacji</string>
+    <string name="apptracker_shizuku_not_installed">Shizuku nie jest zainstalowane. Zainstaluj najpierw Shizuku, aby korzystać z cichej instalacji i narzędzi z uprawnieniami.</string>
+    <string name="settings_shizuku_not_installed">Shizuku nie jest zainstalowane na tym urządzeniu. Zainstaluj najpierw Shizuku, aby użyć tej funkcji.</string>
+    <string name="orbit_repo_tokens_title">Tokeny dla wybranych repozytoriów</string>
+    <string name="orbit_repo_tokens_desc">Przypisz osobne tokeny do konkretnych repozytoriów lub właścicieli (np. github.com/org/repo albo owner/repo). Dokładne dopasowania mają pierwszeństwo przed globalnym tokenem hosta.</string>
+    <string name="orbit_repo_scope_label">URL repozytorium lub owner/repo</string>
+    <string name="orbit_repo_scope_hint">github.com/owner/repo lub owner/repo</string>
+    <string name="orbit_repo_token_label">Token</string>
+    <string name="orbit_add_repo_token">Dodaj token</string>
+    <string name="orbit_app_token_label">Token źródła (opcjonalny)</string>
+    <string name="orbit_app_token_hint">Nadpisuje globalny token hosta tylko dla tego repozytorium</string>
     <string name="detail_show_all_apks">Pokaż wszystkie APK (%1$d ukrytych)</string>
     <string name="detail_hide_extra_apks">Ukryj dodatkowe APK</string>
     <string name="detail_extra_apk_hint">Domyślnie odfiltrowane dla tego wpisu</string>

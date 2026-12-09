@@ -202,6 +202,8 @@
     <string name="community_continue_quest">クエストを続ける</string>
     <string name="community_copy_markdown">Markdown をコピー</string>
     <string name="community_could_not_auto_detect_repo_metadata">今はリポジトリのメタデータを自動検出できませんでした。</string>
+    <string name="community_detect_failed_reason">自動取得に失敗しました: %1$s。リンクからアプリ名と作者名だけ入力済みです。残りは手動で入力できます。</string>
+    <string name="community_host_is_limiting_requests">現在このホストがあなたのネットワークからのアクセスを制限しています。1分ほど待ってから再試行するか、手動で入力してください。</string>
     <string name="community_could_not_save_bundle">バンドルを保存できませんでした。</string>
     <string name="community_could_not_submit_bundle_try_again">バンドルを申請できませんでした。もう一度お試しください。</string>
     <string name="community_deep_breath">深呼吸</string>
@@ -1550,6 +1552,12 @@
     <string name="myapps_unignore">無視を解除</string>
     <string name="myapps_uninstall">アンインストール</string>
     <string name="orbit_remove_from_orbit">オービットから削除</string>
+    <string name="orbit_selected_count">%1$d 件選択中</string>
+    <string name="orbit_select_all">すべて選択</string>
+    <string name="orbit_remove_selected">選択したものを削除</string>
+    <string name="orbit_mark_for_removal">削除対象にマーク</string>
+    <string name="guide_swipe_to_remove_many">スワイプでまとめて削除</string>
+    <string name="guide_swipe_an_orbit_app_right_and_it">オービット内のアプリを右へスワイプすると削除候補としてマークされます。消したいものを続けてスワイプし、上部のバーからまとめて削除できます。キャンセルするとマークが外れてそのまま残ります。</string>
     <string name="root_downloads">ダウンロード</string>
     <string name="root_search_orbit">オービットを検索</string>
     <string name="settings_apps_you_track_from_their_own_source">入手元から直接追跡しているアプリ</string>
@@ -2695,6 +2703,8 @@
     <string name="settings_show_second_dock_desc">ピルを上スワイプ · バーを左スワイプ</string>
     <string name="settings_shown_on_launch">起動時に表示</string>
     <string name="settings_sound_effects_subtitle">Orion Store 全体のさりげない効果音</string>
+    <string name="settings_sound_respect_silent">サイレントとマナーモード時はミュート</string>
+    <string name="settings_sound_respect_silent_desc">端末がサイレント、バイブ、または通知オフ（DND）のときは効果音を鳴らしません</string>
     <string name="settings_sound_effects_summary">音量 %1$d%% · 項目別に設定可能</string>
     <string name="settings_sounds_category_desc">効果音と音量バランス</string>
     <string name="settings_sounds_category_title">サウンド</string>
@@ -2981,6 +2991,16 @@
     <string name="settings_reset_build_tracking">ビルド追跡をリセット</string>
     <string name="settings_reset_build_tracking_desc">キャッシュされたリビルド日時と保留中のインストール状態を消去します</string>
     <string name="vm_build_tracking_reset">ビルド追跡をリセットしました</string>
+    <string name="apptracker_shizuku_not_installed">Shizukuがインストールされていません。サイレントインストールや特権ツールを使うには先にShizukuを入れてください。</string>
+    <string name="settings_shizuku_not_installed">この端末にはShizukuが入っていません。この機能を使うには先にShizukuをインストールしてください。</string>
+    <string name="orbit_repo_tokens_title">リポジトリ別のトークン</string>
+    <string name="orbit_repo_tokens_desc">特定のリポジトリやオーナー（例: github.com/org/repo や owner/repo）ごとに別々のトークンを設定できます。個別の一致が全体のホストトークンより優先されます。</string>
+    <string name="orbit_repo_scope_label">リポジトリURLまたは owner/repo</string>
+    <string name="orbit_repo_scope_hint">github.com/owner/repo または owner/repo</string>
+    <string name="orbit_repo_token_label">トークン</string>
+    <string name="orbit_add_repo_token">トークンを追加</string>
+    <string name="orbit_app_token_label">ソーストークン（任意）</string>
+    <string name="orbit_app_token_hint">このリポジトリに限り全体のホストトークンを上書きします</string>
     <string name="detail_show_all_apks">すべてのAPKを表示（%1$d件非表示）</string>
     <string name="detail_hide_extra_apks">追加のAPKを隠す</string>
     <string name="detail_extra_apk_hint">このリストでは既定で除外されています</string>

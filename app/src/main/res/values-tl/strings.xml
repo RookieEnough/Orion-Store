@@ -202,6 +202,8 @@
     <string name="community_continue_quest">Ipagpatuloy ang Quest</string>
     <string name="community_copy_markdown">Kopyahin ang Markdown</string>
     <string name="community_could_not_auto_detect_repo_metadata">Hindi ma-auto-detect ang repo metadata sa ngayon.</string>
+    <string name="community_detect_failed_reason">Hindi gumana ang auto-detect: %1$s. Nilagay na mula sa link ang pangalan at may-akda; puwede mo nang punan ang iba.</string>
+    <string name="community_host_is_limiting_requests">Nililimitahan ng host na ito ang mga request mula sa network mo ngayon. Maghintay ng isang minuto at subukan ulit, o punan na lang nang mano-mano.</string>
     <string name="community_could_not_save_bundle">Hindi na-save ang bundle.</string>
     <string name="community_could_not_submit_bundle_try_again">Hindi na-submit ang bundle. Subukan ulit.</string>
     <string name="community_deep_breath">Malalim na Hinga</string>
@@ -1550,6 +1552,12 @@
     <string name="myapps_unignore">Huwag nang i-ignore</string>
     <string name="myapps_uninstall">I-uninstall</string>
     <string name="orbit_remove_from_orbit">Alisin mula sa Orbita</string>
+    <string name="orbit_selected_count">%1$d ang napili</string>
+    <string name="orbit_select_all">Piliin lahat</string>
+    <string name="orbit_remove_selected">Alisin ang napili</string>
+    <string name="orbit_mark_for_removal">Markahan para alisin</string>
+    <string name="guide_swipe_to_remove_many">I-swipe para maramihang mag-alis</string>
+    <string name="guide_swipe_an_orbit_app_right_and_it">I-swipe pakanan ang isang app sa Orbita para mamarkahan ito: ituloy ang pag-swipe sa mga gusto mong alisin, tapos burahin lahat nang sabay mula sa bar sa itaas. Aalisin ng Kanselahin ang mga marka nang walang nabubura.</string>
     <string name="root_downloads">Mga Download</string>
     <string name="root_search_orbit">Hanapin ang Orbita mo</string>
     <string name="settings_apps_you_track_from_their_own_source">Mga app na sinusubaybayan mo mula sa sarili nilang source</string>
@@ -2695,6 +2703,8 @@
     <string name="settings_show_second_dock_desc">Pataas sa pill · pakaliwa sa bar</string>
     <string name="settings_shown_on_launch">Unang ipapakita pagbukas ng app</string>
     <string name="settings_sound_effects_subtitle">Banayad na sound cues sa Orion Store</string>
+    <string name="settings_sound_respect_silent">I-mute sa silent at Do Not Disturb</string>
+    <string name="settings_sound_respect_silent_desc">Mananatiling tahimik habang naka-silent, vibrate, o Do Not Disturb ang phone</string>
     <string name="settings_sound_effects_summary">%1$d%% lakas · ayusin bawat aksyon</string>
     <string name="settings_sounds_category_desc">Mga tunog at lakas</string>
     <string name="settings_sounds_category_title">Mga Tunog</string>
@@ -2981,6 +2991,16 @@
     <string name="settings_reset_build_tracking">I-reset ang build tracking</string>
     <string name="settings_reset_build_tracking_desc">Burahin ang mga naka-cache na petsa ng rebuild at nakabinbing install</string>
     <string name="vm_build_tracking_reset">Na-reset ang build tracking</string>
+    <string name="apptracker_shizuku_not_installed">Hindi naka-install ang Shizuku. I-install muna ang Shizuku para magamit ang silent install at privileged tools.</string>
+    <string name="settings_shizuku_not_installed">Hindi naka-install ang Shizuku sa device na ito. I-install muna ang Shizuku para magamit ito.</string>
+    <string name="orbit_repo_tokens_title">Token bawat repository</string>
+    <string name="orbit_repo_tokens_desc">Maglagay ng iba-ibang token para sa partikular na repo o owner (halimbawa github.com/org/repo o owner/repo). Masusunod ang partikular na tugma kaysa sa global host token.</string>
+    <string name="orbit_repo_scope_label">URL ng repo o owner/repo</string>
+    <string name="orbit_repo_scope_hint">github.com/owner/repo o owner/repo</string>
+    <string name="orbit_repo_token_label">Token</string>
+    <string name="orbit_add_repo_token">Magdagdag ng token</string>
+    <string name="orbit_app_token_label">Source token (opsyonal)</string>
+    <string name="orbit_app_token_hint">Papalitan ang global host token para lang sa repository na ito</string>
     <string name="detail_show_all_apks">Ipakita lahat ng APK (%1$d nakatago)</string>
     <string name="detail_hide_extra_apks">Itago ang mga dagdag na APK</string>
     <string name="detail_extra_apk_hint">Naka-filter bilang default para sa listing na ito</string>

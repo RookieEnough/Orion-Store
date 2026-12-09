@@ -202,6 +202,8 @@
     <string name="community_continue_quest">Продолжить задание</string>
     <string name="community_copy_markdown">Скопировать разметку</string>
     <string name="community_could_not_auto_detect_repo_metadata">Не удалось определить метаданные репозитория прямо сейчас.</string>
+    <string name="community_detect_failed_reason">Не удалось распознать автоматически: %1$s. Название и автор заполнены по ссылке; остальное можно указать вручную.</string>
+    <string name="community_host_is_limiting_requests">Этот сервер сейчас ограничивает запросы из вашей сети. Подождите минуту и попробуйте снова или заполните поля вручную.</string>
     <string name="community_could_not_save_bundle">Не удалось сохранить набор.</string>
     <string name="community_could_not_submit_bundle_try_again">Не удалось отправить набор. Попробуйте еще раз.</string>
     <string name="community_deep_breath">Глубокий вдох</string>
@@ -1550,6 +1552,12 @@
     <string name="myapps_unignore">Не игнорировать</string>
     <string name="myapps_uninstall">Удалить</string>
     <string name="orbit_remove_from_orbit">Убрать из Орбиты</string>
+    <string name="orbit_selected_count">Выбрано: %1$d</string>
+    <string name="orbit_select_all">Выбрать все</string>
+    <string name="orbit_remove_selected">Удалить выбранные</string>
+    <string name="orbit_mark_for_removal">Отметить для удаления</string>
+    <string name="guide_swipe_to_remove_many">Свайпайте для массового удаления</string>
+    <string name="guide_swipe_an_orbit_app_right_and_it">Свайпните приложение в Орбите вправо, чтобы пометить его на удаление: отметьте нужные карточки и удалите их все сразу с верхней панели. Кнопка отмены снимет отметки и оставит всё на месте.</string>
     <string name="root_downloads">Загрузки</string>
     <string name="root_search_orbit">Поиск в вашей Орбите</string>
     <string name="settings_apps_you_track_from_their_own_source">Приложения, которые вы отслеживаете из их собственного источника</string>
@@ -2695,6 +2703,8 @@
     <string name="settings_show_second_dock_desc">Вверх по пилюле · влево по панели</string>
     <string name="settings_shown_on_launch">Открывается при запуске</string>
     <string name="settings_sound_effects_subtitle">Лёгкое звуковое сопровождение в Orion Store</string>
+    <string name="settings_sound_respect_silent">Без звука в тихом режиме и «Не беспокоить»</string>
+    <string name="settings_sound_respect_silent_desc">Отключает эффекты, когда на телефоне включён беззвучный режим, вибрация или «Не беспокоить»</string>
     <string name="settings_sound_effects_summary">Громкость %1$d%% · по событиям</string>
     <string name="settings_sounds_category_desc">Звуковые сигналы и громкость</string>
     <string name="settings_sounds_category_title">Звуки</string>
@@ -2981,6 +2991,16 @@
     <string name="settings_reset_build_tracking">Сбросить отслеживание сборок</string>
     <string name="settings_reset_build_tracking_desc">Очистить сохранённые даты сборок и ожидающие установки</string>
     <string name="vm_build_tracking_reset">Отслеживание сборок сброшено</string>
+    <string name="apptracker_shizuku_not_installed">Shizuku не установлен. Сначала установите Shizuku, чтобы пользоваться тихой установкой и расширенными инструментами.</string>
+    <string name="settings_shizuku_not_installed">Shizuku не установлен на этом устройстве. Сначала установите Shizuku для работы этой функции.</string>
+    <string name="orbit_repo_tokens_title">Токены для отдельных репозиториев</string>
+    <string name="orbit_repo_tokens_desc">Назначайте отдельные токены конкретным репозиториям или владельцам (например, github.com/org/repo или owner/repo). Точные правила перекрывают общий токен хоста.</string>
+    <string name="orbit_repo_scope_label">URL репозитория или owner/repo</string>
+    <string name="orbit_repo_scope_hint">github.com/owner/repo или owner/repo</string>
+    <string name="orbit_repo_token_label">Токен</string>
+    <string name="orbit_add_repo_token">Добавить токен</string>
+    <string name="orbit_app_token_label">Токен источника (необязательно)</string>
+    <string name="orbit_app_token_hint">Переопределяет общий токен хоста только для этого репозитория</string>
     <string name="detail_show_all_apks">Показать все APK (скрыто: %1$d)</string>
     <string name="detail_hide_extra_apks">Скрыть лишние APK</string>
     <string name="detail_extra_apk_hint">Скрыты по умолчанию для этого приложения</string>

@@ -202,6 +202,8 @@
     <string name="community_continue_quest">أكمل المهمة</string>
     <string name="community_copy_markdown">نسخ Markdown</string>
     <string name="community_could_not_auto_detect_repo_metadata">تعذر اكتشاف بيانات المستودع تلقائيًا الآن.</string>
+    <string name="community_detect_failed_reason">فشل الاكتشاف التلقائي: %1$s. تم ملء الاسم والمطور من الرابط، ويمكنك إكمال الباقي بنفسك.</string>
+    <string name="community_host_is_limiting_requests">هذا الخادم يقيّد الطلبات من شبكتك حالياً. انتظر دقيقة وحاول مجدداً، أو املأ الحقول بنفسك.</string>
     <string name="community_could_not_save_bundle">تعذر حفظ الحزمة.</string>
     <string name="community_could_not_submit_bundle_try_again">تعذر إرسال الحزمة. حاول مرة أخرى.</string>
     <string name="community_deep_breath">نفس عميق</string>
@@ -1550,6 +1552,12 @@
     <string name="myapps_unignore">إلغاء التجاهل</string>
     <string name="myapps_uninstall">إلغاء التثبيت</string>
     <string name="orbit_remove_from_orbit">إزالة من المدار</string>
+    <string name="orbit_selected_count">تم تحديد %1$d</string>
+    <string name="orbit_select_all">تحديد الكل</string>
+    <string name="orbit_remove_selected">إزالة المحدد</string>
+    <string name="orbit_mark_for_removal">تحديد للإزالة</string>
+    <string name="guide_swipe_to_remove_many">اسحب لإزالة عدة تطبيقات</string>
+    <string name="guide_swipe_an_orbit_app_right_and_it">اسحب أي تطبيق في المدار لليمين لتحديده للإزالة: واصل السحب على التطبيقات التي تريد إزالتها، ثم احذفها كلها دفعة واحدة من الشريط العلوي. الإلغاء يمسح التحديد ويترك كل شيء كما هو.</string>
     <string name="root_downloads">التنزيلات</string>
     <string name="root_search_orbit">ابحث في المدار</string>
     <string name="settings_apps_you_track_from_their_own_source">تطبيقات تتابعها من مصدرها</string>
@@ -2695,6 +2703,8 @@
     <string name="settings_show_second_dock_desc">للأعلى على الكبسولة · لليسار على الشريط</string>
     <string name="settings_shown_on_launch">يظهر عند فتح التطبيق</string>
     <string name="settings_sound_effects_subtitle">مؤثرات صوتية خفيفة في Orion Store</string>
+    <string name="settings_sound_respect_silent">كتم في الوضع الصامت وعدم الإزعاج</string>
+    <string name="settings_sound_respect_silent_desc">يبقى هادئاً عندما يكون الهاتف على الصامت أو الاهتزاز أو وضع عدم الإزعاج</string>
     <string name="settings_sound_effects_summary">مستوى الصوت %1$d%% · تخصيص لكل إجراء</string>
     <string name="settings_sounds_category_desc">المؤثرات الصوتية ومستوى الصوت</string>
     <string name="settings_sounds_category_title">الأصوات</string>
@@ -2981,6 +2991,16 @@
     <string name="settings_reset_build_tracking">إعادة تعيين تتبع الإصدارات</string>
     <string name="settings_reset_build_tracking_desc">مسح تواريخ إعادة البناء المخزنة وحالة التثبيت المعلقة</string>
     <string name="vm_build_tracking_reset">تمت إعادة تعيين تتبع الإصدارات</string>
+    <string name="apptracker_shizuku_not_installed">Shizuku غير مثبت. ثبّت Shizuku أولاً لاستخدام التثبيت الصامت والأدوات المتقدمة.</string>
+    <string name="settings_shizuku_not_installed">Shizuku غير مثبت على هذا الجهاز. ثبّت Shizuku أولاً لاستخدام هذه الميزة.</string>
+    <string name="orbit_repo_tokens_title">رموز مخصصة لكل مستودع</string>
+    <string name="orbit_repo_tokens_desc">عيّن رموزاً مختلفة لمستودعات أو مطورين محددين (مثل github.com/org/repo أو owner/repo). المطابقات المحددة تتجاوز رموز المضيف العامة.</string>
+    <string name="orbit_repo_scope_label">رابط المستودع أو owner/repo</string>
+    <string name="orbit_repo_scope_hint">github.com/owner/repo أو owner/repo</string>
+    <string name="orbit_repo_token_label">الرمز</string>
+    <string name="orbit_add_repo_token">إضافة رمز</string>
+    <string name="orbit_app_token_label">رمز المصدر (اختياري)</string>
+    <string name="orbit_app_token_hint">يتجاوز رمز المضيف العام لهذا المستودع فقط</string>
     <string name="detail_show_all_apks">عرض جميع ملفات APK (%1$d مخفية)</string>
     <string name="detail_hide_extra_apks">إخفاء ملفات APK الإضافية</string>
     <string name="detail_extra_apk_hint">مصفّاة افتراضيًا لهذا الإدراج</string>

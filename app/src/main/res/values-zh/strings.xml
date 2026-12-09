@@ -202,6 +202,8 @@
     <string name="community_continue_quest">继续任务</string>
     <string name="community_copy_markdown">复制 Markdown</string>
     <string name="community_could_not_auto_detect_repo_metadata">暂时无法自动识别仓库元数据。</string>
+    <string name="community_detect_failed_reason">自动识别失败：%1$s。已根据链接填入名称和作者，其余信息可以手动补充。</string>
+    <string name="community_host_is_limiting_requests">该服务器当前限制了你所在网络的请求。请稍等一分钟再试，或者手动填写这些字段。</string>
     <string name="community_could_not_save_bundle">合集保存失败。</string>
     <string name="community_could_not_submit_bundle_try_again">合集提交失败，请重试。</string>
     <string name="community_deep_breath">深呼吸</string>
@@ -1550,6 +1552,12 @@
     <string name="myapps_unignore">取消忽略</string>
     <string name="myapps_uninstall">卸载</string>
     <string name="orbit_remove_from_orbit">从轨道移除</string>
+    <string name="orbit_selected_count">已选 %1$d 个</string>
+    <string name="orbit_select_all">全选</string>
+    <string name="orbit_remove_selected">移除所选</string>
+    <string name="orbit_mark_for_removal">标记以便移除</string>
+    <string name="guide_swipe_to_remove_many">右滑批量移除</string>
+    <string name="guide_swipe_an_orbit_app_right_and_it">在轨道中向右滑动应用即可标记待移除：继续滑动想删掉的应用，然后通过顶部操作栏一次全部移除。点取消会清除标记并保留全部应用。</string>
     <string name="root_downloads">下载</string>
     <string name="root_search_orbit">搜你的轨道</string>
     <string name="settings_apps_you_track_from_their_own_source">你从各自源头跟踪的应用</string>
@@ -2695,6 +2703,8 @@
     <string name="settings_show_second_dock_desc">胶囊上滑 · 宽栏左滑</string>
     <string name="settings_shown_on_launch">打开应用时优先展示</string>
     <string name="settings_sound_effects_subtitle">遍布奥里昂商店的轻盈交互音效</string>
+    <string name="settings_sound_respect_silent">在静音和勿扰模式下静音</string>
+    <string name="settings_sound_respect_silent_desc">当手机处于静音、震动或勿扰模式时保持安静</string>
     <string name="settings_sound_effects_summary">音量 %1$d%% · 可分项开关</string>
     <string name="settings_sounds_category_desc">操作音效与音量</string>
     <string name="settings_sounds_category_title">音效</string>
@@ -2981,6 +2991,16 @@
     <string name="settings_reset_build_tracking">重置构建追踪</string>
     <string name="settings_reset_build_tracking_desc">清除缓存的重建日期与待处理安装状态</string>
     <string name="vm_build_tracking_reset">构建追踪已重置</string>
+    <string name="apptracker_shizuku_not_installed">未安装 Shizuku。请先安装 Shizuku，才能使用静默安装和高级工具。</string>
+    <string name="settings_shizuku_not_installed">此设备未安装 Shizuku。请先安装 Shizuku 再使用此功能。</string>
+    <string name="orbit_repo_tokens_title">按仓库配置令牌</string>
+    <string name="orbit_repo_tokens_desc">为指定仓库或作者分配不同令牌（例如 github.com/org/repo 或 owner/repo）。具体匹配会优先覆盖全局主机令牌。</string>
+    <string name="orbit_repo_scope_label">仓库链接或 owner/repo</string>
+    <string name="orbit_repo_scope_hint">github.com/owner/repo 或 owner/repo</string>
+    <string name="orbit_repo_token_label">令牌</string>
+    <string name="orbit_add_repo_token">添加令牌</string>
+    <string name="orbit_app_token_label">源令牌（可选）</string>
+    <string name="orbit_app_token_hint">仅针对此仓库覆盖全局主机令牌</string>
     <string name="detail_show_all_apks">显示全部 APK（已隐藏 %1$d 个）</string>
     <string name="detail_hide_extra_apks">隐藏额外 APK</string>
     <string name="detail_extra_apk_hint">此应用默认已过滤</string>
