@@ -2887,6 +2887,29 @@ class LogicTest {
         assertTrue(compareVersions("13.2.2-T115", "13.2.2-T112") > 0)
     }
 
+    @Test fun codenameInstallStampedWithCurrentOfferStillGetsTheUpdate() {
+        // Issue #336, the other direction: Meetube 3.7.2 was installed from GitHub while the
+        // catalog already offered 3.7.5, so the install record is stamped with 3.7.5. The
+        // installed build reports "3.7.2 Snow": the codename parses as an opaque tag, not a
+        // plain release, so the plain-release stamp guard never fired and the stamp posed as
+        // the installed build, hiding the genuine 3.7.5 update.
+        val app = AppItem(
+            id = "meetube", name = "Meetube", packageName = "io.yash.meetube", latestVersion = "Latest",
+            availableVersions = listOf(
+                VersionOption("Stable", "3.7.5", "2026-12-09T15:40:16Z", listOf(AppVariant("Universal", "https://x/m375.apk", 100L, "MeeTube_3.7.5_universal.apk")), tag = "v3.7.5"),
+                VersionOption("Stable", "3.7.2", "2026-12-07T16:28:24Z", listOf(AppVariant("Universal", "https://x/m372.apk", 100L, "MeeTube_3.7.2_universal.apk")), tag = "v3.7.2"),
+            ),
+        )
+        val stamp = InstalledBuild("3.7.2 Snow", "3.7.5", "", lastUpdateTime = 1_000L)
+        assertEquals("3.7.2", installedAs(app, "3.7.2 Snow", stamp)?.displayVersion())
+        assertTrue(hasAvailableUpdate(app, "3.7.2 Snow", "Stable", stamp))
+        // On the codename build of the current release itself, no phantom update.
+        assertFalse(hasAvailableUpdate(app, "3.7.5 Saffron", "Stable"))
+        assertFalse(hasAvailableUpdate(app, "3.7.5 Saffron", "Stable", InstalledBuild("3.7.5 Saffron", "3.7.5", "", lastUpdateTime = 1_000L)))
+        // A stale stamp naming an older release does not misidentify a newer phone build.
+        assertEquals("3.7.5", installedAs(app, "3.7.5 Saffron", InstalledBuild("3.7.2 Snow", "3.7.2", "", lastUpdateTime = 1_000L))?.displayVersion())
+    }
+
     @Test fun buildStampedVersionNameIsTheSameBuild() {
         // Voice: the release tag folds the versionCode into the version ("26.12.3-5444789")
         // while the installed app reports plain "26.12.3". The folded core ranked the catalog

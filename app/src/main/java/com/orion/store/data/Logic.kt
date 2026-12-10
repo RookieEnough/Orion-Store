@@ -630,7 +630,11 @@ fun installedAs(app: AppItem, installed: String, build: InstalledBuild?): Versio
         compareVersions(it.displayVersion(), installed) == 0 ||
             (raw.isNotEmpty() && normalizeVersion(it.version) == raw && (parseVersionSpec(it.displayVersion())?.tier ?: 4) == (instSpec?.tier ?: 4))
     }
-    val byName = if (ip != null) {
+    // Channel specs (alpha/beta/rc) must match exactly, but an opaque Tier 3 tag is build
+    // identity, not a channel: a codename build ("3.7.2 Snow") IS the bare catalog release
+    // ("3.7.2"), whose own spec is null, so spec equality could never match it. Tier 3 matches
+    // by version equality instead, which still keeps counter tags (T112 vs T115) apart.
+    val byName = if (ip != null && instSpec?.tier != 3) {
         baseMatches.firstOrNull { (prereleaseSpec(it.displayVersion()) ?: prereleaseSpec(it.rawVersion())) == ip }
     } else {
         baseMatches.firstOrNull { compareVersions(it.displayVersion(), installed) == 0 }
@@ -640,7 +644,11 @@ fun installedAs(app: AppItem, installed: String, build: InstalledBuild?): Versio
     // in the catalog carries the installed name (an older release can drop out of the list): both sides are plain dotted
     // releases and the recorded offer is the higher one, so the phone is behind it. Returning it hid every later update
     // ("3.2.1 installed, 3.2.2 recorded").
-    val stampAhead = byStamp != null && isPlainReleaseAheadOf(byStamp.displayVersion(), installed)
+    val stampAhead = byStamp != null && stampNamesNewerBuild(byStamp.displayVersion(), installed)
+    // An option whose version is the very build on the phone outranks a stale stamp naming an
+    // older release (the phone was updated outside Orion after the stamp was written).
+    if (byName != null && compareVersions(byName.displayVersion(), installed) == 0 &&
+        (byStamp == null || stampAhead || compareVersions(byStamp.displayVersion(), installed) != 0)) return byName
     if (byStamp != null && !stampAhead && (byName == null || compareVersions(byStamp.displayVersion(), installed) <= 0)) return byStamp
     if (byName != null) return byName
     return byStamp.takeIf { !stampAhead }
@@ -655,6 +663,16 @@ internal fun isPlainReleaseAheadOf(offered: String, installed: String): Boolean 
         (sp.core.firstOrNull() ?: 0L) < 10_000L && (ip.core.firstOrNull() ?: 0L) < 10_000L &&
         compareVersions(offered, installed) > 0
 }
+
+/** True when a recorded offer names a build that is not the one on the phone because it is newer:
+ *  the plain-release case (isPlainReleaseAheadOf) plus every other version shape. A codename
+ *  build ("3.7.2 Snow") parses as an opaque tag, not a plain release, so the plain check alone
+ *  let a record stamped with the current offer (3.7.5) pose as the installed build and hide the
+ *  real update. An offer that merely labels the same build differently (identity suffix, folded
+ *  build stamp) is not newer: isSameVersion already treats those as the same build. */
+internal fun stampNamesNewerBuild(offered: String, installed: String): Boolean =
+    isPlainReleaseAheadOf(offered, installed) ||
+        (compareVersions(offered, installed) > 0 && !isSameVersion(offered, installed))
 
 /** Formats the version transition for Update pills and rows, showing release dates when a rebuild keeps the same APK version. */
 fun formatUpdateTransition(installed: String?, offered: String, build: InstalledBuild? = null, offerDate: String = ""): String {
@@ -711,7 +729,7 @@ fun hasAvailableUpdate(
     if (offerPredatesInstalled(offerOpt?.date, installedLastUpdateTime)) return false
 
     val known = installedAs(app, installed, build) ?: build?.takeIf {
-        (it.versionName == installed || compareVersions(it.versionName, installed) == 0) && !isPlainReleaseAheadOf(it.offered, installed)
+        (it.versionName == installed || compareVersions(it.versionName, installed) == 0) && !stampNamesNewerBuild(it.offered, installed)
     }?.let {
         val offeredTag = if (prereleaseSpec(it.offered) != null || prereleaseSpec(it.versionName) == null) "" else it.versionName
         VersionOption(stream, it.offered, "", emptyList(), offeredTag)
