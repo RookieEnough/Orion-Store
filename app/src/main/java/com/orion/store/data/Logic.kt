@@ -195,14 +195,24 @@ private val COUNTER_TOKEN = Regex("""^[a-z]{1,2}\d+$""")
  *  bare number tokens stay ordering tags too. */
 private fun isIdentitySuffix(p: ParsedVersion): Boolean {
     if (p.tier != 3 || p.opaque.isEmpty()) return false
-    return p.opaque.all { tok ->
-        when {
-            tok.none { it.isDigit() } -> true // codename word: "saffron", "snow"
-            COUNTER_TOKEN.matches(tok) -> false // build counter: "t115", "r2"
-            tok.any { it.isLetter() } && tok.length >= 6 -> true // hash-like id: "71ffa46", "t6cac91817"
-            else -> false // bare numbers and short mixes keep ordering
-        }
-    }
+    val joined = p.opaque.joinToString("")
+    // A hash or hash-like build id is one unbroken run of letters and digits, at least 6 long,
+    // with both present ("71ffa46", "t6cac91817"). The tokenizer splits digit and letter runs
+    // apart, so this is judged on the joined suffix, never per token, and counter tags are out.
+    if (joined.length >= 6 && joined.any { it.isDigit() } && joined.any { it.isLetter() } && !COUNTER_TOKEN.matches(joined)) return true
+    // Otherwise every token must be a plain codename word with no digits at all ("saffron").
+    return p.opaque.all { tok -> tok.none { it.isDigit() } }
+}
+
+/** True when two parsed cores name the same release line: either identical, or one is the other
+ *  plus only versionCode-sized trailing components (a folded build stamp, "26.12.3-5444789").
+ *  Small extra components are real build numbers ("4.3.4-4445") and do not match. */
+private fun coresMatch(a: List<Long>, b: List<Long>): Boolean {
+    val common = minOf(a.size, b.size)
+    for (i in 0 until common) if (a[i] != b[i]) return false
+    if (a.size == b.size) return true
+    val extra = (if (a.size > b.size) a else b).drop(common)
+    return extra.all { it >= 100_000L }
 }
 
 private fun compareParsedVersions(a: ParsedVersion, b: ParsedVersion): Int {
@@ -215,8 +225,7 @@ private fun compareParsedVersions(a: ParsedVersion, b: ParsedVersion): Int {
         // The exception is a folded build stamp: some apps glue the versionCode onto the version
         // ("26.12.3-5444789") while the installed app reports the plain "26.12.3". When every
         // extra component is versionCode-sized, it is the same build, not a newer release.
-        val extra = (if (a.core.size > b.core.size) a.core else b.core).drop(common)
-        if (extra.any { it < 100_000L }) return if (a.core.size > b.core.size) 1 else -1
+        if (!coresMatch(a.core, b.core)) return if (a.core.size > b.core.size) 1 else -1
     }
     // A bare release and the same core carrying only an identity suffix are the same build: some
     // apps bake a git hash or a release codename into versionName, and ranking that form below
@@ -299,7 +308,7 @@ fun isSameVersion(a: String?, b: String?): Boolean {
     if (a.isNullOrEmpty() || b.isNullOrEmpty()) return false
     val pa = parseVersionSpec(a) ?: return false
     val pb = parseVersionSpec(b) ?: return false
-    if (pa.core != pb.core) return false
+    if (!coresMatch(pa.core, pb.core)) return false
     if (compareParsedVersions(pa, pb) == 0) return true
     // Keep bare label equivalence ("v2.0" == "2.0-rc") while separating numbered tags, post-release tiers, and numbered prereleases
     if (pa.tier in 1..2 && pb.tier == 4 && pa.nums.isEmpty() && pa.tagKey.isEmpty()) return true
