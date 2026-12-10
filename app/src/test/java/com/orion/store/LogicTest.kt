@@ -2862,6 +2862,44 @@ class LogicTest {
         assertFalse(isSameVersion("13.4.6", "13.4.6-T115"))
     }
 
+    @Test fun codenameSuffixedVersionNameIsTheSameBuild() {
+        // Issue #336: Meetube bakes the release codename into its versionName ("3.7.5 Saffron")
+        // while the catalog offers the bare "3.7.5". The codename parsed as an opaque Tier 3 tag
+        // below the bare Tier 4, so the installed build read as older than its own release.
+        assertEquals(0, compareVersions("3.7.5", "3.7.5 Saffron"))
+        assertEquals(0, compareVersions("3.7.5 Saffron", "3.7.5"))
+        assertEquals(0, compareVersions("3.7.5", "3.7.5-Saffron"))
+        assertEquals(0, compareVersions("3.7.5", "3.7.5_saffron"))
+        assertEquals(0, compareVersions("3.7.5", "3.7.5-Saffron-Edition"))
+        assertTrue(isSameVersion("3.7.5", "3.7.5 Saffron"))
+        assertTrue(isSameVersion("3.7.5 Saffron", "3.7.5"))
+        // A newer core still wins over a codename build.
+        assertTrue(compareVersions("3.7.6", "3.7.5 Saffron") > 0)
+        assertTrue(compareVersions("3.7.5 Saffron", "3.7.6") < 0)
+        // Prerelease and post-release markers are not codenames.
+        assertTrue(compareVersions("3.7.5-beta", "3.7.5") < 0)
+        assertTrue(compareVersions("3.7.5", "3.7.5-beta") > 0)
+        assertTrue(compareVersions("3.7.5a", "3.7.5") > 0)
+        assertTrue(compareVersions("3.7.5-hotfix", "3.7.5") > 0)
+        // Counter tags still order builds and rank below the bare release.
+        assertTrue(compareVersions("13.2.2-T115", "13.2.2") < 0)
+        assertFalse(isSameVersion("13.2.2", "13.2.2-T115"))
+        assertTrue(compareVersions("13.2.2-T115", "13.2.2-T112") > 0)
+    }
+
+    @Test fun buildStampedVersionNameIsTheSameBuild() {
+        // Voice: the release tag folds the versionCode into the version ("26.12.3-5444789")
+        // while the installed app reports plain "26.12.3". The folded core ranked the catalog
+        // copy above the installed build forever.
+        assertEquals(0, compareVersions("26.12.3-5444789", "26.12.3"))
+        assertEquals(0, compareVersions("26.12.3", "26.12.3-5444789"))
+        assertTrue(isSameVersion("26.12.3-5444789", "26.12.3"))
+        // Small build tails are real build numbers and keep ordering.
+        assertTrue(compareVersions("4.3.4-4445", "4.3.4") > 0)
+        assertTrue(compareVersions("4.3.4-4446", "4.3.4-4445") > 0)
+        assertTrue(compareVersions("4.3.4", "4.3.4-4445") < 0)
+    }
+
     @Test fun rebuildReuploadWithSameSizeIsNotAnUpdate() {
         // Issue #323: the Morphe pipeline deletes and re-uploads a build's file on every rebuild,
         // so the upload date moves even when the artifact is unchanged. Messenger's file was

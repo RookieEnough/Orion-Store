@@ -183,28 +183,46 @@ internal fun parseVersionSpec(v: String?): ParsedVersion? {
     return ParsedVersion(core, 3, 0, segs.firstOrNull { it.first().isLetter() }.orEmpty(), emptyList(), segs)
 }
 
-private val GIT_HASH_TOKEN = Regex("^[0-9a-f]{6,}$")
+private val COUNTER_TOKEN = Regex("""^[a-z]{1,2}\d+$""")
 
-/** True when a Tier 3 opaque tag is nothing but a git commit hash (the "71ffa46" in a versionName
- *  like "13.4.6-71ffa46"). Requires at least one letter and one digit so plain build numbers and
- *  tags like "T115" never qualify. */
-private fun isGitHashSuffix(p: ParsedVersion): Boolean {
-    if (p.tier != 3) return false
-    val suffix = p.opaque.joinToString("")
-    return GIT_HASH_TOKEN.matches(suffix) && suffix.any { it.isDigit() } && suffix.any { it in 'a'..'f' }
+/** True when a Tier 3 opaque tag identifies the same build as the bare release instead of ordering
+ *  against it. Apps bake all kinds of identity into a versionName: a git hash ("13.4.6-71ffa46"),
+ *  a release codename ("3.7.5-Saffron", "3.7.5 Saffron"), a codename phrase
+ *  ("3.7.5-Saffron-Edition"), a hash-like build id ("1.0.0-t6cac91817"). None of those order
+ *  builds, and ranking them below the bare form made the installed build read as older than its
+ *  own release forever. Counter tags DO order builds and never qualify: a short letter prefix
+ *  plus digits ("T115", "r2") is how apps like NagramX number real updates (T112 -> T115), and
+ *  bare number tokens stay ordering tags too. */
+private fun isIdentitySuffix(p: ParsedVersion): Boolean {
+    if (p.tier != 3 || p.opaque.isEmpty()) return false
+    return p.opaque.all { tok ->
+        when {
+            tok.none { it.isDigit() } -> true // codename word: "saffron", "snow"
+            COUNTER_TOKEN.matches(tok) -> false // build counter: "t115", "r2"
+            tok.any { it.isLetter() } && tok.length >= 6 -> true // hash-like id: "71ffa46", "t6cac91817"
+            else -> false // bare numbers and short mixes keep ordering
+        }
+    }
 }
 
 private fun compareParsedVersions(a: ParsedVersion, b: ParsedVersion): Int {
-    for (i in 0 until maxOf(a.core.size, b.core.size)) {
-        val m = a.core.getOrNull(i) ?: 0L
-        val n = b.core.getOrNull(i) ?: 0L
-        if (m != n) return m.compareTo(n)
+    val common = minOf(a.core.size, b.core.size)
+    for (i in 0 until common) {
+        if (a.core[i] != b.core[i]) return a.core[i].compareTo(b.core[i])
     }
-    // A bare release and the same core carrying only a git-hash suffix are the same build: some
-    // apps bake the commit hash into versionName, and ranking the hash form below bare made the
-    // installed build read as older than its own release forever. Non-hash opaque tags keep
-    // ranking below bare.
-    if ((a.tier == 4 && b.tier == 3 && isGitHashSuffix(b)) || (a.tier == 3 && b.tier == 4 && isGitHashSuffix(a))) return 0
+    if (a.core.size != b.core.size) {
+        // A longer core normally means a genuinely deeper version ("4.3.4-4445" over "4.3.4").
+        // The exception is a folded build stamp: some apps glue the versionCode onto the version
+        // ("26.12.3-5444789") while the installed app reports the plain "26.12.3". When every
+        // extra component is versionCode-sized, it is the same build, not a newer release.
+        val extra = (if (a.core.size > b.core.size) a.core else b.core).drop(common)
+        if (extra.any { it < 100_000L }) return if (a.core.size > b.core.size) 1 else -1
+    }
+    // A bare release and the same core carrying only an identity suffix are the same build: some
+    // apps bake a git hash or a release codename into versionName, and ranking that form below
+    // bare made the installed build read as older than its own release forever. Counter tags
+    // ("-T115") are not identity suffixes and keep ranking below bare.
+    if ((a.tier == 4 && b.tier == 3 && isIdentitySuffix(b)) || (a.tier == 3 && b.tier == 4 && isIdentitySuffix(a))) return 0
     if (a.tier != b.tier) return a.tier.compareTo(b.tier)
     if (a.subRank != b.subRank) return a.subRank.compareTo(b.subRank)
     if (a.tier == 3 && (a.opaque.isNotEmpty() || b.opaque.isNotEmpty())) {
