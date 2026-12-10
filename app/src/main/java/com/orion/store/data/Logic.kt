@@ -670,9 +670,16 @@ internal fun isPlainReleaseAheadOf(offered: String, installed: String): Boolean 
  *  let a record stamped with the current offer (3.7.5) pose as the installed build and hide the
  *  real update. An offer that merely labels the same build differently (identity suffix, folded
  *  build stamp) is not newer: isSameVersion already treats those as the same build. */
-internal fun stampNamesNewerBuild(offered: String, installed: String): Boolean =
-    isPlainReleaseAheadOf(offered, installed) ||
-        (compareVersions(offered, installed) > 0 && !isSameVersion(offered, installed))
+internal fun stampNamesNewerBuild(offered: String, installed: String): Boolean {
+    if (isPlainReleaseAheadOf(offered, installed)) return true
+    val sp = parseVersionSpec(offered) ?: return false
+    val ip = parseVersionSpec(installed) ?: return false
+    // Date-versioned builds (a first component of 10000+) are exempt, the same guard the plain
+    // check carries: a catalog that labels builds by date legitimately stamps a date the
+    // phone's dotted version name can never be compared against.
+    if ((sp.core.firstOrNull() ?: 0L) >= 10_000L || (ip.core.firstOrNull() ?: 0L) >= 10_000L) return false
+    return compareVersions(offered, installed) > 0 && !isSameVersion(offered, installed)
+}
 
 /** Formats the version transition for Update pills and rows, showing release dates when a rebuild keeps the same APK version. */
 fun formatUpdateTransition(installed: String?, offered: String, build: InstalledBuild? = null, offerDate: String = ""): String {
