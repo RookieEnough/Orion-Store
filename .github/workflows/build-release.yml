@@ -20,6 +20,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Checkout private sound assets
+        uses: actions/checkout@v4
+        with:
+          repository: RookieEnough/orion-sfx
+          ssh-key: ${{ secrets.SFX_DEPLOY_KEY }}
+          path: sfx-private
+
+      - name: Install sound assets
+        run: |
+          mkdir -p app/src/main/res/raw
+          cp sfx-private/sounds/*.wav app/src/main/res/raw/
+          ls app/src/main/res/raw/
+
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
