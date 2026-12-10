@@ -2801,4 +2801,159 @@ class LogicTest {
         val updates = availableUpdates(listOf(ytItem, musicItem), settings, 1000L, rebuildVerdicts = verdicts)
         assertEquals(listOf("youtube-revanced", "yt-music-revanced"), updates.map { it.id })
     }
+
+    @Test fun tagVersionOutranksMisleadingAssetFilename() {
+        // Issue #324: WeatherMaster's v3.6.0 release ships a file named WeatherMaster.v5.6.0.apk
+        // whose manifest is really 3.6.0. The filename used to win, so Orion offered that old build
+        // as "5.6.0" over the real latest and Android refused the downgrade forever.
+        val wm = CatalogProcessor.processItem(
+            AppItem(id = "weathermaster", githubRepo = "PranshulGG/WeatherMaster"),
+            mapOf("pranshulgg/weathermaster" to listOf(CatalogProcessor.Release(
+                tag = "v3.6.0", name = "WeatherMaster v3.6.0", prerelease = false, date = "2026-06-30T04:37:06Z",
+                assets = listOf(Triple("WeatherMaster.v5.6.0.apk", "https://x/WeatherMaster.v5.6.0.apk", 22_635_506L)),
+            ))),
+        )
+        assertEquals(listOf("3.6.0"), wm.availableVersions.map { it.version })
+
+        // 2FAS names its file TwoFas-6.1.0-41.apk: the trailing build number used to fold into
+        // "6.1.0.41", a version no install can ever report, so the update could never clear.
+        val twofas = CatalogProcessor.processItem(
+            AppItem(id = "2fas-android", githubRepo = "twofas/2fas-android"),
+            mapOf("twofas/2fas-android" to listOf(CatalogProcessor.Release(
+                tag = "6.1.0", name = "6.1.0", prerelease = false, date = "2026-10-19T00:00:00Z",
+                assets = listOf(Triple("TwoFas-6.1.0-41.apk", "https://x/TwoFas-6.1.0-41.apk", 61_500_372L)),
+            ))),
+        )
+        assertEquals(listOf("6.1.0"), twofas.availableVersions.map { it.version })
+
+        // Opencode Mobile tags v3.0.7+10200 and names the file with the same build number after a
+        // dash. The tag's own version is 3.0.7; the filename's folded form is not a real version.
+        val oc = CatalogProcessor.processItem(
+            AppItem(id = "opencode-mobile", githubRepo = "EslamAsabry/opencode-mobile-next"),
+            mapOf("eslamasabry/opencode-mobile-next" to listOf(CatalogProcessor.Release(
+                tag = "v3.0.7+10200", name = "OpenCode Mobile 3.0.7+10200", prerelease = false, date = "2026-12-09T05:35:29Z",
+                assets = listOf(Triple("opencode-mobile-3.0.7-10200-arm64-v8a.apk", "https://x/oc.apk", 36_796_466L)),
+            ))),
+        )
+        assertEquals(listOf("3.0.7"), oc.availableVersions.map { it.version })
+
+        // A repo whose tag carries no usable version still gets its version from the filename.
+        val plain = CatalogProcessor.processItem(
+            AppItem(id = "plain", githubRepo = "some/plain"),
+            mapOf("some/plain" to listOf(CatalogProcessor.Release(
+                tag = "release", name = "release", prerelease = false, date = "2026-12-01T00:00:00Z",
+                assets = listOf(Triple("app-2.3.4.apk", "https://x/app-2.3.4.apk", 1_000L)),
+            ))),
+        )
+        assertEquals(listOf("2.3.4"), plain.availableVersions.map { it.version })
+    }
+
+    @Test fun gitHashSuffixedVersionNameIsTheSameBuild() {
+        // Issue #323: entinyGram bakes the git hash into its versionName ("13.4.6-71ffa46") while
+        // its catalog version is the bare "13.4.6". The hash form parsed as an opaque Tier 3 tag
+        // below the bare Tier 4, so the installed build read as older than its own release.
+        assertEquals(0, compareVersions("13.4.6", "13.4.6-71ffa46"))
+        assertEquals(0, compareVersions("13.4.6-71ffa46", "13.4.6"))
+        assertTrue(isSameVersion("13.4.6", "13.4.6-71ffa46"))
+        assertTrue(isSameVersion("13.4.6-71ffa46", "13.4.6"))
+        // Non-hash opaque tags are not hashes and still rank below the bare release.
+        assertTrue(compareVersions("13.4.6-T115", "13.4.6") < 0)
+        assertTrue(compareVersions("13.4.6", "13.4.6-T115") > 0)
+        assertFalse(isSameVersion("13.4.6", "13.4.6-T115"))
+    }
+
+    @Test fun codenameSuffixedVersionNameIsTheSameBuild() {
+        // Issue #336: Meetube bakes the release codename into its versionName ("3.7.5 Saffron")
+        // while the catalog offers the bare "3.7.5". The codename parsed as an opaque Tier 3 tag
+        // below the bare Tier 4, so the installed build read as older than its own release.
+        assertEquals(0, compareVersions("3.7.5", "3.7.5 Saffron"))
+        assertEquals(0, compareVersions("3.7.5 Saffron", "3.7.5"))
+        assertEquals(0, compareVersions("3.7.5", "3.7.5-Saffron"))
+        assertEquals(0, compareVersions("3.7.5", "3.7.5_saffron"))
+        assertEquals(0, compareVersions("3.7.5", "3.7.5-Saffron-Edition"))
+        assertTrue(isSameVersion("3.7.5", "3.7.5 Saffron"))
+        assertTrue(isSameVersion("3.7.5 Saffron", "3.7.5"))
+        // A newer core still wins over a codename build.
+        assertTrue(compareVersions("3.7.6", "3.7.5 Saffron") > 0)
+        assertTrue(compareVersions("3.7.5 Saffron", "3.7.6") < 0)
+        // Prerelease and post-release markers are not codenames.
+        assertTrue(compareVersions("3.7.5-beta", "3.7.5") < 0)
+        assertTrue(compareVersions("3.7.5", "3.7.5-beta") > 0)
+        assertTrue(compareVersions("3.7.5a", "3.7.5") > 0)
+        assertTrue(compareVersions("3.7.5-hotfix", "3.7.5") > 0)
+        // Counter tags still order builds and rank below the bare release.
+        assertTrue(compareVersions("13.2.2-T115", "13.2.2") < 0)
+        assertFalse(isSameVersion("13.2.2", "13.2.2-T115"))
+        assertTrue(compareVersions("13.2.2-T115", "13.2.2-T112") > 0)
+    }
+
+    @Test fun codenameInstallStampedWithCurrentOfferStillGetsTheUpdate() {
+        // Issue #336, the other direction: Meetube 3.7.2 was installed from GitHub while the
+        // catalog already offered 3.7.5, so the install record is stamped with 3.7.5. The
+        // installed build reports "3.7.2 Snow": the codename parses as an opaque tag, not a
+        // plain release, so the plain-release stamp guard never fired and the stamp posed as
+        // the installed build, hiding the genuine 3.7.5 update.
+        val app = AppItem(
+            id = "meetube", name = "Meetube", packageName = "io.yash.meetube", latestVersion = "Latest",
+            availableVersions = listOf(
+                VersionOption("Stable", "3.7.5", "2026-12-09T15:40:16Z", listOf(AppVariant("Universal", "https://x/m375.apk", 100L, "MeeTube_3.7.5_universal.apk")), tag = "v3.7.5"),
+                VersionOption("Stable", "3.7.2", "2026-12-07T16:28:24Z", listOf(AppVariant("Universal", "https://x/m372.apk", 100L, "MeeTube_3.7.2_universal.apk")), tag = "v3.7.2"),
+            ),
+        )
+        val stamp = InstalledBuild("3.7.2 Snow", "3.7.5", "", lastUpdateTime = 1_000L)
+        assertEquals("3.7.2", installedAs(app, "3.7.2 Snow", stamp)?.displayVersion())
+        assertTrue(hasAvailableUpdate(app, "3.7.2 Snow", "Stable", stamp))
+        // On the codename build of the current release itself, no phantom update.
+        assertFalse(hasAvailableUpdate(app, "3.7.5 Saffron", "Stable"))
+        assertFalse(hasAvailableUpdate(app, "3.7.5 Saffron", "Stable", InstalledBuild("3.7.5 Saffron", "3.7.5", "", lastUpdateTime = 1_000L)))
+        // A stale stamp naming an older release does not misidentify a newer phone build.
+        assertEquals("3.7.5", installedAs(app, "3.7.5 Saffron", InstalledBuild("3.7.2 Snow", "3.7.2", "", lastUpdateTime = 1_000L))?.displayVersion())
+    }
+
+    @Test fun buildStampedVersionNameIsTheSameBuild() {
+        // Voice: the release tag folds the versionCode into the version ("26.12.3-5444789")
+        // while the installed app reports plain "26.12.3". The folded core ranked the catalog
+        // copy above the installed build forever.
+        assertEquals(0, compareVersions("26.12.3-5444789", "26.12.3"))
+        assertEquals(0, compareVersions("26.12.3", "26.12.3-5444789"))
+        assertTrue(isSameVersion("26.12.3-5444789", "26.12.3"))
+        // Small build tails are real build numbers and keep ordering.
+        assertTrue(compareVersions("4.3.4-4445", "4.3.4") > 0)
+        assertTrue(compareVersions("4.3.4-4446", "4.3.4-4445") > 0)
+        assertTrue(compareVersions("4.3.4", "4.3.4-4445") < 0)
+    }
+
+    @Test fun rebuildReuploadWithSameSizeIsNotAnUpdate() {
+        // Issue #323: the Morphe pipeline deletes and re-uploads a build's file on every rebuild,
+        // so the upload date moves even when the artifact is unchanged. Messenger's file was
+        // re-uploaded a day later at the exact same byte size, and the date check alone offered
+        // everyone who had just installed it an "update" to the same build.
+        val messenger = AppItem(
+            id = "messenger-revanced", name = "Messenger Morphe", packageName = "com.facebook.orca",
+            gitlabRepo = "Grininja/community-builds", latestVersion = "588.1.0.66.98",
+            availableVersions = listOf(
+                VersionOption("Stable", "588.1.0.66.98", "2026-12-09T20:18:01Z",
+                    listOf(AppVariant("Universal", "https://x/m.apk", 111_984_196L, "messenger-universal-morphe-patches-v588.1.0.66.98.apk", date = "2026-12-09T20:18:01Z")),
+                    tag = "v588.1.0.66.98"),
+            ),
+        )
+        val s = Settings(
+            installedVersions = mapOf("messenger-revanced" to "588.1.0.66.98"), enableRebuildDateCheck = true,
+            installedBuilds = mapOf("messenger-revanced" to InstalledBuild(
+                "588.1.0.66.98", "588.1.0.66.98", "2026-12-08T18:14:00Z", lastUpdateTime = 1_000L, apkSize = 111_984_196L)),
+        )
+        assertFalse(hasAvailableUpdateForSettings(messenger, s))
+        // A served build of a different size is a genuinely different artifact: still an update.
+        val bigger = messenger.copy(availableVersions = listOf(
+            messenger.availableVersions.first().copy(variants = listOf(
+                AppVariant("Universal", "https://x/m.apk", 112_000_000L, "messenger-universal-morphe-patches-v588.1.0.66.98.apk", date = "2026-12-09T20:18:01Z"))),
+        ))
+        assertTrue(hasAvailableUpdateForSettings(bigger, s))
+        // A verified install receipt is exempt from the size guard: a genuine same-day rebuild
+        // can share the byte count, and its newer date must still flag (existing behavior).
+        val verified = s.copy(installedBuilds = mapOf("messenger-revanced" to InstalledBuild(
+            "588.1.0.66.98", "588.1.0.66.98", "2026-12-08T18:14:00Z", lastUpdateTime = 1_000L,
+            sourceAppId = "messenger-revanced", variantKey = "Universal", apkSize = 111_984_196L)))
+        assertTrue(hasAvailableUpdateForSettings(messenger, verified))
+    }
 }

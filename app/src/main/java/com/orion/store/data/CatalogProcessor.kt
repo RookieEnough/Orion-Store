@@ -580,7 +580,14 @@ object CatalogProcessor {
             val streamAsset = assets.firstOrNull { "debug" !in it.first.lowercase() }?.first ?: assets[0].first
             val stream = r.channel ?: detectStream(streamAsset, r.tag, r.prerelease, r.name)
             val tagV = r.tag.takeIf { it.lowercase() !in setOf("latest", "all") }?.let(::extractVersion)
-            val ver = extractVersion(assets[0].first) ?: tagV ?: extractVersion(r.name) ?: r.date.ifEmpty { now }.substringBefore('T')
+            val fileV = extractVersion(assets[0].first)
+            // A usable tag version (2+ numeric parts) outranks the asset filename: a misnamed file
+            // (WeatherMaster.v5.6.0.apk shipped in the v3.6.0 release) or a build-number suffix
+            // (TwoFas-6.1.0-41.apk) must not manufacture a version the release itself does not carry.
+            // Repos whose tags carry no usable version still fall back to the filename.
+            val tagParts = tagV?.split('.', '_') ?: emptyList()
+            val tagWins = tagParts.size >= 2 && tagParts.all { p -> p.isNotEmpty() && p.all { ch -> ch.isDigit() } }
+            val ver = (if (tagWins) tagV else null) ?: fileV ?: tagV ?: extractVersion(r.name) ?: r.date.ifEmpty { now }.substringBefore('T')
             val variants = assets.map { (n, u, s) ->
                 val vDate = maxIsoDate(r.date, r.assetDates[u] ?: r.assetDates[n])
                 AppVariant(determineArch(n), u, s, n, date = vDate, id = r.assetIds[u] ?: r.assetIds[n])

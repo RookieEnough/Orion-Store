@@ -183,12 +183,55 @@ internal fun parseVersionSpec(v: String?): ParsedVersion? {
     return ParsedVersion(core, 3, 0, segs.firstOrNull { it.first().isLetter() }.orEmpty(), emptyList(), segs)
 }
 
+private val COUNTER_TOKEN = Regex("""^[a-z]{1,2}\d+$""")
+
+/** True when a Tier 3 opaque tag identifies the same build as the bare release instead of ordering
+ *  against it. Apps bake all kinds of identity into a versionName: a git hash ("13.4.6-71ffa46"),
+ *  a release codename ("3.7.5-Saffron", "3.7.5 Saffron"), a codename phrase
+ *  ("3.7.5-Saffron-Edition"), a hash-like build id ("1.0.0-t6cac91817"). None of those order
+ *  builds, and ranking them below the bare form made the installed build read as older than its
+ *  own release forever. Counter tags DO order builds and never qualify: a short letter prefix
+ *  plus digits ("T115", "r2") is how apps like NagramX number real updates (T112 -> T115), and
+ *  bare number tokens stay ordering tags too. */
+private fun isIdentitySuffix(p: ParsedVersion): Boolean {
+    if (p.tier != 3 || p.opaque.isEmpty()) return false
+    val joined = p.opaque.joinToString("")
+    // A hash or hash-like build id is one unbroken run of letters and digits, at least 6 long,
+    // with both present ("71ffa46", "t6cac91817"). The tokenizer splits digit and letter runs
+    // apart, so this is judged on the joined suffix, never per token, and counter tags are out.
+    if (joined.length >= 6 && joined.any { it.isDigit() } && joined.any { it.isLetter() } && !COUNTER_TOKEN.matches(joined)) return true
+    // Otherwise every token must be a plain codename word with no digits at all ("saffron").
+    return p.opaque.all { tok -> tok.none { it.isDigit() } }
+}
+
+/** True when two parsed cores name the same release line: either identical, or one is the other
+ *  plus only versionCode-sized trailing components (a folded build stamp, "26.12.3-5444789").
+ *  Small extra components are real build numbers ("4.3.4-4445") and do not match. */
+private fun coresMatch(a: List<Long>, b: List<Long>): Boolean {
+    val common = minOf(a.size, b.size)
+    for (i in 0 until common) if (a[i] != b[i]) return false
+    if (a.size == b.size) return true
+    val extra = (if (a.size > b.size) a else b).drop(common)
+    return extra.all { it >= 100_000L }
+}
+
 private fun compareParsedVersions(a: ParsedVersion, b: ParsedVersion): Int {
-    for (i in 0 until maxOf(a.core.size, b.core.size)) {
-        val m = a.core.getOrNull(i) ?: 0L
-        val n = b.core.getOrNull(i) ?: 0L
-        if (m != n) return m.compareTo(n)
+    val common = minOf(a.core.size, b.core.size)
+    for (i in 0 until common) {
+        if (a.core[i] != b.core[i]) return a.core[i].compareTo(b.core[i])
     }
+    if (a.core.size != b.core.size) {
+        // A longer core normally means a genuinely deeper version ("4.3.4-4445" over "4.3.4").
+        // The exception is a folded build stamp: some apps glue the versionCode onto the version
+        // ("26.12.3-5444789") while the installed app reports the plain "26.12.3". When every
+        // extra component is versionCode-sized, it is the same build, not a newer release.
+        if (!coresMatch(a.core, b.core)) return if (a.core.size > b.core.size) 1 else -1
+    }
+    // A bare release and the same core carrying only an identity suffix are the same build: some
+    // apps bake a git hash or a release codename into versionName, and ranking that form below
+    // bare made the installed build read as older than its own release forever. Counter tags
+    // ("-T115") are not identity suffixes and keep ranking below bare.
+    if ((a.tier == 4 && b.tier == 3 && isIdentitySuffix(b)) || (a.tier == 3 && b.tier == 4 && isIdentitySuffix(a))) return 0
     if (a.tier != b.tier) return a.tier.compareTo(b.tier)
     if (a.subRank != b.subRank) return a.subRank.compareTo(b.subRank)
     if (a.tier == 3 && (a.opaque.isNotEmpty() || b.opaque.isNotEmpty())) {
@@ -265,7 +308,7 @@ fun isSameVersion(a: String?, b: String?): Boolean {
     if (a.isNullOrEmpty() || b.isNullOrEmpty()) return false
     val pa = parseVersionSpec(a) ?: return false
     val pb = parseVersionSpec(b) ?: return false
-    if (pa.core != pb.core) return false
+    if (!coresMatch(pa.core, pb.core)) return false
     if (compareParsedVersions(pa, pb) == 0) return true
     // Keep bare label equivalence ("v2.0" == "2.0-rc") while separating numbered tags, post-release tiers, and numbered prereleases
     if (pa.tier in 1..2 && pb.tier == 4 && pa.nums.isEmpty() && pa.tagKey.isEmpty()) return true
@@ -587,7 +630,11 @@ fun installedAs(app: AppItem, installed: String, build: InstalledBuild?): Versio
         compareVersions(it.displayVersion(), installed) == 0 ||
             (raw.isNotEmpty() && normalizeVersion(it.version) == raw && (parseVersionSpec(it.displayVersion())?.tier ?: 4) == (instSpec?.tier ?: 4))
     }
-    val byName = if (ip != null) {
+    // Channel specs (alpha/beta/rc) must match exactly, but an opaque Tier 3 tag is build
+    // identity, not a channel: a codename build ("3.7.2 Snow") IS the bare catalog release
+    // ("3.7.2"), whose own spec is null, so spec equality could never match it. Tier 3 matches
+    // by version equality instead, which still keeps counter tags (T112 vs T115) apart.
+    val byName = if (ip != null && instSpec?.tier != 3) {
         baseMatches.firstOrNull { (prereleaseSpec(it.displayVersion()) ?: prereleaseSpec(it.rawVersion())) == ip }
     } else {
         baseMatches.firstOrNull { compareVersions(it.displayVersion(), installed) == 0 }
@@ -597,7 +644,11 @@ fun installedAs(app: AppItem, installed: String, build: InstalledBuild?): Versio
     // in the catalog carries the installed name (an older release can drop out of the list): both sides are plain dotted
     // releases and the recorded offer is the higher one, so the phone is behind it. Returning it hid every later update
     // ("3.2.1 installed, 3.2.2 recorded").
-    val stampAhead = byStamp != null && isPlainReleaseAheadOf(byStamp.displayVersion(), installed)
+    val stampAhead = byStamp != null && stampNamesNewerBuild(byStamp.displayVersion(), installed)
+    // An option whose version is the very build on the phone outranks a stale stamp naming an
+    // older release (the phone was updated outside Orion after the stamp was written).
+    if (byName != null && compareVersions(byName.displayVersion(), installed) == 0 &&
+        (byStamp == null || stampAhead || compareVersions(byStamp.displayVersion(), installed) != 0)) return byName
     if (byStamp != null && !stampAhead && (byName == null || compareVersions(byStamp.displayVersion(), installed) <= 0)) return byStamp
     if (byName != null) return byName
     return byStamp.takeIf { !stampAhead }
@@ -611,6 +662,23 @@ internal fun isPlainReleaseAheadOf(offered: String, installed: String): Boolean 
     return sp.tier == 4 && ip.tier == 4 &&
         (sp.core.firstOrNull() ?: 0L) < 10_000L && (ip.core.firstOrNull() ?: 0L) < 10_000L &&
         compareVersions(offered, installed) > 0
+}
+
+/** True when a recorded offer names a build that is not the one on the phone because it is newer:
+ *  the plain-release case (isPlainReleaseAheadOf) plus every other version shape. A codename
+ *  build ("3.7.2 Snow") parses as an opaque tag, not a plain release, so the plain check alone
+ *  let a record stamped with the current offer (3.7.5) pose as the installed build and hide the
+ *  real update. An offer that merely labels the same build differently (identity suffix, folded
+ *  build stamp) is not newer: isSameVersion already treats those as the same build. */
+internal fun stampNamesNewerBuild(offered: String, installed: String): Boolean {
+    if (isPlainReleaseAheadOf(offered, installed)) return true
+    val sp = parseVersionSpec(offered) ?: return false
+    val ip = parseVersionSpec(installed) ?: return false
+    // Date-versioned builds (a first component of 10000+) are exempt, the same guard the plain
+    // check carries: a catalog that labels builds by date legitimately stamps a date the
+    // phone's dotted version name can never be compared against.
+    if ((sp.core.firstOrNull() ?: 0L) >= 10_000L || (ip.core.firstOrNull() ?: 0L) >= 10_000L) return false
+    return compareVersions(offered, installed) > 0 && !isSameVersion(offered, installed)
 }
 
 /** Formats the version transition for Update pills and rows, showing release dates when a rebuild keeps the same APK version. */
@@ -668,7 +736,7 @@ fun hasAvailableUpdate(
     if (offerPredatesInstalled(offerOpt?.date, installedLastUpdateTime)) return false
 
     val known = installedAs(app, installed, build) ?: build?.takeIf {
-        (it.versionName == installed || compareVersions(it.versionName, installed) == 0) && !isPlainReleaseAheadOf(it.offered, installed)
+        (it.versionName == installed || compareVersions(it.versionName, installed) == 0) && !stampNamesNewerBuild(it.offered, installed)
     }?.let {
         val offeredTag = if (prereleaseSpec(it.offered) != null || prereleaseSpec(it.versionName) == null) "" else it.versionName
         VersionOption(stream, it.offered, "", emptyList(), offeredTag)
@@ -698,6 +766,14 @@ fun hasAvailableUpdate(
         // rebuild from the same one, and guessing from APK size or install time reported rebuilds that were not there. An
         // unknown build therefore counts as up to date; installing it once through Orion starts the comparison working.
         if (recordedMs <= 0L) return false
+        // A rebuild re-upload moves only the file's upload date. When the served option carries a
+        // variant with the exact byte size of the build on the phone, it is the same build, and
+        // the newer date alone is not an update (the Morphe rebuild treadmill). A verified install
+        // receipt (recorded by this app for this variant) is exempt: a genuine same-day rebuild
+        // can share the byte count, and its newer date must still flag.
+        val verifiedReceipt = build != null && build.sourceAppId == app.id && build.variantKey.isNotEmpty() && build.variantKey == target.variantKey
+        val recordedSize = build?.apkSize?.takeIf { it > 0L } ?: installedApkSize
+        if (!verifiedReceipt && recordedSize > 0L && offerOpt?.variants?.any { it.size == recordedSize } == true) return false
         return remoteMs > recordedMs + 60_000L
     }
 
