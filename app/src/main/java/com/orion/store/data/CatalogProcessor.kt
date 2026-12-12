@@ -35,6 +35,8 @@ object CatalogProcessor {
     private val PC_TAGS = setOf("windows", "pc", "desktop", "win32", "win64")
 
     private val TV_WORD = Regex("""(?:^|[^a-z])(?:android[-_ ]?tv|atv|tv)(?:$|[^a-z])""", RegexOption.IGNORE_CASE)
+    /** CamelCase TV names (BitChordTV, SonaraTV) have no word boundary for TV_WORD; checked on the original name. */
+    private val TV_CAMEL = Regex("""[a-z]TV(?:$|[^A-Za-z])""")
     private val ARM_WORD = Regex("""(?:^|[^a-z])arm(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
     /** "ARM 64", "ARM-64", "arm_64": a spaced name that the plain "arm64" check misses and ARM_WORD would read as 32-bit. */
     private val ARM_64_WORD = Regex("""(?:^|[^a-z])arm[ _-]64(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
@@ -42,17 +44,19 @@ object CatalogProcessor {
     private val X86_NAME = Regex("""(?:^|[^a-z0-9])(?:x86|i[36]86)(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
 
     fun determineArch(name: String): String = name.lowercase().let {
-        val hasTv = TV_WORD.containsMatchIn(it)
+        val hasTv = TV_WORD.containsMatchIn(it) || TV_CAMEL.containsMatchIn(name)
         val isArm64 = "arm64" in it || "aarch64" in it || "v8a" in it || "armv8" in it || "arm-v8" in it || "arm_v8" in it || "arm8" in it || ARM_64_WORD.containsMatchIn(it)
         val isArmv7 = "armeabi" in it || "armv7" in it || "arm-v7" in it || "arm_v7" in it || "arm7" in it || "v7a" in it || ARM_WORD.containsMatchIn(it)
         val isX64 = X64_NAME.containsMatchIn(it)
         val isX86 = !isX64 && X86_NAME.containsMatchIn(it)
+        // A TV build keeps its real ABI here; form factor (variantFormFactor) carries TV-ness
+        // for labels and picker ordering, instead of the ABI being discarded into "TV"/Universal.
         when {
-            hasTv -> "TV"
             isArm64 -> "ARMv8a"
             isArmv7 -> "ARMv7a"
             isX64 -> "x86_64"
             isX86 -> "x86"
+            hasTv -> "TV"
             else -> "Universal"
         }
     }
@@ -280,7 +284,7 @@ object CatalogProcessor {
                 val n = (ao["n"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                 val url = ((ao["u"] as? JsonPrimitive)?.contentOrNull.orEmpty()).ifEmpty { base + n }
                 val count = (ao["c"] as? JsonPrimitive)?.longOrNull ?: 0L
-                if ("apk" !in n.lowercase() && ".apk" !in url.lowercase()) null
+                if (!isInstallerAsset(n, url)) null
                 else {
                     got += count
                     val aIso = epochIso((ao["d"] as? JsonPrimitive)?.longOrNull)
@@ -334,6 +338,23 @@ object CatalogProcessor {
      * above them for the card to describe a real install.
      */
     private val ARCH_ORDER = mapOf("Universal" to 1, "ARM64" to 2, "ARMv8a" to 2, "ARMv7" to 3, "ARMv7a" to 3, "TV" to 4, "x86_64" to 5, "x86" to 6)
+
+    /**
+     * Flavor rank within one architecture. Alphabetical asset order used to make `debug` the
+     * default download and put fdroid/foss sizes on the card, because d and f sort before r and u.
+     * Standard builds win, fdroid/foss flavors follow, debug goes last. Mirrored by `_flavor_rank`
+     * in scripts/orion_data.py so the card size and the picker first entry stay the same asset.
+     */
+    fun flavorRank(name: String): Int {
+        val lowered = name.lowercase()
+        val tokens = lowered.split(Regex("[^a-z0-9]+")).toSet()
+        return when {
+            "debug" in tokens -> 3
+            tokens.any { it in setOf("fdroid", "foss", "libre") } || "f-droid" in lowered -> 2
+            tokens.any { it in setOf("full", "universal", "release", "standard") } -> 0
+            else -> 1
+        }
+    }
     private val PKG_ID_IN_RELEASE = Regex("""(?:^|[^a-z0-9_])([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){2,})(?:$|[^a-z0-9_])""")
 
     /** Scopes multi-app repository releases (e.g. `com.akylas.documentscanner/...` vs `com.akylas.cardwallet/...`)
@@ -591,7 +612,7 @@ object CatalogProcessor {
             val variants = assets.map { (n, u, s) ->
                 val vDate = maxIsoDate(r.date, r.assetDates[u] ?: r.assetDates[n])
                 AppVariant(determineArch(n), u, s, n, date = vDate, id = r.assetIds[u] ?: r.assetIds[n])
-            }.sortedWith(compareBy({ ARCH_ORDER[it.arch] ?: 6 }, { if (X86_NAME.containsMatchIn(it.name) || X64_NAME.containsMatchIn(it.name)) 1 else 0 }))
+            }.sortedWith(compareBy({ ARCH_ORDER[it.arch] ?: 6 }, { flavorRank(it.name) }, { if (X86_NAME.containsMatchIn(it.name) || X64_NAME.containsMatchIn(it.name)) 1 else 0 }))
             // Preserve valid secondary APKs filtered out by releaseKeyword on single-app repos so users can still inspect/install them manually;
             // multi-app monorepos (e.g. ReVanced/Morphe batch releases) are excluded so unrelated apps do not leak into the sheet.
             val secondary = if (kw != null && cands.size in (assets.size + 1)..24 && !isPatchedBuildApp(app)) {
@@ -600,7 +621,7 @@ object CatalogProcessor {
                     .map { (n, u, s) ->
                         val vDate = maxIsoDate(r.date, r.assetDates[u] ?: r.assetDates[n])
                         AppVariant(determineArch(n), u, s, n, date = vDate, id = r.assetIds[u] ?: r.assetIds[n])
-                    }.sortedWith(compareBy({ ARCH_ORDER[it.arch] ?: 6 }, { if (X86_NAME.containsMatchIn(it.name) || X64_NAME.containsMatchIn(it.name)) 1 else 0 }))
+                    }.sortedWith(compareBy({ ARCH_ORDER[it.arch] ?: 6 }, { flavorRank(it.name) }, { if (X86_NAME.containsMatchIn(it.name) || X64_NAME.containsMatchIn(it.name)) 1 else 0 }))
             } else emptyList()
             val optDate = variants.fold(r.date) { acc, v -> maxIsoDate(acc, v.date) }
             VersionOption(stream, ver, optDate, variants, r.tag, notes = r.notes?.let(::cleanNotes)?.take(2000).orEmpty(), id = r.id, secondaryVariants = secondary)

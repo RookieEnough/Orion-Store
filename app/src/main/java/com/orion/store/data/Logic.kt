@@ -1232,6 +1232,8 @@ private fun variantStem(v: AppVariant): String =
         .replace(Regex("""\.(apk[sm]?|xapk)$""", RegexOption.IGNORE_CASE), "")
 
 private fun baseVariantArchLabel(v: AppVariant): String {
+    // TV builds carry their real ABI in arch now, so the label comes from form factor
+    if (variantFormFactor(v) == FormFactor.TV) return "TV"
     val raw = v.name.ifBlank { v.url.substringBefore('?').substringBefore('#').substringAfterLast('/') }
     val arch = if (v.name.isNotBlank()) {
         CatalogProcessor.determineArch(v.name)
@@ -1298,6 +1300,8 @@ fun variantLabel(v: AppVariant, all: List<AppVariant> = emptyList()): String {
     val siblings = all.filter { baseVariantArchLabel(it) == base }
     if (siblings.size <= 1) return base
     val extra = variantDisambiguator(v, siblings)?.takeIf { it.isNotBlank() } ?: return base
+    // The distinguishing token sometimes just repeats the base ("Universal · universal", "Universal · all")
+    if (extra.equals(base, ignoreCase = true) || (base == "Universal" && extra.lowercase() in setOf("universal", "all"))) return base
     return "$base · $extra"
 }
 
@@ -1326,14 +1330,52 @@ fun applyFormFactor(list: List<Pair<AppVariant, Pair<Boolean, Boolean>>>, device
         .sortedByDescending { variantFormFactor(it.first) == device }
 }
 
+/**
+ * The variant the lock may pick without asking, or null when the user should choose.
+ * The lock answers the architecture question only, never the flavor question: candidates
+ * are every locked-arch build across primary and keyword-filtered secondary variants,
+ * and silent download happens only when exactly one such build exists and it is a
+ * primary. Several flavors sharing the locked arch (full vs foss, or a standard build
+ * the listing keyword pushed into secondary beside an fdroid primary) open the picker,
+ * as does a lone secondary build, which the user should see and tap themselves.
+ */
+fun lockedVariantPick(picks: List<AppVariant>, secondary: List<AppVariant>, s: Settings): AppVariant? {
+    if (!s.lockVariant || s.preferredVariant.isEmpty()) return null
+    val matches = (picks + secondary.filter(::isInstallableVariant))
+        .distinctBy { it.url }
+        .filter { it.arch.equals(s.preferredVariant, true) }
+    val only = matches.singleOrNull() ?: return null
+    if (picks.none { it.url == only.url }) return null
+    // A TV or watch build is a different form factor, not the locked phone arch flavor
+    if (variantFormFactor(only) != FormFactor.PHONE && !s.preferredVariant.equals("TV", true)) return null
+    return only
+}
+
+/** Splits variant picker rows for a locked arch. The sheet shows locked-arch builds from both
+ *  primary and secondary variants, ordered by flavor rank, because a listing keyword can push
+ *  the standard build into secondary while an fdroid flavor stays primary; the lock the user
+ *  set should surface the best flavor of their arch, not whichever the keyword kept. Other-arch
+ *  builds tuck into the hidden "show all APKs" section so nothing becomes unreachable. When no
+ *  locked-arch build exists anywhere the full primary list shows, never an empty picker, and
+ *  secondary builds keep their existing hidden behavior. */
+fun lockedPickerSplit(primary: List<AppVariant>, secondary: List<AppVariant>, s: Settings): Pair<List<AppVariant>, List<AppVariant>> {
+    val primaryUrls = primary.mapTo(HashSet()) { it.url }
+    val extra = secondary.filter { it.url !in primaryUrls }.distinctBy { it.url }
+    if (!s.lockVariant || s.preferredVariant.isEmpty()) return primary to extra
+    val pool = (primary + extra).distinctBy { it.url }
+    val shown = pool.filter { it.arch.equals(s.preferredVariant, true) }
+        .sortedBy { CatalogProcessor.flavorRank(it.name.ifBlank { it.url }) }
+    if (shown.isEmpty()) return primary to extra
+    val shownUrls = shown.mapTo(HashSet()) { it.url }
+    return shown to pool.filter { it.url !in shownUrls }
+}
+
 /** Chooses the best installable variant for this device: locked preferred architecture first (when enabled and present),
  *  then recommended ABI, then compatible ABI. */
 fun pickVariant(variants: List<AppVariant>, s: Settings, deviceArch: String, abis: List<String>): AppVariant? {
     val pool = variants.filter(::isInstallableVariant).ifEmpty { variants }
     if (pool.isEmpty()) return null
-    if (s.lockVariant && s.preferredVariant.isNotEmpty()) {
-        pool.firstOrNull { it.arch.equals(s.preferredVariant, true) }?.let { return it }
-    }
+    lockedVariantPick(pool, emptyList(), s)?.let { return it }
     return pool.firstOrNull { archCompat(it.arch, deviceArch, abis).second }
         ?: pool.firstOrNull { archCompat(it.arch, deviceArch, abis).first }
         ?: pool.firstOrNull()

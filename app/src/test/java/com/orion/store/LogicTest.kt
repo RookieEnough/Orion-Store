@@ -753,7 +753,12 @@ class LogicTest {
         assertEquals("Universal", CatalogProcessor.determineArch("Alarm-2.0.apk"))
         assertEquals("x86_64", CatalogProcessor.determineArch("App-x86_64.apk"))
         assertEquals("ARMv7a", CatalogProcessor.determineArch("App-arm-release.apk"))
-        assertEquals("TV", CatalogProcessor.determineArch("SmartTube-arm64-tv.apk"))
+        // Issue 337: TV builds keep their ABI; camelCase TV names are still TV form factor
+        assertEquals("ARMv8a", CatalogProcessor.determineArch("SmartTube-arm64-tv.apk"))
+        assertEquals("ARMv8a", CatalogProcessor.determineArch("BitChordTV-v1.10.1_arm64-v8a.apk"))
+        assertEquals("ARMv8a", CatalogProcessor.determineArch("SonaraTV-v2.2.1_arm64-v8a.apk"))
+        assertEquals("ARMv8a", CatalogProcessor.determineArch("Mangayomi-v0.9.97-android-tv-arm64-v8a.apk"))
+        assertEquals("TV", CatalogProcessor.determineArch("BitChordTV-v1.10.1.apk"))
         assertEquals("ARMv8a", CatalogProcessor.determineArch("MJ PDF v3.2.1 APK (ARM 64, supports 99% of phones)"))
         assertEquals("ARMv7a", CatalogProcessor.determineArch("MJ PDF v3.2.1 APK (armeabi-v7a)"))
         val reveraAssets = listOf(
@@ -785,6 +790,44 @@ class LogicTest {
         val testApps = listOf(AppItem(id = "revera", packageName = "com.caruno.revera", repoUrl = "https://github.com/caruno-git/Revera"))
         val twinMap = Orbit.findTwins(testOrbit, testApps)
         assertEquals("revera", twinMap["orbit:rev"]?.id)
+    }
+
+    @Test fun bucketSidecarsDropped() {
+        // Issue 338: .apk.sha256/.idsig sidecars must not enter releases or inflate download counts
+        val payload = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"o/r":{"p":"https://x/","r":[
+              {"t":"v1","d":1700000000,"a":[{"n":"app.apk","s":100,"c":5},{"n":"app.apk.sha256","s":10,"c":50},{"n":"app.apk.idsig","s":10,"c":7}]},
+              {"t":"v0","d":1690000000,"a":[{"n":"app.apk.sha256","s":10,"c":9}]}
+            ]}}"""
+        )
+        val releases = CatalogProcessor.releasesFromBucket("o/r", payload)
+        assertEquals(1, releases.size)
+        assertEquals(listOf("app.apk"), releases.single().assets.map { it.first })
+        assertEquals(5L, releases.single().downloads)
+    }
+
+    @Test fun flavorRankingWithinArch() {
+        // Issue 337: alphabetical order made debug the default and put fdroid sizes on the card
+        assertTrue(CatalogProcessor.flavorRank("app-release.apk") < CatalogProcessor.flavorRank("app-debug.apk"))
+        assertTrue(CatalogProcessor.flavorRank("app-universal.apk") < CatalogProcessor.flavorRank("app-fdroid.apk"))
+        assertTrue(CatalogProcessor.flavorRank("SimpMusic-full-arm64-v8a.apk") < CatalogProcessor.flavorRank("SimpMusic-foss-arm64-v8a.apk"))
+        // Jellyfin shape: every flavor is Universal, libre is its fdroid flavor, debug must go last
+        val jelly = CatalogProcessor.processItem(
+            AppItem(id = "jellyfin", name = "Jellyfin", githubRepo = "jellyfin/jellyfin-android"),
+            mapOf("jellyfin/jellyfin-android" to listOf(CatalogProcessor.Release("v2.7.3", "v2.7.3", false, "2026-12-01T00:00:00Z",
+                listOf(
+                    Triple("jellyfin-android-v2.7.3-libre-debug.apk", "https://x/ld.apk", 329L),
+                    Triple("jellyfin-android-v2.7.3-libre-release.apk", "https://x/lr.apk", 85L),
+                    Triple("jellyfin-android-v2.7.3-proprietary-debug.apk", "https://x/pd.apk", 343L),
+                    Triple("jellyfin-android-v2.7.3-proprietary-release.apk", "https://x/pr.apk", 94L),
+                )))),
+        )
+        assertEquals(
+            listOf("jellyfin-android-v2.7.3-proprietary-release.apk", "jellyfin-android-v2.7.3-libre-release.apk",
+                "jellyfin-android-v2.7.3-libre-debug.apk", "jellyfin-android-v2.7.3-proprietary-debug.apk"),
+            jelly.variants.map { it.name },
+        )
+        assertEquals("https://x/pr.apk", jelly.downloadUrl)
     }
 
     @Test fun actionableInstallFailures() {
@@ -821,6 +864,24 @@ class LogicTest {
         assertEquals("Universal · default", variantLabel(deck[3], deck))
         assertEquals("ARMv8a", variantLabel(deck[4], deck))
         assertEquals("TV", variantLabel(deck[5], deck))
+
+        // Issue 337: the disambiguator must not repeat the base label
+        val uni = listOf(
+            AppVariant("Universal", "u1", name = "app-release-universal.apk"),
+            AppVariant("Universal", "u2", name = "app-release-all.apk"),
+            AppVariant("Universal", "u3", name = "app-release-fdroid.apk"),
+        )
+        assertEquals("Universal", variantLabel(uni[0], uni))
+        assertEquals("Universal", variantLabel(uni[1], uni))
+        assertEquals("Universal · fdroid", variantLabel(uni[2], uni))
+
+        // Issue 337: a TV build with an ABI still labels as TV, distinct from the phone flavor
+        val chord = listOf(
+            AppVariant("ARMv8a", "u1", name = "BitChord-v1.10.1_arm64-v8a.apk"),
+            AppVariant("ARMv8a", "u2", name = "BitChordTV-v1.10.1_arm64-v8a.apk"),
+        )
+        assertEquals("ARMv8a", variantLabel(chord[0], chord))
+        assertEquals("TV", variantLabel(chord[1], chord))
     }
 
     @Test fun installableAndPickedVariants() {
@@ -846,6 +907,56 @@ class LogicTest {
         assertEquals(apk, pickVariant(noArmv7, lockedSettings, "ARM64", listOf("arm64-v8a")))
         // Unlocked picks recommended ABI
         assertEquals(apk, pickVariant(listOf(sha, armv7, apk), Settings(), "ARM64", listOf("arm64-v8a", "armeabi-v7a")))
+
+        // Issue 337: the lock must not silently choose between flavors sharing the locked arch
+        val foss = AppVariant("ARMv8a", "https://x/app-foss-arm64-v8a.apk", name = "app-foss-arm64-v8a.apk")
+        val full = AppVariant("ARMv8a", "https://x/app-full-arm64-v8a.apk", name = "app-full-arm64-v8a.apk")
+        val lockV8 = Settings(lockVariant = true, preferredVariant = "ARMv8a")
+        assertNull(lockedVariantPick(listOf(foss, full), emptyList(), lockV8))
+        assertEquals(full, lockedVariantPick(listOf(full, armv7), emptyList(), lockV8))
+        // Keyword-filtered secondary builds also force the picker
+        assertNull(lockedVariantPick(listOf(full), listOf(foss), lockV8))
+        // Lock off never auto-picks
+        assertNull(lockedVariantPick(listOf(full), emptyList(), Settings(preferredVariant = "ARMv8a")))
+        // A lone TV build matching the locked arch is not a silent phone download
+        val tvBuild = AppVariant("ARMv8a", "https://x/BitChordTV-v1.10.1_arm64-v8a.apk", name = "BitChordTV-v1.10.1_arm64-v8a.apk")
+        assertNull(lockedVariantPick(listOf(tvBuild), emptyList(), lockV8))
+
+        // Locked picker shows locked-arch builds from primary and secondary, flavor-ranked;
+        // other arches hide in the extra section
+        val univ = AppVariant("Universal", "https://x/app-universal.apk", name = "app-universal.apk")
+        val sec = AppVariant("ARMv8a", "https://x/app-fdroid-arm64-v8a.apk", name = "app-fdroid-arm64-v8a.apk")
+        val (shownLocked, hiddenLocked) = lockedPickerSplit(listOf(foss, armv7, full, univ), listOf(sec), lockV8)
+        assertEquals(listOf(full, foss, sec), shownLocked)
+        assertEquals(listOf(armv7, univ), hiddenLocked)
+        // Secondary duplicates of a primary build never appear twice
+        assertEquals(listOf(armv7), lockedPickerSplit(listOf(full, armv7), listOf(full), lockV8).second)
+        // Keyword inversion: the listing keyword kept only fdroid builds primary and pushed the
+        // standard build into secondary. The locked picker must surface the standard build first,
+        // and Download must not silently take the fdroid flavor.
+        val fdroidV8 = AppVariant("ARMv8a", "https://x/app-arm64-v8a-fdroid-release.apk", name = "app-arm64-v8a-fdroid-release.apk")
+        val defaultV8 = AppVariant("ARMv8a", "https://x/app-arm64-v8a-release.apk", name = "app-arm64-v8a-release.apk")
+        val fdroidUniv = AppVariant("Universal", "https://x/app-fdroid-release.apk", name = "app-fdroid-release.apk")
+        val (shownInv, hiddenInv) = lockedPickerSplit(listOf(fdroidV8, fdroidUniv), listOf(defaultV8, univ), lockV8)
+        assertEquals(listOf(defaultV8, fdroidV8), shownInv)
+        assertEquals(listOf(fdroidUniv, univ), hiddenInv)
+        assertNull(lockedVariantPick(listOf(fdroidV8), listOf(defaultV8), lockV8))
+        // A lone locked-arch build sitting in secondary is shown, not hidden, but never auto-picked
+        val (shownSecOnly, hiddenSecOnly) = lockedPickerSplit(listOf(armv7, univ), listOf(defaultV8), lockV8)
+        assertEquals(listOf(defaultV8), shownSecOnly)
+        assertEquals(listOf(armv7, univ), hiddenSecOnly)
+        assertNull(lockedVariantPick(listOf(armv7), listOf(defaultV8), lockV8))
+        // Secondary builds of other arches do not block a single unambiguous primary pick
+        assertEquals(full, lockedVariantPick(listOf(full), listOf(armv7), lockV8))
+        // No locked-arch build anywhere: full primary list shows, never an empty picker
+        val secOther = AppVariant("x86_64", "https://x/app-x86_64.apk", name = "app-x86_64.apk")
+        val (shownNone, hiddenNone) = lockedPickerSplit(listOf(armv7, univ), listOf(secOther), lockV8)
+        assertEquals(listOf(armv7, univ), shownNone)
+        assertEquals(listOf(secOther), hiddenNone)
+        // Lock off: everything primary shows, secondary stays hidden as before
+        val (shownOff, hiddenOff) = lockedPickerSplit(listOf(foss, armv7), listOf(sec), Settings(preferredVariant = "ARMv8a"))
+        assertEquals(listOf(foss, armv7), shownOff)
+        assertEquals(listOf(sec), hiddenOff)
     }
 
     @Test fun sourceRepoUrlResolution() {
@@ -2955,5 +3066,18 @@ class LogicTest {
             "588.1.0.66.98", "588.1.0.66.98", "2026-12-08T18:14:00Z", lastUpdateTime = 1_000L,
             sourceAppId = "messenger-revanced", variantKey = "Universal", apkSize = 111_984_196L)))
         assertTrue(hasAvailableUpdateForSettings(messenger, verified))
+    }
+
+    @Test fun searchQueryNotPersisted() {
+        // A search is session state: closing and reopening Orion lands back on home, not on stale results.
+        // Category and sort are browse preferences and stay persisted.
+        val state = DataState(tabs = mapOf("android" to TabViewState(query = "jellyfin", category = "Media")))
+        val restored = json.decodeFromString(DataState.serializer(), json.encodeToString(DataState.serializer(), state))
+        assertEquals("", restored.tab("android").query)
+        assertEquals("Media", restored.tab("android").category)
+        // State files written before this change still carry a saved query; it is ignored, not restored.
+        val legacy = json.decodeFromString(DataState.serializer(), "{\"tabs\":{\"android\":{\"query\":\"jellyfin\",\"category\":\"Media\" } } }")
+        assertEquals("", legacy.tab("android").query)
+        assertEquals("Media", legacy.tab("android").category)
     }
 }

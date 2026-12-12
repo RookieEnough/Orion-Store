@@ -167,11 +167,8 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
     fun proceed(v: VersionOption) {
         val picks = v.variants.filter(::isInstallableVariant).ifEmpty { v.variants }
         if (picks.size > 1) {
-            // Lock variant: auto-pick the preferred architecture when available, skipping the picker
-            if (s.lockVariant && s.preferredVariant.isNotEmpty()) {
-                val pref = picks.firstOrNull { it.arch.equals(s.preferredVariant, true) }
-                if (pref != null) { microGThen(pref.url); return }
-            }
+            // Lock variant: skip the picker only when the locked arch has exactly one flavor
+            lockedVariantPick(picks, v.secondaryVariants, s)?.let { microGThen(it.url); return }
             target = v; variants = true
         } else microGThen(picks.firstOrNull()?.url ?: app.downloadUrl)
     }
@@ -186,10 +183,8 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                 if (v != null) proceed(v) else {
                     val picks = app.variants.filter(::isInstallableVariant).ifEmpty { app.variants }
                     if (picks.size > 1) {
-                        if (s.lockVariant && s.preferredVariant.isNotEmpty()) {
-                            val pref = picks.firstOrNull { it.arch.equals(s.preferredVariant, true) }
-                            if (pref != null) { microGThen(pref.url); return }
-                        }
+                        lockedVariantPick(picks, app.availableVersions.firstOrNull()?.secondaryVariants.orEmpty(), s)
+                            ?.let { microGThen(it.url); return }
                         variants = true
                     } else microGThen(picks.firstOrNull()?.url ?: app.downloadUrl)
                 }
@@ -694,24 +689,35 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
             (activeTarget?.variants ?: shown?.variants ?: app.variants).filter(::isInstallableVariant).distinctBy { it.url }
         }
         val deviceFormFactor = with(LocalContext.current) { remember { if (Device.isTv) FormFactor.TV else if (packageManager.hasSystemFeature("android.hardware.type.watch")) FormFactor.WATCH else FormFactor.PHONE } }
-        val list2 = remember(rawPrimary, raw, abis, deviceFormFactor) {
-            rawPrimary.map { it to archCompat(it.arch, raw, abis) }
+        val rawSecondary = remember(baseOpt) {
+            baseOpt?.secondaryVariants.orEmpty().filter(::isInstallableVariant)
+        }
+        // With a locked variant the sheet shows only that arch by default; other-arch builds move into the
+        // hidden section below so they stay reachable. Labels still resolve against the full set.
+        val (shownPrimary, hiddenRaw) = remember(rawPrimary, rawSecondary, s.lockVariant, s.preferredVariant) {
+            lockedPickerSplit(rawPrimary, rawSecondary, s)
+        }
+        val list2 = remember(shownPrimary, raw, abis, deviceFormFactor, s.lockVariant, s.preferredVariant) {
+            shownPrimary.map { it to archCompat(it.arch, raw, abis) }
                 .sortedWith(compareByDescending<Pair<AppVariant, Pair<Boolean, Boolean>>> { it.second.second }.thenByDescending { it.second.first })
                 .let { applyFormFactor(it, deviceFormFactor) }
+                // With a locked arch the shown rows are already flavor-ranked, so only the first
+                // row earns the Recommended badge; the rest keep the compatibility hint. Promoted
+                // secondary builds sit in this list, so they can earn it; hidden rows never do.
+                .let { rows ->
+                    if (!s.lockVariant || s.preferredVariant.isEmpty()) rows
+                    else rows.mapIndexed { i, (v, c) -> v to (c.first to (c.second && i == 0)) }
+                }
         }
-        val hiddenList = remember(baseOpt, rawPrimary, raw, abis) {
-            val seenUrls = rawPrimary.mapTo(HashSet()) { it.url }
-            baseOpt?.secondaryVariants.orEmpty()
-                .filter(::isInstallableVariant)
-                .filter { it.url !in seenUrls }
-                .distinctBy { it.url }
-                // These are the files the app's own filter left out (SystemWebView builds beside the browser, for one), so
-                // they are never the recommended pick even when their architecture matches. Only the compatibility hint
-                // survives; the Recommended badge is cleared here.
+        val hiddenList = remember(hiddenRaw, raw, abis) {
+            hiddenRaw
+                // Hidden rows are never the recommended pick, whether the app's own filter left them out
+                // (SystemWebView builds beside the browser, for one) or the arch lock tucked them away.
+                // Only the compatibility hint survives; the Recommended badge is cleared here.
                 .map { it to secondaryArchCompat(it.arch, raw, abis) }
                 .sortedWith(compareByDescending<Pair<AppVariant, Pair<Boolean, Boolean>>> { it.second.second }.thenByDescending { it.second.first })
         }
-        val allVariants = remember(list2, hiddenList) { (list2 + hiddenList).map { it.first } }
+        val allVariants = remember(rawPrimary, rawSecondary) { (rawPrimary + rawSecondary).distinctBy { it.url } }
         Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.detail_select_download_option), style = MaterialTheme.typography.headlineSmallEmphasized)

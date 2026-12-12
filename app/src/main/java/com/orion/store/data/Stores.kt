@@ -21,7 +21,9 @@ const val CURRENT_REBUILD_TRACKING_VERSION = 1
 @Serializable data class CleanupEntry(val fileName: String, val timestamp: Long)
 @Serializable data class CustomFont(val id: String, val name: String, val fileName: String, val mimeType: String, val path: String, val addedAt: Long)
 @Serializable data class LibraryEntry(val status: String, val fileName: String? = null, val version: String? = null, val downloadedAt: Long, val installedAt: Long? = null, val lastSeenAt: Long)
-@Serializable data class TabViewState(val query: String = "", val category: String = "All", val sort: SortOption = SortOption.NEWEST, val filterFavorites: Boolean = false)
+/** Browse state per platform tab. The search query is session-only and never written to disk, so a cold
+ *  start lands on home instead of stale search results; category, sort and favorites are preferences and persist. */
+@Serializable data class TabViewState(@Transient val query: String = "", val category: String = "All", val sort: SortOption = SortOption.NEWEST, val filterFavorites: Boolean = false)
 /** What Orion installed: version, offered catalog version, per-file release date, Android lastUpdateTime, owning appId, disambiguated variantKey, and base APK size. */
 @Serializable data class InstalledBuild(
     val versionName: String,
