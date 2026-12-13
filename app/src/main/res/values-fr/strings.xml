@@ -91,8 +91,8 @@
     <string name="about_watched_every_rank_unlocked">%1$s consultés · tous les rangs débloqués</string>
     <string name="about_watched_more_to">%1$s consultés · encore %2$s avant %3$s</string>
     <string name="about_what_s_new">Nouveautés</string>
-    <string name="about_whoa_you_can_only_join_once">Oula ! Vous ne pouvez participer qu\'une fois toutes les 24 heures.</string>
-    <string name="about_wipe_restart">Tout effacer et redémarrer</string>
+    <string name="about_whoa_you_can_only_join_once">Ouah ! Vous ne pouvez vous inscrire qu\'une fois toutes les 24 heures.</string>
+    <string name="about_wipe_restart">Effacer &amp; Redémarrer</string>
     <string name="about_writing_to_global_ledger">Écriture dans le registre mondial</string>
     <string name="about_you_need_5_contributions_to_join">Il vous faut 5 contributions pour rejoindre le Panthéon !</string>
     <string name="about_you_re_in">Vous êtes des nôtres !</string>
@@ -127,11 +127,11 @@
     <string name="autoupdate_android_needs_you_to_confirm_installs">Android %1$s exige que vous confirmiez les installations. Le root ou Shizuku les rendent silencieuses.</string>
     <string name="autoupdate_apps_updated">%1$s applications mises à jour</string>
     <string name="autoupdate_download_could_not_start">Le téléchargement n\'a pas pu démarrer.</string>
-    <string name="autoupdate_download_failed_orion_retries_on_its">Échec du téléchargement. Orion réessaiera à son prochain passage.</string>
+    <string name="autoupdate_download_failed_orion_retries_on_its">Échec du téléchargement. Orion réessaiera lors de son prochain passage.</string>
     <string name="autoupdate_install_failed">L\'installation a échoué.</string>
     <string name="autoupdate_invalid_file_name">Nom de fichier invalide.</string>
     <string name="autoupdate_needs_you">%1$s a besoin de vous</string>
-    <string name="autoupdate_no_direct_apk_download_for_this">Aucun téléchargement APK direct pour cette application.</string>
+    <string name="autoupdate_no_direct_apk_download_for_this">Il n\'est pas possible de télécharger directement le fichier APK de cette application.</string>
     <string name="autoupdate_not_enough_storage_to_install">Espace de stockage insuffisant pour l\'installation.</string>
     <string name="autoupdate_orion_updates">Mises à jour d\'Orion</string>
     <string name="autoupdate_shizuku_is_not_running_so_the">Shizuku n\'est pas en cours d\'exécution, l\'installation silencieuse n\'a donc pas pu avoir lieu.</string>
@@ -139,7 +139,7 @@
     <string name="autoupdate_the_download_is_a_different_app">Le fichier téléchargé correspond à une autre application (%1$s), il n\'a donc pas été installé.</string>
     <string name="autoupdate_the_downloaded_file_is_not_a">Le fichier téléchargé n\'est pas un APK valide.</string>
     <string name="autoupdate_the_installed_version_is_newer_than">La version installée est plus récente que celle du catalogue.</string>
-    <string name="autoupdate_this_update_is_signed_by_a">Cette mise à jour est signée par un autre développeur que l\'application installée. Désinstallez d\'abord celle-ci pour passer à la nouvelle.</string>
+    <string name="autoupdate_this_update_is_signed_by_a">Cette mise à jour est signée par un développeur différent de celui de l\'application installée. Vous devez d\'abord la désinstaller pour pouvoir effectuer la mise à jour.</string>
     <string name="autoupdate_update_ready">Mise à jour de %1$s prête</string>
     <string name="autoupdate_updated">%1$s mis à jour</string>
     <string name="common_downloading">Téléchargement %1$s %%</string>
