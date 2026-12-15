@@ -168,6 +168,11 @@ fun identityExport(s: Settings, favorites: List<String>, now: Long, orbit: List<
         // restore keep the ad count while silently zeroing the Icon Collector and Dock Master badges.
         put("unlockProgress", json.encodeToJsonElement(s.unlockProgress)); s.unlockTarget?.let { put("unlockTarget", it) }
         put("dinoHighScore", s.dinoHighScore); put("gameXP", s.gameXP)
+        put("monthlyWrapped", json.encodeToJsonElement(s.monthlyWrapped))
+        put("wrappedSnapshotInitialized", s.wrappedSnapshotInitialized)
+        put("wrappedSnapshotBadges", json.encodeToJsonElement(s.wrappedSnapshotBadges))
+        put("wrappedLastPromptedMonth", s.wrappedLastPromptedMonth)
+        put("wrappedSeenMonths", json.encodeToJsonElement(s.wrappedSeenMonths))
         put("lastSubmissionTime", s.lastSubmissionTime); put("lastLeaderboardSubmissionTime", s.lastLeaderboardSubmissionTime)
         put("isLegend", s.isLegend); put("isContributor", s.isContributor); put("isDevUnlocked", s.isDevUnlocked)
         put("theme", s.theme); put("palette", s.palette); put("appFont", s.appFont); put("fontScale", jsNum(s.fontScale)); put("customFonts", json.encodeToJsonElement(s.customFonts)); put("customPalettes", json.encodeToJsonElement(s.customPalettes)); put("storeLayout", s.storeLayout)
@@ -282,6 +287,11 @@ fun mergeIdentity(d: JsonObject, c: Settings): Settings {
         defaultDock = d.or("defaultDock", c.defaultDock).coerceIn(1, 2),
         dock1Tabs = d.or("dock1Tabs", c.dock1Tabs),
         dock2Tabs = d.or("dock2Tabs", c.dock2Tabs),
+        monthlyWrapped = d.or("monthlyWrapped", c.monthlyWrapped),
+        wrappedSnapshotInitialized = d.or("wrappedSnapshotInitialized", c.wrappedSnapshotInitialized),
+        wrappedSnapshotBadges = d.or("wrappedSnapshotBadges", c.wrappedSnapshotBadges),
+        wrappedLastPromptedMonth = d.or("wrappedLastPromptedMonth", c.wrappedLastPromptedMonth),
+        wrappedSeenMonths = d.or("wrappedSeenMonths", c.wrappedSeenMonths),
     )
 }
 
@@ -292,7 +302,16 @@ fun mergeIdentity(d: JsonObject, c: Settings): Settings {
 fun webSettingsImport(raw: String, c: Settings): Settings {
     val st = runCatching { json.parseToJsonElement(raw).jsonObject["state"]?.jsonObject }.getOrNull() ?: return c
     return runCatching { json.decodeFromJsonElement<Settings>(st) }
-        .map { it.copy(unlockProgress = c.unlockProgress, unlockTarget = c.unlockTarget, dinoHighScore = maxOf(it.dinoHighScore, c.dinoHighScore), gameXP = maxOf(it.gameXP, c.gameXP)) }
+        .map {
+            it.copy(
+                unlockProgress = c.unlockProgress, unlockTarget = c.unlockTarget, dinoHighScore = maxOf(it.dinoHighScore, c.dinoHighScore), gameXP = maxOf(it.gameXP, c.gameXP),
+                monthlyWrapped = it.monthlyWrapped.ifEmpty { c.monthlyWrapped },
+                wrappedSnapshotInitialized = it.wrappedSnapshotInitialized || c.wrappedSnapshotInitialized,
+                wrappedSnapshotBadges = (it.wrappedSnapshotBadges + c.wrappedSnapshotBadges).distinct(),
+                wrappedLastPromptedMonth = it.wrappedLastPromptedMonth.ifBlank { c.wrappedLastPromptedMonth },
+                wrappedSeenMonths = (it.wrappedSeenMonths + c.wrappedSeenMonths).distinct(),
+            )
+        }
         .getOrElse { mergeIdentity(st, c) }
         .let { if (it.includePreReleases && it.stableOnly) it.copy(stableOnly = false) else it }
 }
@@ -925,6 +944,14 @@ fun SettingsScreen(vm: MainViewModel) {
                             })
                         }
                         DevConfigEditor(vm, s)
+                        Section(stringResource(R.string.settings_developer_options)) {
+                            SRow(Sym.Swipe, stringResource(R.string.settings_replay_dock_coach), stringResource(R.string.settings_replay_dock_coach_desc), onClick = {
+                                vm.haptic(H.MEDIUM); vm.dockCoach = true; vm.close(Overlay.SETTINGS)
+                            }) { Chevron() }
+                            Toggle(Sym.AutoAwesome, stringResource(R.string.settings_wrapped_always_visible), stringResource(R.string.settings_wrapped_always_visible_desc), s.wrappedAlwaysVisible) {
+                                vm.set { it.copy(wrappedAlwaysVisible = !it.wrappedAlwaysVisible) }
+                            }
+                        }
                         DevTools(vm)
                     }
                 }
@@ -1486,7 +1513,7 @@ fun DownloadsSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDism
                 }
             }
             if (silent && ready > 1) item("cta-install-all") { CtaButton(stringResource(R.string.settings_install_all, ready), vm::batchInstall, Modifier.padding(top = 12.dp), Sym.Bolt) }
-            else if (updates.size > 1) item("cta-update-all") { CtaButton(stringResource(R.string.settings_update_all, updates.size), { vm.haptic(H.MEDIUM); updates.filter { it.installsHere() }.forEach { vm.download(it) } }, Modifier.padding(top = 12.dp), Sym.SystemUpdate, tonal = true) }
+            else if (updates.size > 1) item("cta-update-all") { CtaButton(stringResource(R.string.settings_update_all, updates.size), { vm.updateAllNow(updates) }, Modifier.padding(top = 12.dp), Sym.SystemUpdate, tonal = true) }
             item("queue-tip") {
                 Text(stringResource(TIPS.getValue("queue")), Modifier.fillMaxWidth().padding(top = 12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)

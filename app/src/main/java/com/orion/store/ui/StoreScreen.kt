@@ -626,8 +626,7 @@ private fun UpdateDeck(
             vm.haptic(H.MEDIUM)
             if (onUpdateAll != null) onUpdateAll()
             else {
-                val targetList = vm.storeUpdatesFor(c.apps.firstOrNull()?.platform ?: vm.tab.targetPlatform())
-                targetList.filter { it.installsHere() && it.id !in d.activeDownloads && it.id !in d.readyToInstall }.forEach { vm.download(it) }
+                vm.updateAllNow(vm.storeUpdatesFor(c.apps.firstOrNull()?.platform ?: vm.tab.targetPlatform()))
             }
         },
             shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text(stringResource(R.string.store_update_all)) }

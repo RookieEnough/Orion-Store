@@ -206,6 +206,7 @@ private val CHAPTERS = listOf(
         Feature(Sym.Category, R.string.guide_collection_badges, R.string.guide_unlock_both_locked_icons_for_icon),
         Feature(Sym.MilitaryTech, R.string.community_badge_archive, R.string.guide_every_badge_you_can_earn_how, { profileClick("badges", 0) }),
         Feature(Sym.QueryStats, R.string.guide_stats, R.string.guide_favorites_downloads_xp_and_rank_counting, { openProfileStats() }),
+        Feature(Sym.AutoAwesome, R.string.wrapped_title, R.string.guide_wrapped_desc, { openWrapped() }),
     )),
     Chapter("play", R.string.guide_play_and_compete, R.string.guide_missions_a_mini_game_and_a, Sym.SportsEsports, Color(0xFF14B8A6), MaterialShapes.SoftBurst, listOf(
         Feature(Sym.Swords, R.string.about_fuel_the_code, R.string.guide_an_optional_quest_across_two_chapters, { open(Overlay.AD_DONATION) }),

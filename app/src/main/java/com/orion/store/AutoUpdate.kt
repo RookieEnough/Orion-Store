@@ -167,13 +167,23 @@ object AutoUpdate {
         if (actual == null) { f.delete(); return result(false, ctx.getString(R.string.autoupdate_the_downloaded_file_is_not_a)) }
         if (pkg.isNotEmpty() && actual != pkg) { f.delete(); return result(false, ctx.getString(R.string.autoupdate_the_download_is_a_different_app, actual)) }
         val now = System.currentTimeMillis()
+        var recordedDownload = false
+        var newInLibrary = false
         Store.data.update { cur ->
             val prev = cur.readyToInstall[app.id]
-            val base = if (prev == name) cur else {
+            val base = if (prev == name) {
+                recordedDownload = false
+                cur
+            } else {
+                recordedDownload = true
+                newInLibrary = app.id !in cur.appLibrary
                 prev?.let { Downloads.file(it)?.delete() }
                 cur.completeDownload(app.id, name, now)
             }
             base.copy(downloadTargets = base.downloadTargets + (app.id to dlMeta))
+        }
+        if (recordedDownload) {
+            Store.settings.update { it.recordMonthlyDownload(app.id, newInLibrary, now) }
         }
         if (!s.autoInstall) { notifyReady(ctx, app, name); return null }
 

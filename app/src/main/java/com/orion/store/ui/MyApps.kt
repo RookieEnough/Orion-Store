@@ -164,7 +164,7 @@ fun MyAppsTab(vm: MainViewModel, padding: PaddingValues) {
             Box(Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = padding.calculateBottomPadding())) {
                     if (filter == MyAppsFilter.UPDATES && pending.isNotEmpty()) item {
-                        CtaButton(stringResource(R.string.myapps_update_all, pending.size), { vm.haptic(H.MEDIUM); pending.forEach { vm.download(it.app) } }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Sym.SystemUpdate)
+                        CtaButton(stringResource(R.string.myapps_update_all, pending.size), { vm.updateAllNow(pending.map { it.app }) }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Sym.SystemUpdate)
                     }
                     if (vm.loading) item("loading") { StoreSkeleton(false) }
                     else if (shown.isEmpty()) item {

@@ -193,7 +193,7 @@ object Defaults {
         ".edge", ".experimental", ".unstable",
     )
     val FONTS = listOf(
-        "spaceGrotesk" to "Space Grotesk", "inter" to "Inter", "poppins" to "Poppins", "manrope" to "Manrope", "outfit" to "Outfit",
+        "spaceGrotesk" to "Space Grotesk", "googleSansFlex" to "Google Sans Flex", "inter" to "Inter", "poppins" to "Poppins", "manrope" to "Manrope", "outfit" to "Outfit",
         "dmSans" to "DM Sans", "plusJakartaSans" to "Plus Jakarta Sans", "rubik" to "Rubik", "nunitoSans" to "Nunito Sans",
         "publicSans" to "Public Sans", "systemDefault" to "System Default",
     )

@@ -190,21 +190,21 @@ class Batch285Test {
     @Test fun doubleDockKeepsDevLockedToDock1AndRoundTripsBackup() {
         val base = Settings()
         val (d1, d2) = base.resolvedDocks()
-        assertEquals(listOf("android", "pc", "tv", "orbit", "myapps", "about"), d1)
-        assertEquals(listOf("shizu", "magisk"), d2)
+        assertEquals(listOf("android", "pc", "tv", "about"), d1)
+        assertEquals(setOf("orbit", "myapps", "shizu", "magisk"), d2.toSet())
 
         // Dev tab ("about") is strictly locked to Dock 1 and cannot be hidden or moved
         assertEquals(base, base.moveTabToDock("about", 2))
         assertEquals(base, base.toggleHiddenTab("about"))
 
         // Moving categories between docks keeps "about" anchored at the end of Dock 1
-        val moved = base.moveTabToDock("orbit", 2).moveTabToDock("shizu", 1)
+        val moved = base.moveTabToDock("shizu", 1)
         val (m1, m2) = moved.resolvedDocks()
         assertEquals("about", m1.last())
         assertTrue("shizu" in m1)
-        assertFalse("orbit" in m1)
-        assertEquals(listOf("magisk", "orbit"), m2)
-
+        assertTrue("orbit" in m2)
+        assertFalse("myapps" in m1)
+        assertEquals(setOf("orbit", "myapps", "magisk"), m2.toSet())
         val hiddenDock2 = moved.copy(dock2Enabled = false, defaultDock = 2)
         val restored = identityImport(identityExport(hiddenDock2, emptyList(), 888_000L), Settings()).settings
         assertFalse(restored.dock2Enabled)
@@ -214,7 +214,7 @@ class Batch285Test {
 
         // Default startup dock opens Dock 2's first visible tab & dock index 1 when enabled
         val dock2Default = base.copy(dock2Enabled = true, defaultDock = 2)
-        assertEquals(Tab.SHIZU to 1, startupDestination(dock2Default, isTv = false))
+        assertEquals(Tab.ORBIT to 1, startupDestination(dock2Default, isTv = false))
         assertEquals(Tab.ANDROID to 0, startupDestination(base, isTv = false))
     }
 
@@ -636,5 +636,56 @@ class Batch285Test {
         assertEquals("gold", merged.unlockTarget)
         assertEquals(77L, merged.dinoHighScore)
         assertEquals(5L, merged.gameXP)
+    }
+
+    @Test fun identityExportPreservesMonthlyWrappedHistory() {
+        val nov = 1_794_750_000_000L // Nov 2026
+        val s = Settings()
+            .ensureWrappedBaseline()
+            .incrementAdWatch(nov)
+            .recordMonthlyDownload("app1", true, nov)
+            .registerSubmission(nov)
+            .registerChangeRequest(nov)
+            .unlockBadge("Dino Rookie", nov)
+            .markWrappedSeen(yearMonthKey(nov))
+        val restored = identityImport(identityExport(s, emptyList(), nov + 5000L, emptyList()), Settings()).settings
+        assertEquals(s.monthlyWrapped, restored.monthlyWrapped)
+        assertEquals(s.wrappedSeenMonths, restored.wrappedSeenMonths)
+        assertEquals(s.wrappedSnapshotInitialized, restored.wrappedSnapshotInitialized)
+    }
+
+    @Test fun wrappedStringsFormatCleanlyInDefaultLocale() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val summary = app.getString(R.string.community_wrapped_summary, "Nov 2026", 480, 4)
+        assertTrue(summary.contains("Nov 2026"))
+        assertTrue(summary.contains("480"))
+        val share = app.getString(R.string.wrapped_share_text, "November 2026", 480, 5, 4, 1, 2, 3)
+        assertTrue(share.contains("November 2026"))
+        assertTrue(share.contains("480 XP"))
+    }
+
+    @Test fun saveWrappedShareCardPngScalesAndWritesUnderCache() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        listOf(
+            Triple("2026-11", 360 to 640, 1080 to 1920),
+            Triple("2026-12", 360 to 450, 1080 to 1350),
+            Triple("2027-01", 360 to 360, 1080 to 1080),
+        ).forEach { (month, srcSize, expected) ->
+            val raw = android.graphics.Bitmap.createBitmap(srcSize.first, srcSize.second, android.graphics.Bitmap.Config.ARGB_8888)
+            val out = com.orion.store.ui.saveWrappedShareCardPng(app, raw, month)
+            assertTrue(out.exists())
+            assertTrue(out.length() > 0)
+            assertTrue(out.absolutePath.contains("wrapped_share"))
+            val decoded = android.graphics.BitmapFactory.decodeFile(out.absolutePath)
+            assertEquals(expected.first, decoded.width)
+            assertEquals(expected.second, decoded.height)
+        }
+        // Each export is its own file so a share sheet still reading the previous one keeps working; only exports older than
+        // an hour are cleaned up, so all three written just now must still be there.
+        val shareDir = java.io.File(app.cacheDir, "wrapped_share")
+        val names = shareDir.list()?.toList().orEmpty()
+        assertEquals(3, names.size)
+        assertTrue(names.all { it.startsWith("orion_wrapped_2026-11_") || it.startsWith("orion_wrapped_2026-12_") || it.startsWith("orion_wrapped_2027-01_") })
+        assertTrue(names.all { it.endsWith(".png") })
     }
 }

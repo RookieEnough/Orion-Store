@@ -84,8 +84,17 @@ object CatalogProcessor {
     private val ALPHA_STREAM = Regex("""(?:^|[^a-z]|(?<=\d))(?:alpha|canary|debug)\d*(?:$|[^a-z])""")
     private val BETA_STREAM = Regex("""(?:^|[^a-z]|(?<=\d))(?:beta|preview|prerelease|pre[-._]?release|rc|dev|pre)\d*(?:$|[^a-z])""")
 
-    fun detectStream(file: String, tag: String, prerelease: Boolean, title: String = ""): String {
+    /** Which channel a release belongs to. [flagAuthoritative] means the host carries a real pre-release flag: the
+     *  developer marked the release, so that decision wins over words like "beta" in the title (#330 — Flambo's
+     *  "First Beta" is marked Latest and was hidden from Stable). Without such a flag the name is the only signal. */
+    fun detectStream(file: String, tag: String, prerelease: Boolean, title: String = "", flagAuthoritative: Boolean = false): String {
         val t = "$file $tag $title".lowercase()
+        if (flagAuthoritative) return when {
+            !prerelease -> "Stable"
+            NIGHTLY_STREAM.containsMatchIn(t) -> "Nightly"
+            ALPHA_STREAM.containsMatchIn(t) -> "Alpha"
+            else -> "Beta"
+        }
         return when {
             NIGHTLY_STREAM.containsMatchIn(t) -> "Nightly"
             ALPHA_STREAM.containsMatchIn(t) -> "Alpha"
@@ -402,12 +411,15 @@ object CatalogProcessor {
         if (existing == null || existing.availableVersions.isEmpty()) return fresh
         if (fresh.availableVersions.isEmpty()) return carryVersions(listOf(fresh), listOf(existing)).first()
         var changed = false
-        val merged = STREAMS.mapNotNull { st ->
-            val f = fresh.availableVersions.filter { it.type == st }.sortedWith(::compareReleases).firstOrNull()
-            val e = existing.availableVersions.filter { it.type == st }.sortedWith(::compareReleases).firstOrNull()
+        // Whole stream lists are carried: a shard that arrives with no release for a stream inherits the existing
+        // history, and a newer fresh list keeps its own instead of being collapsed to one entry per stream, which is
+        // what made rollbacks to older stable builds impossible (#338).
+        val merged = STREAMS.flatMap { st ->
+            val f = fresh.availableVersions.filter { it.type == st }.sortedWith(::compareReleases)
+            val e = existing.availableVersions.filter { it.type == st }.sortedWith(::compareReleases)
             when {
-                f == null && e != null -> { changed = true; e }
-                f != null && e != null && compareReleases(e, f) < 0 -> { changed = true; e }
+                f.isEmpty() && e.isNotEmpty() -> { changed = true; e }
+                f.isNotEmpty() && e.isNotEmpty() && compareReleases(e.first(), f.first()) < 0 -> { changed = true; e }
                 else -> f
             }
         }
@@ -599,7 +611,7 @@ object CatalogProcessor {
             val assets = if (kw == null) cands else matchKeywordRelaxed(kw, cands, r)
             if (assets.isEmpty()) return@mapNotNull null
             val streamAsset = assets.firstOrNull { "debug" !in it.first.lowercase() }?.first ?: assets[0].first
-            val stream = r.channel ?: detectStream(streamAsset, r.tag, r.prerelease, r.name)
+            val stream = r.channel ?: detectStream(streamAsset, r.tag, r.prerelease, r.name, flagAuthoritative = true)
             val tagV = r.tag.takeIf { it.lowercase() !in setOf("latest", "all") }?.let(::extractVersion)
             val fileV = extractVersion(assets[0].first)
             // A usable tag version (2+ numeric parts) outranks the asset filename: a misnamed file
@@ -624,7 +636,7 @@ object CatalogProcessor {
                     }.sortedWith(compareBy({ ARCH_ORDER[it.arch] ?: 6 }, { flavorRank(it.name) }, { if (X86_NAME.containsMatchIn(it.name) || X64_NAME.containsMatchIn(it.name)) 1 else 0 }))
             } else emptyList()
             val optDate = variants.fold(r.date) { acc, v -> maxIsoDate(acc, v.date) }
-            VersionOption(stream, ver, optDate, variants, r.tag, notes = r.notes?.let(::cleanNotes)?.take(2000).orEmpty(), id = r.id, secondaryVariants = secondary)
+            VersionOption(stream, ver, optDate, variants, r.tag, notes = r.notes?.let(::cleanNotes)?.let(::clipNotes).orEmpty(), id = r.id, secondaryVariants = secondary)
         }
         if (versions.isEmpty()) return app
         val latest = STREAMS.mapNotNull { st ->
@@ -643,7 +655,7 @@ object CatalogProcessor {
         val notes = if (shownRelease != null) shownRelease.notes?.takeIf { n -> n.isNotBlank() }
             else releases.firstNotNullOfOrNull { it.notes?.takeIf { n -> n.isNotBlank() } } ?: app.releaseNotes
         return app.copy(version = def.version, latestVersion = def.version, downloadUrl = v0?.url?.ifEmpty { null } ?: "#", variants = def.variants,
-            availableVersions = latest, size = v0?.size?.takeIf { it > 0L }?.let(::formatSize) ?: app.size, downloadCount = counted ?: app.downloadCount,
+            availableVersions = versions.sortedWith(::compareReleases), size = v0?.size?.takeIf { it > 0L }?.let(::formatSize) ?: app.size, downloadCount = counted ?: app.downloadCount,
             releaseNotes = notes)
     }
     // endregion

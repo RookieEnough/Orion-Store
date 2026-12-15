@@ -248,13 +248,7 @@ fun RelayTab(vm: MainViewModel, padding: PaddingValues) {
                                     }
                                 },
                                 onShowAll = { expandedView = null; viewAllMode = null; showAllSorted = true },
-                                onUpdateAll = {
-                                    updateItems.forEach { updApp ->
-                                        if (updApp.id !in d.activeDownloads && updApp.id !in d.readyToInstall) {
-                                            summaryById[updApp.id]?.let(vm::downloadRelay) ?: vm.download(updApp)
-                                        }
-                                    }
-                                },
+                                onUpdateAll = { vm.updateAllNow(updateItems) },
                             )
                         }
                     }

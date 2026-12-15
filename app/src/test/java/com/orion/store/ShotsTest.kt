@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
@@ -255,6 +256,61 @@ class ShotsTest {
             )
             vm.navTo(Tab.MAGISK)
         }
+        shot("wrappedcover") {
+            seedSampleWrapped(vm)
+        }
+        shot("wrappedxp") {
+            vm.doubleDockPrompt = false
+            rule.onAllNodesWithText("Open recap").onFirst().performClick()
+        }
+        shot("wrappedads") {
+            vm.doubleDockPrompt = false
+            rule.onAllNodesWithContentDescription("Next").onFirst().performClick()
+        }
+        shot("wrappeddl") {
+            vm.doubleDockPrompt = false
+            rule.onAllNodesWithContentDescription("Next").onFirst().performClick()
+        }
+        shot("wrappedsubmitted") {
+            vm.doubleDockPrompt = false
+            rule.onAllNodesWithContentDescription("Next").onFirst().performClick()
+        }
+        shot("wrappedchanges") {
+            vm.doubleDockPrompt = false
+            rule.onAllNodesWithContentDescription("Next").onFirst().performClick()
+        }
+        shot("wrappedbadges") {
+            vm.doubleDockPrompt = false
+            rule.onAllNodesWithContentDescription("Next").onFirst().performClick()
+        }
+        shot("wrappedfinale") {
+            vm.doubleDockPrompt = false
+            rule.onAllNodesWithContentDescription("Final recap").onFirst().performClick()
+        }
+        shot("wrappeddark") {
+            vm.doubleDockPrompt = false
+            vm.set { it.copy(theme = "dark", palette = "ocean") }
+        }
+        shot("wrappedshare_story") {
+            vm.doubleDockPrompt = false
+            vm.set { it.copy(theme = "light", palette = "orion") }
+            pump(600)
+            rule.onAllNodesWithText("Share").onFirst().performClick()
+        }
+        shot("wrappedshare_feed") {
+            vm.doubleDockPrompt = false
+            rule.onAllNodesWithText("4:5").onFirst().performClick()
+            pump(400)
+            rule.onAllNodesWithText("Sunset").onFirst().performClick()
+        }
+        shot("wrappedshare_square") {
+            vm.doubleDockPrompt = false
+            rule.onAllNodesWithText("1:1").onFirst().performClick()
+        }
+        shot("wrappedshare_dark") {
+            vm.doubleDockPrompt = false
+            rule.onAllNodesWithContentDescription("Dark").onFirst().performClick()
+        }
     }
 
     /** Small phone with a bigger font, like budget HiOS phones: -Pshots=smallcompact */
@@ -271,5 +327,62 @@ class ShotsTest {
         assumeTrue("tvland" in want)
         val vm = boot()
         vm.navTo(Tab.TV); pump(3500); captureScreenRoboImage("build/shots/tvland.png", roborazziOptions = opts)
+    }
+
+    /** Small phone with scaled font inside Share Card Studio (1:1): -Pshots=wrappedsmall */
+    @Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi", fontScale = 1.15f)
+    @Test fun wrappedsmall() {
+        assumeTrue("wrappedsmall" in want)
+        val vm = boot()
+        seedSampleWrapped(vm); pump(1000)
+        rule.onAllNodesWithText("Open recap").onFirst().performClick(); pump(1200)
+        rule.onAllNodesWithText("Jump to summary").onFirst().performClick(); pump(1500)
+        rule.onAllNodesWithText("Share").onFirst().performClick(); pump(1500)
+        rule.onAllNodesWithText("1:1").onFirst().performClick(); pump(1200)
+        captureScreenRoboImage("build/shots/wrappedsmall.png", roborazziOptions = opts)
+    }
+
+    /** Tablet / landscape split workspace for Share Card Studio: -Pshots=wrappedshare_land */
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-land-xhdpi")
+    @Test fun wrappedshare_land() {
+        assumeTrue("wrappedshare_land" in want)
+        val vm = boot()
+        seedSampleWrapped(vm); pump(1000)
+        rule.onAllNodesWithText("Open recap").onFirst().performClick(); pump(1200)
+        rule.onAllNodesWithText("Jump to summary").onFirst().performClick(); pump(1500)
+        rule.onAllNodesWithText("Share").onFirst().performClick(); pump(1500)
+        captureScreenRoboImage("build/shots/wrappedshare_land.png", roborazziOptions = opts)
+    }
+
+    private fun seedSampleWrapped(vm: MainViewModel) {
+        vm.overlays.clear(); vm.tour = false
+        vm.doubleDockPrompt = false; vm.welcomeOpen = false; vm.verifierPrompt = false; vm.guidePrompt = false
+        val apps = vm.allApps().take(4).map { it.id }
+        val month = com.orion.store.data.yearMonthKey(System.currentTimeMillis())
+        val prev = com.orion.store.data.previousMonthKey(month) ?: month
+        vm.set {
+            it.copy(
+                theme = "light",
+                palette = "midnight",
+                userProfile = com.orion.store.data.UserProfile("NovaPilot", "nova", ""),
+                adWatchCount = 26,
+                dinoHighScore = 320,
+                unlockedBadges = listOf("Dino Rookie", "Bronze Wings"),
+                monthlyWrapped = mapOf(
+                    prev to com.orion.store.data.MonthlyWrappedStats(
+                        month = prev,
+                        xpEarned = 840L,
+                        adsWatched = 7,
+                        appsDownloaded = apps.size,
+                        downloadedAppIds = apps,
+                        appsSubmitted = 1,
+                        appChangesSubmitted = 2,
+                        unlockedBadges = listOf("Backer", "Supernova", "Dino Rookie", "Bronze Wings"),
+                    ),
+                ),
+            )
+        }
+        pump(600)
+        vm.openWrapped(prev)
     }
 }

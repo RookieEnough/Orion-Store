@@ -2889,13 +2889,15 @@ class LogicTest {
 
         // Highest version (21.30.216) remains selected with its preserved Dec 03 date (not overwritten to Nov 28)
         assertEquals("21.30.216", ytItem.version)
-        assertTrue(ytItem.availableVersions.single().date.startsWith("2026-12-03"))
+        assertTrue(ytItem.availableVersions.first { it.displayVersion() == "21.30.216" }.date.startsWith("2026-12-03"))
         assertEquals(144_452_459L, ytItem.variants.single().size)
+        // #338: the older stable build is kept as a rollback target instead of being collapsed away
+        assertTrue(ytItem.availableVersions.any { it.displayVersion() == "21.23.492" })
 
         // YT Music keeps both arch APKs grouped with Dec 06 date
         assertEquals("9.35.54", musicItem.version)
         assertEquals(2, musicItem.variants.size)
-        assertTrue(musicItem.availableVersions.single().date.startsWith("2026-12-06"))
+        assertTrue(musicItem.availableVersions.first().date.startsWith("2026-12-06"))
 
         // Existing install from Dec 01 MUST still see updates after upstream sync
         val settings = Settings(
@@ -3068,6 +3070,136 @@ class LogicTest {
         assertTrue(hasAvailableUpdateForSettings(messenger, verified))
     }
 
+    @Test fun developerFlagBeatsBetaInTheReleaseName() {
+        // #330 Flambo: tag v2.0.0-beta.1 and title "First Beta", but GitHub marks the release Latest (not pre-release).
+        assertEquals("Stable", CatalogProcessor.detectStream("flambo.apk", "v2.0.0-beta.1", false, "Flambo 2.0 — First Beta", flagAuthoritative = true))
+        // The same release marked pre-release stays Beta
+        assertEquals("Beta", CatalogProcessor.detectStream("flambo.apk", "v2.0.0-beta.1", true, "Flambo 2.0 — First Beta", flagAuthoritative = true))
+        // Sources without such a flag keep the name-based fallback, which is what protects Stable users there
+        assertEquals("Beta", CatalogProcessor.detectStream("flambo.apk", "v2.0.0-beta.1", false, "Flambo 2.0 — First Beta"))
+    }
+
+    @Test fun shardRefreshKeepsTheWholeReleaseHistory() {
+        // #338: stable history collapsed to one entry per stream, so rolling back to an older stable was impossible.
+        fun stable(v: String, date: String) = VersionOption("Stable", v, date, listOf(AppVariant("Universal", "https://x/$v.apk", 1L, "a.apk")), tag = "v$v")
+        val existing = AppItem(id = "app", name = "App", availableVersions = listOf(stable("2.0.0", "2026-12-01T00:00:00Z"), stable("1.0.0", "2026-06-01T00:00:00Z")))
+        val fresh = AppItem(id = "app", name = "App", availableVersions = listOf(stable("3.0.0", "2026-12-10T00:00:00Z"), stable("2.5.0", "2026-12-05T00:00:00Z")))
+        val merged = CatalogProcessor.preserveFresherStreams(fresh, existing)
+        assertEquals(listOf("3.0.0", "2.5.0"), merged.availableVersions.map { it.displayVersion() })
+        // A shard with no stable at all inherits the existing history instead of losing it
+        val empty = AppItem(id = "app", name = "App", availableVersions = listOf(VersionOption("Beta", "4.0.0-beta.1", "2026-12-11T00:00:00Z", listOf(AppVariant("Universal", "https://x/b.apk", 1L, "b.apk")), tag = "v4")))
+        val carried = CatalogProcessor.preserveFresherStreams(empty, existing)
+        assertTrue(carried.availableVersions.count { it.type == "Stable" } == 2)
+    }
+
+    @Test fun anAppUpdatedElsewhereIsNotOfferedItsOwnVersion() {
+        // #336: Komi Store (or the app itself) updated it; Orion still had the old version recorded and offered the update.
+        val app = AppItem(id = "app", name = "App", packageName = "com.example.app", latestVersion = "2.0.0",
+            availableVersions = listOf(VersionOption("Stable", "2.0.0", "2026-12-01T00:00:00Z", listOf(AppVariant("Universal", "https://x/2.apk", 1L, "a.apk")), tag = "v2.0.0")))
+        val live = mapOf("com.example.app" to PkgInfo(installed = true, version = "2.0.0", versionCode = 2L, lastUpdateTime = 1_000L, baseApkSize = 1L, isSplit = false))
+        // Recorded version is stale (1.0.0) but the phone already runs 2.0.0
+        val s = Settings(installedVersions = mapOf("app" to "1.0.0"))
+        assertFalse(hasAvailableUpdateForSettings(app, s, installedPkgs = live))
+        // Without the live answer the stale record means nothing to offer against, either way it must not loop
+        assertFalse(hasAvailableUpdateForSettings(app, s, installedOverride = "2.0.0"))
+    }
+    @Test fun orbitAndMyAppsLiveInTheSecondDockByDefault() {
+        val (d1, d2) = Settings().resolvedDocks()
+        assertEquals(listOf("android", "pc", "tv", "about"), d1)
+        assertTrue("orbit" in d2)
+        assertTrue("myapps" in d2)
+        assertTrue("shizu" in d2 && "magisk" in d2)
+        // Anyone who already arranged their docks keeps that arrangement, and unassigned tabs still land in their default dock
+        val (c1, c2) = Settings(dock1Tabs = listOf("orbit", "android"), dock2Tabs = listOf("myapps")).resolvedDocks()
+        assertTrue("orbit" in c1)
+        assertTrue("myapps" in c2 && "shizu" in c2 && "magisk" in c2)
+        assertTrue("pc" in c1 && "tv" in c1)
+    }
+    @Test fun tilesMatchWhatTheUpdatesLaneOffers() {
+        // #309: a tile used to wear an Update pill for what the lane would never offer (ignored, hidden, track-only, other store).
+        val now = 1_700_000_000_000L
+        val app = AppItem(id = "app1", name = "App One", packageName = "com.example.one", latestVersion = "2.0.0")
+        val ignored = Settings(
+            installedVersions = mapOf("app1" to "1.0.0"),
+            ignoredUpdates = mapOf("app1" to IgnoredUpdate(type = "never", version = "2.0.0", timestamp = now)),
+        )
+        assertTrue(availableUpdates(listOf(app), ignored, now).isEmpty())
+        assertEquals(com.orion.store.ui.CardState.INSTALLED, com.orion.store.ui.cardStateOf(app, ignored, com.orion.store.data.DataState(), emptyMap(), now = now).first)
+        val hidden = Settings(installedVersions = mapOf("app1" to "1.0.0"), hiddenApps = setOf("app1"))
+        assertTrue(availableUpdates(listOf(app), hidden, now).isEmpty())
+        assertEquals(com.orion.store.ui.CardState.INSTALLED, com.orion.store.ui.cardStateOf(app, hidden, com.orion.store.data.DataState(), emptyMap(), now = now).first)
+        val trackOnly = app.copy(tags = listOf(TRACK_ONLY_TAG))
+        assertEquals(com.orion.store.ui.CardState.INSTALLED, com.orion.store.ui.cardStateOf(trackOnly, Settings(installedVersions = mapOf("app1" to "1.0.0")), com.orion.store.data.DataState(), emptyMap(), now = now).first)
+        // A normal managed install still shows the update
+        val managed = Settings(installedVersions = mapOf("app1" to "1.0.0"))
+        assertEquals(1, availableUpdates(listOf(app), managed, now).size)
+        assertEquals(com.orion.store.ui.CardState.UPDATE, com.orion.store.ui.cardStateOf(app, managed, com.orion.store.data.DataState(), emptyMap(), now = now).first)
+    }
+
+    @Test fun longNotesClipAtAWholeLine() {
+        val line = "• Added a high-performance Kotlin app drawer with icon packs"
+        val md = List(60) { line }.joinToString("\n")
+        val out = clipNotes(md, 2000)
+        assertTrue(out.length <= 2001)
+        assertTrue(out.endsWith("…"))
+        assertTrue(out.removeSuffix("…").lines().all { it == line })
+        assertEquals("short", clipNotes("short", 2000))
+        // No trailing whitespace left where the cut landed
+        assertFalse(out.removeSuffix("…").endsWith(" "))
+    }
+
+    @Test fun aRenamedPackageWarnsBeforeInstallingASecondApp() {
+        // #332: package renamed upstream: Android installs beside the app instead of updating it.
+        val installed = setOf("com.example.old")
+        assertEquals("com.example.old", packageInstallsSideBySide("com.example.new", listOf("com.example.old"), { it in installed }))
+        // The APK's package is the installed one: a normal update
+        assertNull(packageInstallsSideBySide("com.example.old", listOf("com.example.old"), { it in installed }))
+        // Nothing installed yet: a fresh install, no warning
+        assertNull(packageInstallsSideBySide("com.example.new", listOf("com.example.new"), { false }))
+        // A channel build of the same app is tracked on purpose: no warning even when only the stable package is installed
+        assertNull(packageInstallsSideBySide("com.lagradost.cloudstream3.prerelease", listOf("com.lagradost.cloudstream3"), { it == "com.lagradost.cloudstream3" }))
+        // A genuinely different id is still reported
+        assertEquals("com.bytehamster.flowitgame", packageInstallsSideBySide("com.bytehamster.flowit", listOf("com.bytehamster.flowitgame"), { it == "com.bytehamster.flowitgame" }))        // Channel build: the APK package is itself installed, so this is an ordinary update
+        assertNull(packageInstallsSideBySide("com.example.new", listOf("com.example.new", "com.example.old"), { it == "com.example.new" }))
+    }
+    @Test fun updateAllInstallsWhatIsAlreadyDownloaded() {
+        // Reported: three updates were downloaded, then "Update all" did nothing because the old code filtered out anything
+        // already in readyToInstall and only downloaded the rest.
+        fun app(id: String, pkg: String) = AppItem(id = id, name = id, packageName = pkg)
+        val yt = app("youtube-revanced", "app.morphe.android.youtube")
+        val music = app("yt-music-revanced", "app.morphe.android.apps.youtube.music")
+        val microg = app("microg", "app.revanced.android.gms")
+        val plan = planUpdateAll(listOf(yt, music, microg), readyIds = listOf(yt.id, music.id, microg.id), downloadingIds = emptyList())
+        assertEquals(listOf("youtube-revanced", "yt-music-revanced", "microg"), plan.install.map { it.id })
+        assertTrue(plan.download.isEmpty())
+        // Not downloaded yet: they go to the download side, and anything already downloading is left alone
+        val mixed = planUpdateAll(listOf(yt, music, microg), readyIds = listOf(music.id), downloadingIds = listOf(microg.id))
+        assertEquals(listOf("yt-music-revanced"), mixed.install.map { it.id })
+        assertEquals(listOf("youtube-revanced"), mixed.download.map { it.id })
+        // Duplicate entries from a merged listing cannot queue the same app twice
+        val dupe = planUpdateAll(listOf(yt, yt.copy(name = "dupe")), readyIds = listOf(yt.id), downloadingIds = emptyList())
+        assertEquals(1, dupe.install.size)
+    }
+    @Test fun onlyThisUserAppliesEvenWithPerInstallOptions() {
+        assertEquals(listOf("currentuser"), effectiveInstallOptions(null, true))
+        assertEquals(listOf("grant", "currentuser"), effectiveInstallOptions(listOf("grant"), true))
+        assertEquals(listOf("grant"), effectiveInstallOptions(listOf("grant"), false))
+        assertEquals(emptyList<String>(), effectiveInstallOptions(null, false))
+        assertTrue(installArgs(effectiveInstallOptions(listOf("grant"), true), 35, "").contains("--user current"))
+    }
+
+    @Test fun submissionFormFindsAnExistingCatalogEntry() {
+        val catalog = listOf(
+            AppItem(id = "playbridge", name = "PlayBridge", packageName = "com.playbridge", githubRepo = "someone/PlayBridge", platform = "Android"),
+            AppItem(id = "auramusic", name = "AuraMusic", packageName = "com.auramusic.app", githubRepo = "other/AuraMusic", platform = "Android"),
+        )
+        assertEquals(listOf("playbridge"), catalogEntriesMatching(catalog, "someone/PlayBridge", null).map { it.id })
+        assertEquals(listOf("playbridge"), catalogEntriesMatching(catalog, "/someone/PlayBridge/", "com.unrelated").map { it.id })
+        assertEquals(listOf("auramusic"), catalogEntriesMatching(catalog, "other/typo", "com.auramusic.app").map { it.id })
+        assertEquals(emptyList<AppItem>(), catalogEntriesMatching(catalog, "nobody/Nothing", null))
+        val url = submissionIssueUrl("[]", 1, "PlayBridge TV", "3.5.8", "Already in the catalog as PlayBridge (Android)")
+        assertTrue(java.net.URLDecoder.decode(url.substringAfter("body="), "UTF-8").contains("Already in the catalog as PlayBridge"))
+    }
     @Test fun searchQueryNotPersisted() {
         // A search is session state: closing and reopening Orion lands back on home, not on stale results.
         // Category and sort are browse preferences and stay persisted.

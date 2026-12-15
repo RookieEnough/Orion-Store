@@ -229,6 +229,27 @@ fun AboutTab(vm: MainViewModel, padding: PaddingValues) {
                         }
                     }
             }
+            val latestMonth = remember(s.monthlyWrapped) { s.wrappedMonths().firstOrNull() }
+            val latestStats = latestMonth?.let { s.monthlyWrapped[it] }
+            // The recap belongs to the week after a month ends, not to every visit all year.
+            val showWrapped = remember(s.monthlyWrapped, s.wrappedAlwaysVisible) { s.wrappedEntryVisible(System.currentTimeMillis()) }
+            if (showWrapped) Row(
+                Modifier.fillMaxWidth().springClick(RoundedCornerShape(28.dp)) { vm.openWrapped(latestMonth) }.background(cs.surfaceContainerHigh).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OrionWrappedLogo(44.dp, cs.primaryContainer, cs.onPrimaryContainer)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.wrapped_title), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (latestStats != null) stringResource(R.string.community_wrapped_summary, formatWrappedMonth(latestStats.month, "MMM yyyy"), latestStats.xpEarned.toInt(), latestStats.appsDownloaded)
+                        else stringResource(R.string.community_wrapped_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
+                Icon(Sym.ChevronRight, null)
+            }
         } }
         // Phones stack the groups; medium and expanded windows set them side by side in an adaptive grid of cards
         if (!wide) { item("connect") { connect(Modifier) }; item("support") { support(Modifier) }; item("help") { help(Modifier) } }
@@ -318,6 +339,7 @@ fun DevTools(vm: MainViewModel) {
             OutlinedButton({ vm.error(ctx.getString(R.string.about_this_is_a_test_error_message)) }) { Text(stringResource(R.string.about_toast_error)) }
             OutlinedButton({ val t = System.currentTimeMillis(); vm.upd { it.copy(pendingCleanup = mapOf("test-1" to CleanupEntry("a", t), "test-2" to CleanupEntry("b", t), "test-3" to CleanupEntry("c", t))) } }) { Text(stringResource(R.string.about_deck_clean)) }
             OutlinedButton({ vm.set { it.copy(hasSeenModernUITutorial = false) }; vm.tour = false; vm.open(Overlay.TUTORIAL) }) { Text(stringResource(R.string.about_trigger_try_new_ui)) }
+            OutlinedButton({ vm.openWrapped(sampleIfEmpty = true) }) { Text(stringResource(R.string.about_preview_wrapped)) }
             Button({ vm.forcedTest = "checking" }, colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.about_test_forced_update)) }
         }
         rate?.let { (limit, rem, reset) ->
@@ -541,7 +563,7 @@ fun LeaderboardSubmitSheet(vm: MainViewModel, onDismiss: () -> Unit) {
             if (code !in 200..299) { status = "error"; err = if (code == 429) ctx.getString(R.string.about_whoa_you_can_only_join_once) else runCatching { json.parseToJsonElement(res).jsonObject["error"]!!.jsonPrimitive.content }.getOrDefault(ctx.getString(R.string.about_portal_connection_failed)); return }
             status = "success"
             vm.sound(SoundEvent.LEADERBOARD_SUBMIT)
-            vm.set { it.registerSubmission(now).copy(lastLeaderboardSubmissionTime = now, leaderboardXp = xp).withProfile(UserProfile(name.trim(), char.id, char.url), now) }
+            vm.set { it.registerSubmission(now, isApp = false).copy(lastLeaderboardSubmissionTime = now, leaderboardXp = xp).withProfile(UserProfile(name.trim(), char.id, char.url), now) }
         }
     }
     fun submit(sim: Boolean) {

@@ -19,6 +19,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.unit.sp
+import com.orion.store.R
 import com.orion.store.data.CustomPalette
 import com.orion.store.data.Defaults
 import com.orion.store.data.Settings
@@ -41,6 +43,21 @@ private fun ColorScheme.dusk(): ColorScheme {
         surfaceContainerHighest = l(surfaceContainerHighest, .1f), surfaceVariant = l(surfaceVariant, .1f), surfaceBright = l(surfaceBright, .1f))
 }
 
+/** Bundled Google Sans Flex faces for authentic Material 3 Expressive typography. */
+val GoogleSansFlex = FontFamily(
+    Font(R.font.gsf_regular, FontWeight.Normal),
+    Font(R.font.gsf_medium, FontWeight.Medium),
+    Font(R.font.gsf_bold, FontWeight.SemiBold),
+    Font(R.font.gsf_bold, FontWeight.Bold),
+    Font(R.font.gsf_display, FontWeight.ExtraBold),
+)
+
+val GoogleSansFlexDisplay = FontFamily(
+    Font(R.font.gsf_bold, FontWeight.Bold),
+    Font(R.font.gsf_display, FontWeight.ExtraBold),
+    Font(R.font.gsf_display, FontWeight.Black),
+)
+
 /** Downloads Google Fonts TTFs once into filesDir/fonts (css2 serves TTF to non-browser agents), then builds a variable-weight family. */
 object Fonts {
     private val http by lazy { OkHttpClient() }
@@ -53,6 +70,7 @@ object Fonts {
 
     /** Already-downloaded families resolve synchronously, so the first frame uses the right font instead of reflowing a beat later. */
     fun cached(ctx: Context, id: String, s: Settings): FontFamily? = when {
+        id == "googleSansFlex" -> GoogleSansFlex
         id == "systemDefault" -> FontFamily.Default
         id.startsWith("custom:") -> null
         else -> weights.map { it to File(ctx.filesDir, "fonts/${id}_$it.ttf") }.takeIf { l -> l.all { it.second.length() > 0 } }?.let(::family)
@@ -60,6 +78,7 @@ object Fonts {
 
     suspend fun load(ctx: Context, id: String, s: Settings): FontFamily? = withContext(Dispatchers.IO) {
         runCatching {
+            if (id == "googleSansFlex") return@runCatching GoogleSansFlex
             if (id == "systemDefault") return@runCatching FontFamily.Default
             if (id.startsWith("custom:")) return@runCatching s.customFonts.firstOrNull { "custom:${it.id}" == id }?.let { File(it.path) }?.takeIf { it.exists() }?.let { f -> FontFamily(Font(f)) }
             val name = Defaults.FONTS.firstOrNull { it.first == id }?.second ?: return@runCatching null
@@ -100,6 +119,20 @@ private fun typography(ff: FontFamily?, scale: Float = 1f) = Typography().run {
         displayLargeEmphasized.f(ff, scale), displayMediumEmphasized.f(ff, scale), displaySmallEmphasized.f(ff, scale), headlineLargeEmphasized.f(ff, scale), headlineMediumEmphasized.f(ff, scale),
         headlineSmallEmphasized.f(ff, scale), titleLargeEmphasized.f(ff, scale), titleMediumEmphasized.f(ff, scale), titleSmallEmphasized.f(ff, scale), bodyLargeEmphasized.f(ff, scale),
         bodyMediumEmphasized.f(ff, scale), bodySmallEmphasized.f(ff, scale), labelLargeEmphasized.f(ff, scale), labelMediumEmphasized.f(ff, scale), labelSmallEmphasized.f(ff, scale),
+    )
+}
+
+/** Material 3 Expressive Google Sans Flex typography for editorial surfaces like Orion Wrapped. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+fun expressiveTypography(scale: Float = 1f): Typography = typography(GoogleSansFlex, scale).run {
+    copy(
+        displayLargeEmphasized = displayLargeEmphasized.copy(fontFamily = GoogleSansFlexDisplay, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
+        displayMediumEmphasized = displayMediumEmphasized.copy(fontFamily = GoogleSansFlexDisplay, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp),
+        displaySmallEmphasized = displaySmallEmphasized.copy(fontFamily = GoogleSansFlexDisplay, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
+        headlineLargeEmphasized = headlineLargeEmphasized.copy(fontFamily = GoogleSansFlexDisplay, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
+        headlineMediumEmphasized = headlineMediumEmphasized.copy(fontFamily = GoogleSansFlexDisplay, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
+        headlineSmallEmphasized = headlineSmallEmphasized.copy(fontFamily = GoogleSansFlexDisplay, fontWeight = FontWeight.Bold),
+        titleLargeEmphasized = titleLargeEmphasized.copy(fontFamily = GoogleSansFlex, fontWeight = FontWeight.Bold),
     )
 }
 

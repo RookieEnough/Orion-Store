@@ -215,17 +215,6 @@ private val MARCH = listOf(
 private val END_CARD = Card(999, R.string.community_sovereign_duty, R.string.community_root_is_safe_and_the_realm, Sym.Star, Indigo)
 private fun storyCard(lvl: Int) = STORY.firstOrNull { it.lvl == lvl } ?: if (lvl <= QUEST_BOSSES.last().lvl) MARCH[lvl % MARCH.size] else END_CARD
 
-/** Ad-quest bosses: the level that beats each one and the badge it drops. Shared by the quest, the About rank card and the badge archive. */
-data class QuestBoss(val lvl: Int, val name: String, val badge: String, val rank: String = badge)
-val QUEST_BOSSES = listOf(
-    QuestBoss(3, "Code Golem", "Backer"), QuestBoss(6, "Bug Swarm Queen", "Supernova"), QuestBoss(12, "Void Dragon", "Void Walker"),
-    QuestBoss(25, "Entropy", "Guardian", "Cosmic Guardian"),
-    QuestBoss(50, "Merge Conflict Hydra", "Merge Tamer"), QuestBoss(100, "Spaghetti Leviathan", "Spaghetti Slayer"), QuestBoss(200, "Null Emperor", "Sudo Sovereign"),
-)
-/** Chapter 1 ends with Entropy; everything after it is Chapter 2. */
-const val CHAPTER_ONE_END = 25
-fun questChapter(ads: Int) = if (ads >= CHAPTER_ONE_END) 2 else 1
-
 /** Progress from the last boss beaten to the next one, for the camp screen and victory cards. */
 @Composable
 private fun NextBoss(ads: Int) {
@@ -429,21 +418,14 @@ fun AdDonationSheet(vm: MainViewModel, onDismiss: () -> Unit) {
 // ---------------- Profile & badges ----------------
 
 private val AVATAR_CHOICES = CHARACTERS
-private val DINO_BADGES = listOf(200L to "Dino Rookie", 600L to "Dino Master", 1500L to "Dino Legend")
 /** Archive sections in display order; quest badges follow the boss order so the grind reads left to right. */
 private val BADGE_GROUPS: List<Pair<Int, List<String>>> = listOf(
     R.string.about_fuel_the_code to QUEST_BOSSES.map { it.badge },
     R.string.community_dino_run to DINO_BADGES.map { it.second },
     R.string.community_pilot_ranks to TIER_BADGES.map { it.second },
     R.string.community_collections to COSMETIC_BADGES.map { it.first },
-    R.string.guide_secrets to listOf("Legend", "Dev Mode"),
+    R.string.guide_secrets to SECRET_BADGES,
 )
-private val PROFILE_BADGES = BADGE_GROUPS.flatMap { it.second }
-
-private fun badgeUnlocked(id: String, s: Settings) = COSMETIC_BADGES.firstOrNull { it.first == id }?.second?.all { it.unlocked(s) }
-    ?: QUEST_BOSSES.firstOrNull { it.badge == id }?.let { s.adWatchCount >= it.lvl } ?: when (id) {
-    "Legend" -> s.isLegend; "Dev Mode" -> s.isDevUnlocked; else -> id in s.unlockedBadges
-}
 
 /** Counted badges report (now, goal); secrets have none. */
 private fun badgeProgress(id: String, s: Settings): Pair<Long, Long>? =
@@ -706,6 +688,36 @@ private fun ProfileView(vm: MainViewModel, s: Settings, d: DataState, openBadges
                         Icon(ic, id, Modifier.size(26.dp), tint = if (id != null) fg else c.copy(.45f))
                     }
                 }
+            }
+        }
+        val latestMonth = remember(s.monthlyWrapped) { s.wrappedMonths().firstOrNull() }
+        val latestStats = latestMonth?.let { s.monthlyWrapped[it] }
+        val (wBg, wFg) = tonal(cs.primary)
+        // Only in the week after a month that had activity, unless the developer override is on.
+        val showWrapped = remember(s.monthlyWrapped, s.wrappedAlwaysVisible) { s.wrappedEntryVisible(System.currentTimeMillis()) }
+        if (showWrapped) Row(
+            Modifier
+                .fillMaxWidth()
+                .springClick(RoundedCornerShape(28.dp)) { vm.openWrapped(latestMonth) }
+                .background(wBg)
+                .padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            OrionWrappedLogo(48.dp, wFg.copy(.14f), wFg)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(R.string.community_wrapped_title), style = ty.titleLargeEmphasized, color = wFg)
+                Text(
+                    if (latestStats != null) stringResource(R.string.community_wrapped_summary, formatWrappedMonth(latestStats.month, "MMM yyyy"), latestStats.xpEarned.toInt(), latestStats.appsDownloaded)
+                    else stringResource(R.string.community_wrapped_empty),
+                    style = ty.bodySmall,
+                    color = wFg.copy(.82f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            FilledTonalIconButton({ vm.openWrapped(latestMonth) }, shapes = IconButtonDefaults.shapes()) {
+                Icon(Sym.ArrowForward, stringResource(R.string.community_open_wrapped))
             }
         }
     }
@@ -1059,6 +1071,8 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
         runCatching { detectRepo(src, s.orbitTokens(), preferTv = tv) }.onSuccess { d ->
             lastKey = key
             val p = f
+            val existingEntry = catalogEntriesMatching(vm.allApps(), src.repoPath, d.packageName ?: p.packageName).firstOrNull()
+            val dupMsg = existingEntry?.let { ctx.getString(R.string.community_repo_already_in_catalog, it.name, it.platform) }
             f = p.copy(
                 author = if (d.author != null && (p.author.isEmpty() || p.author == p.autoAuthor)) d.author else p.author, autoAuthor = d.author ?: p.autoAuthor,
                 name = if (d.name != null && (p.name.isEmpty() || p.name == p.autoName)) d.name else p.name,
@@ -1077,7 +1091,12 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
                 // is throttling this address says so specifically, because "could not auto-detect" sent people looking for
                 // a broken link when the link was fine.
                 autoStatus = if (d.reached) "success" else "error",
-                autoMsg = if (!d.reached && d.blocked) ctx.getString(R.string.community_host_is_limiting_requests) else autofillMessage(ctx, d))
+                // The repository may already be in the catalog under another entry (a TV build of a phone app, a separate
+                // package from the same source): say so while the form is being filled in, not after review (#342).
+                autoMsg = when {
+                    !d.reached && d.blocked -> ctx.getString(R.string.community_host_is_limiting_requests)
+                    else -> dupMsg ?: autofillMessage(ctx, d)
+                })
         }.onFailure { e ->
             // Never leave the form empty because a request failed: the link alone names the app and its author, and the
             // reason is shown so a throttled host or a typo is obvious instead of hidden behind one generic sentence.
@@ -1161,7 +1180,13 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
                 put("screenshots", shots); put("platform", platform)
             }
         }
-        issue = submissionIssueUrl(pretty.encodeToString(JsonArray.serializer(), JsonArray(listOf(app))), 1, app["name"]?.jsonPrimitive?.contentOrNull, STORE_VERSION)
+        // Warn in the issue text, not only on screen: the reviewer sees the existing entry straight away (#342).
+        val repoPath = runCatching { parseRepoSource(f.repoUrl)?.repoPath }.getOrNull()
+        val existing = catalogEntriesMatching(vm.allApps(), repoPath, f.packageName)
+        val dupNote = existing.firstOrNull()?.let { hit ->
+            ctx.getString(R.string.community_repo_note_in_catalog, hit.name, hit.platform)
+        }
+        issue = submissionIssueUrl(pretty.encodeToString(JsonArray.serializer(), JsonArray(listOf(app))), 1, app["name"]?.jsonPrimitive?.contentOrNull, STORE_VERSION, dupNote)
         vm.set { it.registerSubmission(System.currentTimeMillis()) }; vm.haptic(H.SUCCESS); vm.sound(SoundEvent.APP_SUBMIT)
     }
     issue?.let { url ->

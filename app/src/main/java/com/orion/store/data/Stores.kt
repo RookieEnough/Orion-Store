@@ -13,10 +13,46 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import java.io.File
+import java.util.Calendar
+import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.max
 
 const val CURRENT_REBUILD_TRACKING_VERSION = 1
+
+@Serializable
+data class MonthlyWrappedStats(
+    val month: String,
+    val xpEarned: Long = 0,
+    val adsWatched: Int = 0,
+    val appsDownloaded: Int = 0,
+    val downloadedAppIds: List<String> = emptyList(),
+    val appsSubmitted: Int = 0,
+    val appChangesSubmitted: Int = 0,
+    val unlockedBadges: List<String> = emptyList(),
+) {
+    val hasActivity: Boolean
+        get() = xpEarned > 0 || adsWatched > 0 || appsDownloaded > 0 || appsSubmitted > 0 || appChangesSubmitted > 0 || unlockedBadges.isNotEmpty()
+}
+
+/** Retention for the Wrapped history. Every month is serialised with the whole Settings blob on every change, so the history
+ *  has to stay bounded: two years of months, the newest ids per month (for the unique-download count) and the recent months
+ *  already acknowledged. Nobody downloads 500 distinct apps in a month, so the cap never changes a real count. */
+private const val WRAPPED_MONTHS_KEPT = 24
+private const val WRAPPED_DOWNLOAD_IDS_KEPT = 500
+private const val WRAPPED_SEEN_KEPT = 24
+private const val WRAPPED_WINDOW_DAYS = 7
+fun yearMonthKey(now: Long): String {
+    val c = Calendar.getInstance().apply { timeInMillis = now }
+    return "%04d-%02d".format(Locale.US, c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
+}
+
+fun previousMonthKey(monthKey: String): String? {
+    val parts = monthKey.split('-'); if (parts.size != 2) return null
+    val y = parts[0].toIntOrNull() ?: return null
+    val m = parts[1].toIntOrNull()?.takeIf { it in 1..12 } ?: return null
+    return if (m == 1) "%04d-%02d".format(Locale.US, y - 1, 12) else "%04d-%02d".format(Locale.US, y, m - 1)
+}
 
 @Serializable data class CleanupEntry(val fileName: String, val timestamp: Long)
 @Serializable data class CustomFont(val id: String, val name: String, val fileName: String, val mimeType: String, val path: String, val addedAt: Long)
@@ -207,6 +243,13 @@ const val CURRENT_REBUILD_TRACKING_VERSION = 1
     val unlockedBadges: List<String> = emptyList(),
     val showcasedBadges: List<String> = emptyList(),
     val localMaintenanceMode: Boolean = false,
+    val monthlyWrapped: Map<String, MonthlyWrappedStats> = emptyMap(),
+    val wrappedSnapshotInitialized: Boolean = false,
+    val wrappedSnapshotBadges: List<String> = emptyList(),
+    val wrappedLastPromptedMonth: String = "",
+    val wrappedSeenMonths: List<String> = emptyList(),
+    /** Developer option: keep the Wrapped entry on screen outside its recap window. */
+    val wrappedAlwaysVisible: Boolean = false,
     val hiddenInstallers: List<String> = emptyList(),
     val seenFlags: Set<String> = emptySet(),
     val devConfigEnabled: Boolean = false,
@@ -264,8 +307,8 @@ const val CURRENT_REBUILD_TRACKING_VERSION = 1
     val dock2Tabs: List<String> = emptyList(),
 ) {
     companion object {
-        val DEFAULT_DOCK1_TABS = listOf("android", "pc", "tv", "orbit", "myapps", "about")
-        val DEFAULT_DOCK2_TABS = listOf("shizu", "magisk")
+        val DEFAULT_DOCK1_TABS = listOf("android", "pc", "tv", "about")
+        val DEFAULT_DOCK2_TABS = listOf("orbit", "myapps", "shizu", "magisk")
         val CONFIGURABLE_DOCK_TABS = listOf("android", "pc", "tv", "orbit", "shizu", "magisk", "myapps")
     }
     fun toggleHiddenTab(tab: String): Settings {
@@ -340,7 +383,52 @@ const val CURRENT_REBUILD_TRACKING_VERSION = 1
     fun hideInstaller(pkg: String) = if (pkg in hiddenInstallers) this else copy(hiddenInstallers = hiddenInstallers + pkg)
     fun incrementCoinFlipHint() = copy(coinFlipHintCount = minOf(3, coinFlipHintCount + 1))
     fun withPtrCharacter(c: String) = copy(pullToRefreshCharacter = if (c == "pikachu") "pokeball" else c)
-    fun withDevUnlocked(v: Boolean) = copy(isDevUnlocked = v, localMaintenanceMode = if (v) localMaintenanceMode else false)
+    fun ensureWrappedBaseline(): Settings =
+        if (wrappedSnapshotInitialized) this else copy(wrappedSnapshotInitialized = true, wrappedSnapshotBadges = allUnlockedBadges(this))
+
+    private fun withMonthlyWrapped(
+        prev: Settings,
+        now: Long,
+        xpDelta: Long = 0,
+        adsDelta: Int = 0,
+        downloadedAppId: String? = null,
+        submittedDelta: Int = 0,
+        changesDelta: Int = 0,
+    ): Settings {
+        val month = yearMonthKey(now)
+        val baseline = if (prev.wrappedSnapshotInitialized) prev.wrappedSnapshotBadges else allUnlockedBadges(prev)
+        val current = allUnlockedBadges(this)
+        val newlyUnlocked = current.filter { it !in baseline }
+        val nextSnapshot = if (prev.wrappedSnapshotInitialized) (baseline + newlyUnlocked).distinct() else current
+        val prevStats = monthlyWrapped[month] ?: MonthlyWrappedStats(month)
+        val newDownload = downloadedAppId != null && downloadedAppId !in prevStats.downloadedAppIds
+        val updatedStats = prevStats.copy(
+            xpEarned = max(0L, prevStats.xpEarned + max(0L, xpDelta)),
+            adsWatched = max(0, prevStats.adsWatched + adsDelta),
+            appsDownloaded = max(0, prevStats.appsDownloaded + if (newDownload) 1 else 0),
+            downloadedAppIds = if (newDownload) prevStats.downloadedAppIds + downloadedAppId else prevStats.downloadedAppIds,
+            appsSubmitted = max(0, prevStats.appsSubmitted + submittedDelta),
+            appChangesSubmitted = max(0, prevStats.appChangesSubmitted + changesDelta),
+            unlockedBadges = (prevStats.unlockedBadges + newlyUnlocked).distinct(),
+        )
+        val withMonth = if (updatedStats.hasActivity) {
+            monthlyWrapped + (month to updatedStats.copy(downloadedAppIds = updatedStats.downloadedAppIds.takeLast(WRAPPED_DOWNLOAD_IDS_KEPT)))
+        } else monthlyWrapped
+        val kept = if (withMonth.size > WRAPPED_MONTHS_KEPT) withMonth.entries.sortedByDescending { it.key }
+            .take(WRAPPED_MONTHS_KEPT).associate { it.key to it.value } else withMonth
+        return copy(
+            monthlyWrapped = kept,
+            wrappedSnapshotInitialized = true,
+            wrappedSnapshotBadges = nextSnapshot,
+        )
+    }
+
+    fun withDevUnlocked(v: Boolean, now: Long = System.currentTimeMillis()) =
+        copy(isDevUnlocked = v, localMaintenanceMode = if (v) localMaintenanceMode else false).withMonthlyWrapped(this, now)
+
+    fun unlockLegend(now: Long = System.currentTimeMillis()) =
+        copy(isLegend = true).withMonthlyWrapped(this, now)
+
     /** Null when an ad may pay out now, else the user-facing reason it can't. */
     fun adBlockReason(now: Long): String? {
         val recent = adStamps.filter { now - it < Xp.DAY_MS }
@@ -354,11 +442,19 @@ const val CURRENT_REBUILD_TRACKING_VERSION = 1
         if (adBlockReason(now) != null) return this
         val n = adWatchCount + 1
         val t = unlockTarget; val need = (APP_ICONS + DOCKS).firstOrNull { it.id == t }?.ads ?: 0; val got = (unlockProgress[t] ?: 0) + 1
-        return copy(adWatchCount = n, isContributor = isContributor || n >= 3, isLegend = isLegend || n >= 25, adStamps = adStamps.filter { now - it < Xp.DAY_MS } + now,
+        val beforeCosmeticXp = COSMETIC_BADGES.count { (_, set) -> set.all { it.unlocked(this) } } * Xp.COSMETIC.toLong()
+        val next = copy(adWatchCount = n, isContributor = isContributor || n >= 3, isLegend = isLegend || n >= 25, adStamps = adStamps.filter { now - it < Xp.DAY_MS } + now,
             unlockProgress = if (t != null && need > 0) unlockProgress + (t to minOf(got, need)) else unlockProgress, unlockTarget = t.takeIf { need > 0 && got < need })
+        val afterCosmeticXp = COSMETIC_BADGES.count { (_, set) -> set.all { it.unlocked(next) } } * Xp.COSMETIC.toLong()
+        val xpGain = Xp.AD.toLong() + max(0L, afterCosmeticXp - beforeCosmeticXp)
+        return next.withMonthlyWrapped(this, now, xpDelta = xpGain, adsDelta = 1)
     }
-    fun registerSubmission(now: Long) = copy(submissionCount = submissionCount + 1, lastSubmissionTime = now)
-    fun registerChangeRequest(now: Long) = copy(changeRequestCount = changeRequestCount + 1, submissionCount = submissionCount + 1, lastSubmissionTime = now)
+    fun registerSubmission(now: Long, isApp: Boolean = true) =
+        copy(submissionCount = submissionCount + 1, lastSubmissionTime = now)
+            .withMonthlyWrapped(this, now, xpDelta = Xp.SUBMISSION.toLong(), submittedDelta = if (isApp) 1 else 0)
+    fun registerChangeRequest(now: Long) =
+        copy(changeRequestCount = changeRequestCount + 1, submissionCount = submissionCount + 1, lastSubmissionTime = now)
+            .withMonthlyWrapped(this, now, xpDelta = Xp.SUBMISSION.toLong(), changesDelta = 1)
     fun withSubmissionCount(c: Double) = copy(submissionCount = if (c.isFinite()) max(0.0, floor(c)).toInt() else 0)
     fun ignoreUpdate(id: String, type: String, version: String?, now: Long) = copy(ignoredUpdates = ignoredUpdates + (id to IgnoredUpdate(type, now, version)))
     fun hideApp(id: String) = copy(hiddenApps = hiddenApps + id)
@@ -381,10 +477,41 @@ const val CURRENT_REBUILD_TRACKING_VERSION = 1
     fun addGameXP(amount: Double, now: Long): Settings {
         val day = now / Xp.DAY_MS; val today = if (gameXpDay == day) gameXpToday else 0
         val safe = minOf(if (amount.isFinite()) floor(amount.coerceIn(0.0, 50.0)).toLong() else 0, Xp.GAME_DAILY - today).coerceAtLeast(0)
-        return copy(gameXP = max(0, gameXP + safe), gameXpDay = day, gameXpToday = today + safe)
+        val next = copy(gameXP = max(0, gameXP + safe), gameXpDay = day, gameXpToday = today + safe)
+        return if (safe > 0) next.withMonthlyWrapped(this, now, xpDelta = safe) else next
     }
     fun updateDinoHighScore(score: Long) = copy(dinoHighScore = max(dinoHighScore, max(0, score)))
-    fun unlockBadge(id: String) = if (id in unlockedBadges) this else copy(unlockedBadges = unlockedBadges + id)
+    fun unlockBadge(id: String, now: Long = System.currentTimeMillis()) =
+        if (id in unlockedBadges) this else copy(unlockedBadges = unlockedBadges + id).withMonthlyWrapped(this, now)
+    fun recordMonthlyDownload(appId: String, newInLibrary: Boolean, now: Long): Settings =
+        withMonthlyWrapped(this, now, xpDelta = if (newInLibrary) Xp.APP.toLong() else 0L, downloadedAppId = appId)
+    fun wrappedMonths(): List<String> = monthlyWrapped.values.filter { it.hasActivity }.map { it.month }.sortedDescending()
+
+    /** Wrapped is a recap of the month that just ended, not a permanent fixture: its entry belongs on screen for the first
+     *  [WRAPPED_WINDOW_DAYS] days of a month whose predecessor had activity, and never after that. The developer option
+     *  keeps it visible on demand for testing. */
+    fun wrappedEntryVisible(now: Long): Boolean {
+        if (wrappedAlwaysVisible) return true
+        val day = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.DAY_OF_MONTH)
+        if (day > WRAPPED_WINDOW_DAYS) return false
+        val prev = previousMonthKey(yearMonthKey(now)) ?: return false
+        return monthlyWrapped[prev]?.hasActivity == true
+    }
+    fun wrappedMonthToPrompt(now: Long): String? {
+        // Outside the recap week the entry is gone, so the prompt is too.
+        if (!wrappedEntryVisible(now) && !wrappedAlwaysVisible) return null
+        val prev = previousMonthKey(yearMonthKey(now)) ?: return null
+        if (prev in wrappedSeenMonths || wrappedLastPromptedMonth == prev) return null
+        return prev.takeIf { monthlyWrapped[it]?.hasActivity == true }
+    }
+    fun markWrappedPrompted(month: String): Settings = copy(wrappedLastPromptedMonth = month)
+    fun markWrappedSeen(month: String): Settings = copy(
+        wrappedLastPromptedMonth = if (wrappedLastPromptedMonth.isBlank()) month else wrappedLastPromptedMonth,
+        wrappedSeenMonths = if (month in wrappedSeenMonths) wrappedSeenMonths else (wrappedSeenMonths + month).sorted().takeLast(WRAPPED_SEEN_KEPT),
+    )
+    /** Only marks completed past months as seen so peeking at the current in-progress month never suppresses its end-of-month popup. */
+    fun markCompletedWrappedSeen(month: String, now: Long): Settings =
+        if (month < yearMonthKey(now)) markWrappedSeen(month) else this
     fun toggleShowcasedBadge(id: String) = when {
         id in showcasedBadges -> copy(showcasedBadges = showcasedBadges - id)
         showcasedBadges.size >= 3 -> this

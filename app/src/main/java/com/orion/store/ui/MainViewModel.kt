@@ -87,7 +87,7 @@ private val HAPTICS = mapOf(
     H.SUCCESS to (longArrayOf(0, 35, 65, 21) to intArrayOf(0, 250, 0, 180)), H.WARNING to (longArrayOf(0, 30, 40, 30) to intArrayOf(0, 255, 0, 255)),
     H.ERROR to (longArrayOf(0, 27, 45, 50) to intArrayOf(0, 120, 0, 250)),
 )
-enum class Overlay { SETTINGS, RELEASE_NOTES, FAQ, SUBMISSION, AD_DONATION, CUSTOM_BUNDLE, PROFILE_STATS, NOTICE, TUTORIAL, GUIDE, AI, DOWNLOADS }
+enum class Overlay { SETTINGS, RELEASE_NOTES, FAQ, SUBMISSION, AD_DONATION, CUSTOM_BUNDLE, PROFILE_STATS, NOTICE, TUTORIAL, GUIDE, AI, DOWNLOADS, WRAPPED }
 
 val FORCED_GUARD = setOf("mobile_data_confirm", "scanning", "scan_complete", "installing", "install_failed", "export_ready", "byok_required", "ready_to_scan_or_install")
 val FORCED_TEST_PROGRESS = mapOf("checking" to 8, "downloading" to 64, "download_failed" to 32, "scanning" to 72, "installing" to 96)
@@ -116,7 +116,7 @@ object Store {
 }
 
 fun shouldShowDoubleDockGuide(s: Settings): Boolean =
-    !s.doubleDockGuideSeen && s.dock2Enabled &&
+    !s.doubleDockGuideSeen && s.dock2Enabled && s.resolvedDocks().second.isNotEmpty() &&
         if (s.doubleDockFreshInstall) s.doubleDockBootCount >= 5 else s.doubleDockBootCount >= 1
 
 fun Tab.key() = if (platform != null) name.lowercase() else "android"
@@ -213,6 +213,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val overlays = mutableStateListOf<Overlay>()
     var settingsMenu by mutableStateOf("none")
     var profileView by mutableStateOf("profile"); var badgeIndex by mutableStateOf<Int?>(null)
+    var wrappedMonth by mutableStateOf<String?>(null)
+    var wrappedPreviewStats by mutableStateOf<MonthlyWrappedStats?>(null)
     var installingId by mutableStateOf<String?>(null); var scanningId by mutableStateOf<String?>(null)
     var expandedView by mutableStateOf<String?>(null); var expandedApps by mutableStateOf<List<AppItem>>(emptyList())
     private var returnToExpanded: String? = null
@@ -403,6 +405,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } else if (s.includePreReleases && s.stableOnly) {
             set { st -> st.copy(stableOnly = false) }
         }
+        set { it.ensureWrappedBaseline() }
         // Tier badges follow the shared level, whichever XP source pushed it over
         viewModelScope.launch {
             combine(settings.map { Xp.total(it, 0) }.distinctUntilChanged(), data.map { it.appLibrary.size }.distinctUntilChanged()) { _, size -> Xp.level(Xp.total(s, size)) }.distinctUntilChanged().collect { lvl ->
@@ -413,8 +416,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { settings.map { Triple(it.checkEveryMin, it.wifiOnly, it.autoWifiOnly) }.distinctUntilChanged().collect { AutoUpdate.schedule(ctx, s) } }
         viewModelScope.launch { settings.map { listOf(it.githubToken, it.gitlabToken, it.codebergToken, it.repoTokens) }.distinctUntilChanged().collect { AssetAuth.arm(s, d.orbit) } }
         viewModelScope.launch { data.map { it.orbit }.distinctUntilChanged().collect { AssetAuth.arm(s, it) } }
-        upd { st -> st.persistedDownloads.entries.fold(st.copy(activeDownloads = st.persistedDownloads)) { acc, (id, v) ->
-            val f = v.substringAfter('|'); if (Downloads.status(f).status == DlStatus.SUCCESSFUL) acc.completeDownload(id, f, now()) else acc.cancelDownload(id) } }
+        var finishedAtBoot = emptyList<Pair<String, Boolean>>()
+        val bootNow = now()
+        upd { st ->
+            val completed = mutableListOf<Pair<String, Boolean>>()
+            val next = st.persistedDownloads.entries.fold(st.copy(activeDownloads = st.persistedDownloads)) { acc, (id, v) ->
+                val f = v.substringAfter('|')
+                if (Downloads.status(f).status == DlStatus.SUCCESSFUL) {
+                    completed += id to (id !in acc.appLibrary)
+                    acc.completeDownload(id, f, bootNow)
+                } else acc.cancelDownload(id)
+            }
+            finishedAtBoot = completed
+            next
+        }
+        if (finishedAtBoot.isNotEmpty()) {
+            set { st -> finishedAtBoot.fold(st) { acc, (id, isNew) -> acc.recordMonthlyDownload(id, isNew, bootNow) } }
+        }
         viewModelScope.launch { Downloads.state.collect(::onDownloads) }
         val catalog = data.map { it.apps to it.importedApps }.distinctUntilChanged()
         val hiddenIds = settings.map { it.hiddenApps }.distinctUntilChanged()
@@ -733,6 +751,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var welcomeOpen by mutableStateOf(false); var announceNow by mutableStateOf(false)
     var tour by mutableStateOf(false); var donateOpen by mutableStateOf(false); var guidePrompt by mutableStateOf(false)
     var doubleDockPrompt by mutableStateOf(false)
+    /** Interactive dock coach: dim screen, arrow at the dock, finished only by switching docks. */
+    var dockCoach by mutableStateOf(false)
     fun dismissDoubleDockGuide(openInterface: Boolean = false) {
         doubleDockPrompt = false
         set { it.copy(doubleDockGuideSeen = true) }
@@ -786,7 +806,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         while (!startupReady) delay(200)
         val onboarding = SessionPopupBudget()
         if (!s.seenNativeWelcome && onboarding.tryConsume()) takeTurn { welcomeOpen = true }
-        if (shouldShowDoubleDockGuide(s) && onboarding.tryConsume()) takeTurn { doubleDockPrompt = true }
+        // The coach replaces the passive dialog: it points at the dock and ends only when the user actually switches.
+        if (shouldShowDoubleDockGuide(s) && onboarding.tryConsume()) takeTurn { dockCoach = true }
         autoReportTurn()
         // Offered once by itself; after that the header shield opens it
         refreshVerifier()
@@ -795,6 +816,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         config?.notice?.takeIf { it.show && it.id != flag("notice") }?.let { takeTurn { open(Overlay.NOTICE) } }
         if (d.apps.isNotEmpty() && !s.hasSeenModernUITutorial && s.storeLayout == "classic" && onboarding.tryConsume()) takeTurn { tour = false; open(Overlay.TUTORIAL) }
         if (d.apps.isNotEmpty() && flag("tour") == null && onboarding.tryConsume()) takeTurn { tour = true; open(Overlay.TUTORIAL) }
+        // The monthly recap opens by itself once the month has ended: it is the one popup that does not compete for the
+        // single onboarding slot, because a recap that never appears is worse than a stacked one. Marked seen on open, so it
+        // shows exactly once per month, and only inside the recap week (wrappedMonthToPrompt already checks the window).
+        s.wrappedMonthToPrompt(now())?.let { month ->
+            takeTurn {
+                openWrapped(month, fromPrompt = true)
+                set { it.markWrappedSeen(month) }
+            }
+        }
         // 2.2.0 brought Know Orion: every pilot hears about it once
         if (flag("guide") == null && onboarding.tryConsume()) takeTurn { guidePrompt = true }
         // The megaphone lives in the store tabs' search bar, so wait for one of those to be on screen
@@ -1696,15 +1726,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun finishTrackedDownload(id: String, file: String, t: Long) {
+        var newInLibrary = false
+        upd { cur ->
+            newInLibrary = id !in cur.appLibrary
+            cur.completeDownload(id, file, t)
+        }
+        set { it.recordMonthlyDownload(id, newInLibrary, t) }
+    }
+
     private fun downloadComplete(id: String, ok: Boolean) {
         dlProgress.remove(id)
         if (ok) {
             val file = d.activeDownloads[id]?.substringAfter('|') ?: return
-            upd { it.completeDownload(id, file, now()) }
+            finishTrackedDownload(id, file, now())
             findAnyApp(id)?.let { item ->
                 if (file.endsWith(".zip", true)) installToast(item, file)
-                else if (autoIds.remove(id) && s.autoInstall) autoInstall(item, file)
-                else { installToast(item, file); notifyReady(item, file) }
+                else {
+                    val queued = autoIds.remove(id) && s.autoInstall
+                    val fromUpdateAll = updateAllIds.remove(id)
+                    // "Silent install" is a promise: with a working elevated route the download installs itself instead of
+                    // waiting for a tap (#339). Auto-update keeps using the same path.
+                    val st = s
+                    val silentRoute = (st.rootMode || st.useShizuku || st.useDhizuku) && runCatching { tracker.elevatedReady() }.getOrDefault(false)
+                    if (queued || fromUpdateAll || silentRoute) autoInstall(item, file)
+                    else { installToast(item, file); notifyReady(item, file) }
+                }
             }
         } else upd { it.failDownload(id) }
         haptic(if (ok) H.SUCCESS else H.ERROR)
@@ -1713,6 +1760,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Auto-updates the store downloaded while open (the background job steps aside then). */
     private val autoIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** Downloads started by "Update all": they install when finished even if the auto-update setting is off. */
+    private val updateAllIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     private fun buildPendingForInstall(app: AppItem, pkg: String, file: String, isSilent: Boolean): PendingBuildInstall {
         val dlMeta = d.downloadTargets[app.id]
@@ -1898,7 +1947,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             file.copyTo(dest, overwrite = true)
             file.delete()
         }
-        upd { it.completeDownload(app.id, name, System.currentTimeMillis()) }
+        finishTrackedDownload(app.id, name, System.currentTimeMillis())
     }
 
     /** [opts]: pm install options picked on the options sheet, which always installs through root or Shizuku. */
@@ -1947,6 +1996,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             installIssue = InstallIssue(app, ctx.getString(R.string.vm_downgrade_title, app.name),
                 ctx.getString(R.string.vm_downgrade_body, codes.first, codes.second), pkg, file); return@launch
         }
+        // A renamed package (or a build published under another id) installs beside the app, not over it: say so first.
+        if (!force && k.isNotEmpty()) {
+            val apkPkg = withContext(Dispatchers.IO) { runCatching { tracker.archivePackage(tracker.resolve(file)) }.getOrNull() }
+            val side = withContext(Dispatchers.IO) {
+                packageInstallsSideBySide(apkPkg, listOfNotNull(k, s.resolvedPackageNames[app.id])) { pkg ->
+                    runCatching { tracker.freshPkgInfo(pkg).installed }.getOrDefault(false)
+                }
+            }
+            if (side != null && apkPkg != null) {
+                haptic(H.WARNING); sound(SoundEvent.INSTALL_BLOCKED)
+                installIssue = InstallIssue(app, ctx.getString(R.string.vm_other_package_title, app.name),
+                    ctx.getString(R.string.vm_other_package_body, normalizePackageName(apkPkg), side), null, file); return@launch
+            }
+        }
         haptic(H.HEAVY); installingId = app.id
         if (meta.second.isNotEmpty()) set { it.copy(appStreams = it.appStreams + (app.id to meta.second)) }
         // The APK names its own package: a channel build (com.lagradost.cloudstream3.prerelease) is tracked under that name, not the catalog's
@@ -1970,9 +2033,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 dhizuku -> { DhizukuBridge.install(ctx, tracker.resolve(file)); toast(ctx.getString(R.string.vm_installed_via_dhizuku)) }
                 direct -> { WirelessAdb.install(ctx, tracker.resolve(file)); toast(ctx.getString(R.string.vm_installed_instantly)) }
                 shizuku -> {
-                    val effectiveOpts = opts ?: if (s.installCurrentUserOnly) listOf("currentuser") else emptyList()
-                    tracker.installShizuku(file, s.updateLock, effectiveOpts)
-                    toast(if (s.rootMode) ctx.getString(R.string.vm_installed_with_root) else ctx.getString(R.string.vm_installed_via_shizuku))
+                    val effectiveOpts = com.orion.store.data.effectiveInstallOptions(opts ?: if (s.installOptions) s.installFlags else null, s.installCurrentUserOnly)
+                    // Shizuku stopped or was never started: hand the file to the package installer instead of failing (#311).
+                    if (!s.rootMode && !runCatching { tracker.elevatedReady() }.getOrDefault(false)) {
+                        toast(ctx.getString(R.string.vm_shizuku_not_running_using_installer))
+                        tracker.install(file, s.installerPreference, if (s.installerPreference == "package") s.installerPackage else "")
+                    } else {
+                        tracker.installShizuku(file, s.updateLock, effectiveOpts)
+                        toast(if (s.rootMode) ctx.getString(R.string.vm_installed_with_root) else ctx.getString(R.string.vm_installed_via_shizuku))
+                    }
                 }
                 else -> { tracker.install(file, s.installerPreference, if (s.installerPreference == "package") s.installerPackage else ""); snackbar.currentSnackbarData?.dismiss() }
             }
@@ -2479,6 +2548,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (done > 0) { toast(if (done == 1) ctx.getString(R.string.vm_one_app_uninstalled) else ctx.getString(R.string.vm_apps_uninstalled, done)); haptic(H.SUCCESS); sound(SoundEvent.APP_UNINSTALL) }
     }
 
+    /** "Update all" from any screen, on every install route. Downloaded updates are installed one at a time (so the system
+     *  installer confirms them in turn instead of every tap racing the previous one), the rest are downloaded first. Before
+     *  this, the button filtered out anything already downloaded and did nothing at all once the files were on the phone. */
+    fun updateAllNow(apps: List<AppItem>) {
+        val plan = com.orion.store.data.planUpdateAll(apps, d.readyToInstall.keys, d.activeDownloads.keys)
+        if (plan.install.isEmpty() && plan.download.isEmpty()) return
+        haptic(H.HEAVY)
+        viewModelScope.launch {
+            val queued = plan.install
+            plan.download.forEach { updateAllIds += it.id; download(it, auto = true) }
+            if (queued.isEmpty()) return@launch
+            toast(ctx.getString(R.string.vm_updating_apps, queued.size))
+            for (app in queued) {
+                val file = d.readyToInstall[app.id] ?: continue
+                installFile(app, file, opts = if (s.installOptions) s.installFlags else null).join()
+                // Let the previous install settle (verification included) before opening the installer for the next one.
+                withTimeoutOrNull(120_000) { while (scanningId != null || installingId != null) delay(400) }
+                delay(600)
+            }
+            toast(ctx.getString(R.string.vm_all_updates_completed)); haptic(H.SUCCESS)
+        }
+    }
     fun batchInstall() = viewModelScope.launch {
         if (!s.useShizuku && !s.useDhizuku && !s.directInstall && !s.rootMode) return@launch
         val ready = d.readyToInstall; if (ready.isEmpty()) return@launch
@@ -2699,6 +2790,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openSettings(menu: String = "none") { if (menu == "queue") return open(Overlay.DOWNLOADS); settingsMenu = menu; if (Overlay.SETTINGS !in overlays) overlays += Overlay.SETTINGS }
     fun open(o: Overlay) { if (o !in overlays) overlays += o }
     fun close(o: Overlay) { overlays -= o; if (o == Overlay.PROFILE_STATS) badgeIndex = null }
+    fun openWrapped(monthKey: String? = null, fromPrompt: Boolean = false, sampleIfEmpty: Boolean = false) {
+        val t = now()
+        val chosen = monthKey ?: s.wrappedMonths().firstOrNull() ?: yearMonthKey(t)
+        val existing = s.monthlyWrapped[chosen]
+        wrappedMonth = chosen
+        wrappedPreviewStats = if (sampleIfEmpty && existing?.hasActivity != true) {
+            val sampleApps = allApps().take(4).map { it.id }
+            MonthlyWrappedStats(
+                month = chosen,
+                xpEarned = 680L,
+                adsWatched = 9,
+                appsDownloaded = maxOf(1, sampleApps.size),
+                downloadedAppIds = sampleApps,
+                appsSubmitted = 2,
+                appChangesSubmitted = 1,
+                unlockedBadges = listOf("Backer", "Supernova", "Dino Rookie"),
+            )
+        } else null
+        if (fromPrompt) set { it.markWrappedPrompted(chosen) }
+        doubleDockPrompt = false
+        guidePrompt = false
+        close(Overlay.PROFILE_STATS)
+        open(Overlay.WRAPPED)
+    }
+    fun closeWrapped() {
+        val m = wrappedMonth
+        if (m != null && wrappedPreviewStats == null) set { it.markCompletedWrappedSeen(m, now()) }
+        wrappedPreviewStats = null
+        close(Overlay.WRAPPED)
+    }
 
     // region Orbit
     fun orbitRefuse(msg: String) { if (orbitRefusal != msg) { orbitRefusal = msg; haptic(H.WARNING) } }
@@ -3393,6 +3514,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             activeDock = next
             haptic(H.SELECTION, click = false)
             sound(if (fromBar) SoundEvent.DOCK_SWIPE_LEFT else SoundEvent.DOCK_SWIPE_UP)
+            // A successful switch is the only thing that ends the coach: the gesture is learned by doing it.
+            if (dockCoach) { dockCoach = false; set { it.copy(doubleDockGuideSeen = true) }; haptic(H.SUCCESS) }
         }
     }
 
@@ -3439,7 +3562,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (++eggClicks >= 7) {
             // The egg only unlocks its badge: counting it as an ad watch made 7 taps worth 40 XP, endlessly.
             tracker.open(config?.easterEggUrl ?: Defaults.EASTER_EGG); eggClicks = 0
-            set { it.copy(isLegend = true) }; haptic(H.SUCCESS)
+            set { it.unlockLegend() }; haptic(H.SUCCESS)
         } else haptic(H.LIGHT)
     }
     fun openProfileStats() { profileView = "profile"; badgeIndex = null; open(Overlay.PROFILE_STATS) }

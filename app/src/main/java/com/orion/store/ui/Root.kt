@@ -185,6 +185,10 @@ private fun Home(vm: MainViewModel) {
                     }
                 }
             }
+            // The dock coach sits under the nav: the scrim swallows every touch on the page, while the dock stays interactive
+            // so the gesture it asks for is the one that ends it.
+            if (!rail && vm.dockCoach) DockSwipeCoach(vm, topDock)
+            LaunchedEffect(rail, vm.dockCoach) { if (rail && vm.dockCoach) vm.dockCoach = false }
             if (!rail) CompositionLocalProvider(LocalDensity provides navDensity) {
                 FloatingNav(vm, dock1, dock2, updateCount, vm.navShown, topDock, Modifier.align(if (topDock) Alignment.TopCenter else Alignment.BottomCenter))
             }
@@ -234,6 +238,53 @@ fun navPlacement(): String {
     return LocalS.current.wideNav.takeIf { it == "bottom" || it == "top" } ?: "rail"
 }
 
+/** Points at the dock and asks for the swipe, then gets out of the way. Nothing dismisses it but a real dock switch: the scrim
+ *  consumes every touch on the page, and Back is swallowed too. */
+@Composable
+private fun BoxScope.DockSwipeCoach(vm: MainViewModel, top: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    val s = LocalS.current
+    val classicBar = (DOCKS.firstOrNull { it.id == s.navDock && it.unlocked(s) }?.id ?: "pill") == "bar"
+    BackHandler(enabled = vm.dockCoach) { /* the coach ends on a successful switch, not on Back */ }
+    Box(
+        Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) {
+            awaitPointerEventScope { while (true) { awaitPointerEvent().changes.forEach { it.consume() } } }
+        },
+    )
+    val bob by rememberInfiniteTransition(label = "coachBob").animateFloat(
+        0f, 1f,
+        infiniteRepeatable(tween(760, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Reverse),
+        label = "coachBobValue",
+    )
+    Column(
+        Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter)
+            .padding(bottom = if (top) 0.dp else 96.dp, top = if (top) 96.dp else 0.dp)
+            .offset { androidx.compose.ui.unit.IntOffset(0, ((if (top) 1 else -1) * (18 + 14 * bob).dp.toPx()).toInt()) }
+            .padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            if (classicBar) Sym.ArrowBack else Sym.ArrowUpward, null,
+            Modifier.size(44.dp),
+            tint = cs.onPrimary,
+        )
+        Surface(shape = RoundedCornerShape(20.dp), color = cs.primary, contentColor = cs.onPrimary) {
+            Text(
+                stringResource(if (classicBar) R.string.root_dock_coach_swipe_bar else R.string.root_dock_coach_swipe_pill),
+                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                style = MaterialTheme.typography.titleSmall,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+        Text(
+            stringResource(R.string.root_dock_coach_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = .85f),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
+}
 /** The dock in the style picked in Settings (see [DOCKS]); every style slides away while scrolling down. A locked style falls back to the pill.
  *  Supports Dock 1 <-> Dock 2 switching: swipe up on pill docks (stacked deck animation), swipe left on full-screen classic bar. */
 @Composable
@@ -477,7 +528,9 @@ fun Header(vm: MainViewModel) {
         // The pill carries the shield on store tabs; the Dev tab has no pill, so it sits here. The megaphone, when there is news, lives here too.
         if (vm.tab == Tab.ABOUT) ShieldButton(vm)
         else AnnouncementButton(vm)
-        val queueCount = d.activeDownloads.size + d.readyToInstall.size + vm.updates.size
+        // Updates already downloading or waiting to install are counted by those two sets; adding vm.updates.size counted them twice.
+        val pendingUpdates = vm.updates.count { it.id !in d.activeDownloads && it.id !in d.readyToInstall }
+        val queueCount = d.activeDownloads.size + d.readyToInstall.size + pendingUpdates
         IconButton({ vm.openSettings() }) {
             BadgedBox({
                 when {
@@ -640,6 +693,9 @@ private fun Overlays(vm: MainViewModel) {
     }
     AnimatedVisibility(Overlay.GUIDE in vm.overlays, enter = slideInVertically { it / 4 } + fadeIn(), exit = slideOutVertically { it / 4 } + fadeOut()) {
         Surface(Modifier.fillMaxSize().trapFocus(), color = MaterialTheme.colorScheme.surface) { KnowOrionScreen(vm) { vm.close(Overlay.GUIDE) } }
+    }
+    AnimatedVisibility(Overlay.WRAPPED in vm.overlays, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
+        Surface(Modifier.fillMaxSize().trapFocus(), color = MaterialTheme.colorScheme.surface) { WrappedScreen(vm) }
     }
     fun o(x: Overlay) = x in vm.overlays
     if (o(Overlay.RELEASE_NOTES)) ReleaseNotesSheet(vm) { vm.close(Overlay.RELEASE_NOTES) }
