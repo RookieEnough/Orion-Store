@@ -2218,7 +2218,7 @@ private fun DockPicker(vm: MainViewModel, s: Settings) = Section(stringResource(
 @Composable
 private fun DoubleDockSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismiss) {
     val s = LocalS.current; val cs = MaterialTheme.colorScheme
-    val (dock1, dock2) = s.resolvedDocks()
+    val (dock1, dock2) = s.activeDocks()
     val meta = remember {
         mapOf(
             "android" to (R.string.root_tab_apps to Sym.Android),
@@ -2299,13 +2299,15 @@ private fun DoubleDockSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionShe
                                         Icon(if (shown) Sym.Visibility else Sym.VisibilityOff, stringResource(if (shown) R.string.settings_dock_hide_tab else R.string.settings_dock_show_tab, label), Modifier.size(18.dp),
                                             tint = if (shown) cs.onSurfaceVariant else cs.outline)
                                     }
-                                    Spacer(Modifier.width(4.dp))
-                                    val dest = if (targetDock == 1) 2 else 1
-                                    FilledTonalButton({
-                                        vm.haptic(H.SELECTION, click = false); vm.sound(SoundEvent.DOCK_SWIPE_UP)
-                                        vm.set { it.moveTabToDock(k, dest) }
-                                    }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
-                                        Text(stringResource(R.string.settings_dock_num, dest), style = MaterialTheme.typography.labelMedium)
+                                    if (s.dock2Enabled) {
+                                        Spacer(Modifier.width(4.dp))
+                                        val dest = if (targetDock == 1) 2 else 1
+                                        FilledTonalButton({
+                                            vm.haptic(H.SELECTION, click = false); vm.sound(SoundEvent.DOCK_SWIPE_UP)
+                                            vm.set { it.moveTabToDock(k, dest) }
+                                        }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
+                                            Text(stringResource(R.string.settings_dock_num, dest), style = MaterialTheme.typography.labelMedium)
+                                        }
                                     }
                                 }
                             }

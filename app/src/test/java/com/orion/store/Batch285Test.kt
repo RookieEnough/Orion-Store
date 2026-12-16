@@ -218,6 +218,23 @@ class Batch285Test {
         assertEquals(Tab.ANDROID to 0, startupDestination(base, isTv = false))
     }
 
+    @Test fun disablingSecondDockFoldsTabsIntoDock1AndKeepsSavedSplit() {
+        val custom = Settings().moveTabToDock("shizu", 1)
+        val (saved1, saved2) = custom.resolvedDocks()
+        val disabled = custom.copy(dock2Enabled = false, defaultDock = 2)
+
+        val (shown1, shown2) = disabled.activeDocks()
+        assertEquals(listOf("android", "pc", "tv", "shizu", "orbit", "magisk", "myapps", "about"), shown1)
+        assertEquals(emptyList<String>(), shown2)
+        // Saved arrangement is untouched, so re-enabling brings back the custom split
+        assertEquals(custom.dock1Tabs, disabled.dock1Tabs)
+        assertEquals(custom.dock2Tabs, disabled.dock2Tabs)
+        val reenabled = disabled.copy(dock2Enabled = true)
+        assertEquals(saved1 to saved2, reenabled.activeDocks())
+        // Startup falls back to Dock 1 and still finds the first visible tab there
+        assertEquals(Tab.ANDROID to 0, startupDestination(disabled, isTv = false))
+    }
+
     @Test fun cloudstreamPrereleaseAndChannelSuffixesDetectInstalled() {
         val app = AppItem(id = "cloudstream", name = "CloudStream", packageName = "com.lagradost.cloudstream3")
         val installed = setOf("com.lagradost.cloudstream3.prerelease", "org.example.debug.beta")

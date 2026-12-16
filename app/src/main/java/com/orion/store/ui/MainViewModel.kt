@@ -116,7 +116,7 @@ object Store {
 }
 
 fun shouldShowDoubleDockGuide(s: Settings): Boolean =
-    !s.doubleDockGuideSeen && s.dock2Enabled && s.resolvedDocks().second.isNotEmpty() &&
+    !s.doubleDockGuideSeen && s.dock2Enabled && s.activeDocks().second.isNotEmpty() &&
         if (s.doubleDockFreshInstall) s.doubleDockBootCount >= 5 else s.doubleDockBootCount >= 1
 
 fun Tab.key() = if (platform != null) name.lowercase() else "android"
@@ -124,7 +124,7 @@ fun Tab.targetPlatform() = platform ?: Platform.ANDROID
 private val PLATFORM_TABS = Tab.entries.filter { it.platform != null }
 
 fun startupDestination(s: Settings, isTv: Boolean = Device.isTv): Pair<Tab, Int> {
-    val (d1, d2) = s.resolvedDocks()
+    val (d1, d2) = s.activeDocks()
     fun tabOf(key: String) = Tab.entries.firstOrNull { it.name.equals(key, ignoreCase = true) }
     if (s.dock2Enabled && s.defaultDock == 2) {
         val d2Tab = d2.firstOrNull { it != "about" && it !in s.hiddenTabs }?.let(::tabOf)
@@ -3522,7 +3522,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun navTo(t: Tab) {
         val k = t.name.lowercase()
         if (t != Tab.ABOUT && k in s.hiddenTabs) return
-        val (_, d2) = s.resolvedDocks()
+        val (_, d2) = s.activeDocks()
         if (t != Tab.ABOUT && k in d2 && !s.dock2Enabled) return
         haptic(H.LIGHT); val was = tab; val carried = if (was.platform != null && t.platform != null && t != was) tabState.query else ""
         tab = t
