@@ -42,6 +42,7 @@ Optional screenshot tests (dev only, needs network):
 
 4. Don't include screenshots of other people's private data. Blur tokens and emails.
 5. New user-facing strings go in `app/src/main/res/values/strings.xml` only. Other languages arrive through Crowdin.
+6. No AI co-author trailers in commit messages. Lines like `Co-Authored-By: Claude <noreply@anthropic.com>` (and the Copilot, Cursor, Codex equivalents) make GitHub list the AI tool as a repository contributor, so PRs carrying them fail the PR check. Using AI tools to write the code is fine, just drop the trailer: in Claude Code set `attribution.commit` to an empty string in `settings.json`, or amend the commit message before pushing.
 
 ## Issues
 

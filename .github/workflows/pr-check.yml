@@ -35,3 +35,24 @@ jobs:
           name: orion-store-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14
+
+  attribution-check:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Reject AI co-author trailers
+        run: |
+          pattern='co-authored-by:.*(claude|anthropic|copilot|cursor|codex|openai|chatgpt|gemini|devin|aider|codeium|windsurf|tabnine|amazon q|jules|sweep)|generated with (claude code|cursor|codex|copilot)'
+          bad=$(git log --format='%H %B%x00' ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }} | tr '\0' '\n' | grep -iE "$pattern" || true)
+          if [ -n "$bad" ]; then
+            echo "::error::AI co-author trailer found in a commit message:"
+            echo "$bad"
+            echo "GitHub counts these trailers as repository contributors. Please amend the commit message to remove the trailer and force-push your branch. See CONTRIBUTING.md."
+            exit 1
+          fi
+          echo "No AI co-author trailers found."
