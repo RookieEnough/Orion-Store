@@ -326,6 +326,12 @@ fun previousMonthKey(monthKey: String): String? {
         val d2 = (d2Saved + unassigned.filter { it in DEFAULT_DOCK2_TABS }).distinct()
         return d1 to d2
     }
+    /** Docks as shown on screen. With the second dock off, its tabs fold into Dock 1 while the saved split stays untouched. */
+    fun activeDocks(): Pair<List<String>, List<String>> {
+        val (d1, d2) = resolvedDocks()
+        if (dock2Enabled) return d1 to d2
+        return (d1.filter { it != "about" } + d2 + "about").distinct() to emptyList()
+    }
     fun moveTabToDock(tabKey: String, dock: Int): Settings {
         val k = tabKey.lowercase()
         if (k == "about" || k !in CONFIGURABLE_DOCK_TABS) return this

@@ -112,7 +112,7 @@ fun OrionRoot(vm: MainViewModel) {
 @Composable
 private fun Home(vm: MainViewModel) {
     val s = LocalS.current; val d = LocalD.current
-    val (dock1Keys, dock2Keys) = remember(s.dock1Tabs, s.dock2Tabs) { s.resolvedDocks() }
+    val (dock1Keys, dock2Keys) = remember(s.dock1Tabs, s.dock2Tabs, s.dock2Enabled) { s.activeDocks() }
     val dock1 = remember(dock1Keys, s.hiddenTabs) { dock1Keys.mapNotNull { NAV_BY_KEY[it] }.filter { it.tab == Tab.ABOUT || it.tab.name.lowercase() !in s.hiddenTabs } }
     val dock2 = remember(dock2Keys, s.hiddenTabs) { dock2Keys.mapNotNull { NAV_BY_KEY[it] }.filter { it.tab != Tab.ABOUT && it.tab.name.lowercase() !in s.hiddenTabs } }
     val hasDock2 = s.dock2Enabled && dock2.isNotEmpty()
