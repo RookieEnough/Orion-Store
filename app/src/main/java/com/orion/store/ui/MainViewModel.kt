@@ -1550,11 +1550,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!tracker.canRequestInstalls()) { fError = ctx.getString(R.string.vm_grant_install_permission_then_tap_install); runCatching { ctx.startActivity(tracker.installSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; return@launch }
         fStatus = "installing"; snap { it.copy(status = "installing") }
         try {
-            // Honour root / Shizuku here too; if that route fails, fall back to the system installer as before.
-            val elevated = (s.rootMode || s.useShizuku) && tracker.elevatedReady()
-            if (elevated) runCatching { tracker.installShizuku(sn.downloadFileName, s.updateLock) }
-                .onFailure { tracker.install(sn.downloadFileName, s.installerPreference, s.installerPackage) }
-            else tracker.install(sn.downloadFileName, s.installerPreference, s.installerPackage)
+            // Never root / Shizuku for Orion's own update: those routes stream the APK from Orion's process, which
+            // Android kills when the package is replaced, so the install dies silently and no installer opens.
+            // The system installer owns the session and survives the replacement.
+            val pref = if (s.installerPreference == "package" && s.installerPackage == ctx.packageName) "system" else s.installerPreference
+            tracker.install(sn.downloadFileName, pref, if (pref == "package") s.installerPackage else "")
             runCatching { tracker.deleteFile(sn.downloadFileName) }
             snap { it.copy(status = "installed") }; fStatus = "installed"; haptic(H.SUCCESS)
         } catch (e: Exception) {
@@ -1959,14 +1959,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // An Orbit app added by link learns its package from the first APK it downloads, so installs and updates can be tracked
         val app = if (Orbit.owns(app0.id) && app0.packageName.isNullOrBlank()) withContext(Dispatchers.IO) { runCatching { tracker.archivePackage(tracker.resolve(file)) }.getOrNull() }
             ?.takeIf { it.isNotBlank() }?.let { p -> upd { st -> st.copy(orbit = st.orbit.map { if (it.id == app0.id) it.copy(packageName = p) else it }) }; app0.copy(packageName = p) } ?: app0 else app0
-        if (opts == null && !regular && s.installOptions) { installAsk = app to file; return@launch }
+        // Orion updating itself must never take a silent route: the elevated routes stream the APK from Orion's own
+        // process, and Android kills that process when the package is replaced, so the install dies with it and no
+        // installer ever opens. The system installer owns the session and survives Orion being replaced.
+        val selfUpdate = normalizePackageName(app.packageName) == ctx.packageName ||
+            withContext(Dispatchers.IO) { runCatching { tracker.archivePackage(tracker.resolve(file)) }.getOrNull() } == ctx.packageName
+        if (opts == null && !regular && !selfUpdate && s.installOptions) { installAsk = app to file; return@launch }
         val k = normalizePackageName(app.packageName)
         val meta = versionMetaFromFileName(app, file, s.streamFor(app))
         // Direct install runs as the shell user (no 24-hour wait, no "unknown apps" permission). When adbd is unreachable the
         // user picks the regular installer explicitly (or chose it once for "no Wi-Fi"): silently falling back lands on the very
         // wait this setting exists to skip.
-        val dhizuku = opts == null && !regular && !s.rootMode && s.useDhizuku
-        val direct = opts == null && !regular && !dhizuku && !s.rootMode && s.directInstall && WirelessAdb.supported
+        val dhizuku = opts == null && !regular && !selfUpdate && !s.rootMode && s.useDhizuku
+        val direct = opts == null && !regular && !selfUpdate && !dhizuku && !s.rootMode && s.directInstall && WirelessAdb.supported
         if (direct && !WirelessAdb.connected) {
             installingId = app.id
             val err = runCatching { WirelessAdb.connect(ctx) }.exceptionOrNull()
@@ -1979,7 +1984,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
         }
-        val shizuku = opts != null || !regular && !direct && !dhizuku && (s.useShizuku || s.rootMode)
+        val shizuku = !selfUpdate && (opts != null || !regular && !direct && !dhizuku && (s.useShizuku || s.rootMode))
         if (!direct && !shizuku && !dhizuku) try {
             if (!tracker.canRequestInstalls()) {
                 error(ctx.getString(R.string.vm_please_allow_permission_and_return_here)); pendingRetry = app to file
@@ -2043,7 +2048,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         toast(if (s.rootMode) ctx.getString(R.string.vm_installed_with_root) else ctx.getString(R.string.vm_installed_via_shizuku))
                     }
                 }
-                else -> { tracker.install(file, s.installerPreference, if (s.installerPreference == "package") s.installerPackage else ""); snackbar.currentSnackbarData?.dismiss() }
+                else -> { val pref = if (s.installerPreference == "package" && s.installerPackage == ctx.packageName) "system" else s.installerPreference; tracker.install(file, pref, if (pref == "package") s.installerPackage else ""); snackbar.currentSnackbarData?.dismiss() }
             }
             if (isSilentInstall) commitInstallImmediately(app, effectivePkg, file, pending) else beginVerify(app, pending, file)
         } catch (e: Exception) {
