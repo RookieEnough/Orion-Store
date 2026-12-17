@@ -177,6 +177,9 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         when {
             u != null -> microGThen(u)
             ready != null -> vm.download(app)
+            // With an update on offer and no version picked, start the update itself. The version list stays one tap away
+            // from the Version cell and the "Other versions and builds" menu entry.
+            needsUpdate && activeTarget == null -> microGThen(null)
             activeTarget == null && app.availableVersions.size > 1 -> versions = true
             else -> {
                 val v = activeTarget ?: app.availableVersions.firstOrNull()
