@@ -763,7 +763,11 @@ private fun Overlays(vm: MainViewModel) {
                 if (i.uninstall != null) TextButton({ close(); vm.tracker.uninstall(i.uninstall) }) { Text(stringResource(R.string.root_uninstall_current)) }
                 else TextButton(::close) { Text(stringResource(R.string.root_got_it)) }
             },
-            dismissButton = { i.retry?.let { f -> TextButton({ close(); vm.installFile(i.app, f, regular = i.regular, force = !i.regular) }) { Text(if (i.regular) stringResource(R.string.root_use_installer) else stringResource(R.string.root_try_anyway)) } } })
+            dismissButton = { i.retry?.let { f -> TextButton({
+                // The Beyond install picks were just saved when the user tapped Install in the options sheet. Passing them keeps the retry from
+                // opening that sheet again, which would run the same checks again and show this dialog again.
+                close(); vm.installFile(i.app, f, regular = i.regular, force = !i.regular, opts = if (!i.regular && vm.s.installOptions) vm.s.installFlags else null)
+            }) { Text(if (i.regular) stringResource(R.string.root_use_installer) else stringResource(R.string.root_try_anyway)) } } })
     }
 }
 
