@@ -597,6 +597,11 @@ object CatalogProcessor {
         return out
     }
 
+    /** Words of an app name that contain "tv" and are longer than "TV" itself ("OwnTV Mobile" gives "OwnTV"). A file name carries them as
+     *  part of the product name, so they must not be read as a TV build marker. */
+    fun productTvWords(name: String): String =
+        name.split(Regex("[^A-Za-z0-9]+")).filter { it.length > 2 && it.contains("tv", ignoreCase = true) }.joinToString(" ")
+
     fun processItem(app: AppItem, mirror: Map<String, List<Release>>): AppItem {
         val url = app.repoUrl.orEmpty()
         val gh = !app.githubRepo.isNullOrEmpty() || "github.com" in url
@@ -606,6 +611,7 @@ object CatalogProcessor {
         val releases = filterByPackage(mirrorKeys(app).firstNotNullOfOrNull { mirror[it] } ?: return app, app.packageName)
         val kw = app.releaseKeyword?.lowercase()?.trim()?.ifEmpty { null }
         val now = Instant.now().toString()
+        val product = if (app.platform == Platform.TV) "" else productTvWords(app.name)
         val versions = releases.mapNotNull { r ->
             val cands = r.assets.filter { (n, u) -> isInstallerAsset(n, u) }
             val assets = if (kw == null) cands else matchKeywordRelaxed(kw, cands, r)
@@ -623,7 +629,7 @@ object CatalogProcessor {
             val ver = (if (tagWins) tagV else null) ?: fileV ?: tagV ?: extractVersion(r.name) ?: r.date.ifEmpty { now }.substringBefore('T')
             val variants = assets.map { (n, u, s) ->
                 val vDate = maxIsoDate(r.date, r.assetDates[u] ?: r.assetDates[n])
-                AppVariant(determineArch(n), u, s, n, date = vDate, id = r.assetIds[u] ?: r.assetIds[n])
+                AppVariant(determineArch(n), u, s, n, date = vDate, id = r.assetIds[u] ?: r.assetIds[n], product = product)
             }.sortedWith(compareBy({ ARCH_ORDER[it.arch] ?: 6 }, { flavorRank(it.name) }, { if (X86_NAME.containsMatchIn(it.name) || X64_NAME.containsMatchIn(it.name)) 1 else 0 }))
             // Preserve valid secondary APKs filtered out by releaseKeyword on single-app repos so users can still inspect/install them manually;
             // multi-app monorepos (e.g. ReVanced/Morphe batch releases) are excluded so unrelated apps do not leak into the sheet.
@@ -632,7 +638,7 @@ object CatalogProcessor {
                 cands.filter { it.second !in primaryUrls && isInstallerAsset(it.first, it.second) }
                     .map { (n, u, s) ->
                         val vDate = maxIsoDate(r.date, r.assetDates[u] ?: r.assetDates[n])
-                        AppVariant(determineArch(n), u, s, n, date = vDate, id = r.assetIds[u] ?: r.assetIds[n])
+                        AppVariant(determineArch(n), u, s, n, date = vDate, id = r.assetIds[u] ?: r.assetIds[n], product = product)
                     }.sortedWith(compareBy({ ARCH_ORDER[it.arch] ?: 6 }, { flavorRank(it.name) }, { if (X86_NAME.containsMatchIn(it.name) || X64_NAME.containsMatchIn(it.name)) 1 else 0 }))
             } else emptyList()
             val optDate = variants.fold(r.date) { acc, v -> maxIsoDate(acc, v.date) }

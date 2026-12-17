@@ -14,6 +14,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LogicTest {
+    @Test fun tvInTheProductNameIsNotATvBuild() {
+        fun variants(name: String, repo: String, vararg files: String): List<AppVariant> = CatalogProcessor.processItem(
+            AppItem(id = repo, name = name, githubRepo = repo),
+            mapOf(repo to listOf(CatalogProcessor.Release("v1.1.2", "v1.1.2", false, "2026-11-09T00:00:00Z", files.map { Triple(it, "https://x/$it", 40L) }))),
+        ).availableVersions.single().variants
+        // "TV" is part of the product name here
+        val own = variants("OwnTV Mobile", "o/own", "OwnTV-Mobile-v1.1.2.apk", "OwnTV-Mobile-x86_64-v1.1.2.apk")
+        assertEquals(2, own.size)
+        assertTrue(own.all { variantFormFactor(it) == FormFactor.PHONE })
+        // A real TV build next to the app name is still one
+        val audify = variants("Audify", "o/audify", "AudifyTV-1.9.6.apk")
+        assertEquals(FormFactor.TV, variantFormFactor(audify.single()))
+        // Variants that were saved before the product field existed keep the file name judgement
+        assertEquals(FormFactor.TV, variantFormFactor(AppVariant(name = "OwnTV-Mobile-v1.1.2.apk")))
+        assertEquals("OwnTV", CatalogProcessor.productTvWords("OwnTV Mobile"))
+        assertEquals("", CatalogProcessor.productTvWords("Foo TV"))
+    }
+
     @Test fun verifierCommands() {
         // Every destructive command must stay scoped to the current user: a bare pm disable/uninstall would hit all users and can brick.
         (listOf(Verifier.DISABLE_CMD, Verifier.UNINSTALL_CMD) + Verifier.RESTORE_CMDS).forEach { assertTrue(it, "--user 0" in it && it.endsWith(Verifier.PKG)) }
