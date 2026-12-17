@@ -1079,13 +1079,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val oldMap = old.filter { it.availableVersions.isNotEmpty() }.associateBy { it.id }
                 val mergedApps = a0.map { item ->
                     val base = if (item.availableVersions.isEmpty() && item.id in installed) {
-                        oldMap[item.id]?.let { p -> if (item.stars != null) p.copy(stars = item.stars) else p } ?: item
+                        oldMap[item.id]?.let { p -> CatalogProcessor.keepReleaseState(item, p) } ?: item
                     } else item
                     CatalogProcessor.preserveFresherStreams(base, oldMap[item.id])
                 }
                 val mergedImp = i0.map { item ->
                     val base = if (item.availableVersions.isEmpty() && item.id in installed) {
-                        oldMap[item.id]?.let { p -> if (item.stars != null) p.copy(stars = item.stars) else p } ?: item
+                        oldMap[item.id]?.let { p -> CatalogProcessor.keepReleaseState(item, p) } ?: item
                     } else item
                     CatalogProcessor.preserveFresherStreams(base, oldMap[item.id])
                 }
