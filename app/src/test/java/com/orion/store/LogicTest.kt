@@ -591,6 +591,25 @@ class LogicTest {
         // No local record to prefer: the existing version heuristics decide, as before
         assertNull(resolveOwnedAppId(group, "com.kitsumed.shizucallrecorder", "2.0.0", Settings(), null, emptySet()))
     }
+    @Test fun attachedPrereleaseStaysInTheTagVersion() {
+        assertEquals("1.27.1a.29", CatalogProcessor.extractVersion("v1.27.1a.29"))
+        assertEquals("1.2.3a1", CatalogProcessor.extractVersion("v1.2.3a1"))
+        assertEquals("2.0.0", CatalogProcessor.extractVersion("v2.0.0"))
+        assertEquals("1.2.3", CatalogProcessor.extractVersion("app-1.2.3-arm64-v8a.apk"))
+        assertEquals("1.2.3", CatalogProcessor.extractVersion("v1.2.3-beta.1"))
+        // The installed version name equals the version taken from the tag, so there is no update to itself, and the next one is newer
+        assertEquals(0, compareVersions("1.27.1a.29", CatalogProcessor.extractVersion("v1.27.1a.29")))
+        assertTrue(compareVersions("1.27.1a.30", "1.27.1a.29") > 0)
+        val item = CatalogProcessor.processItem(
+            AppItem(id = "c", name = "C", githubRepo = "o/c"),
+            mapOf("o/c" to listOf(
+                CatalogProcessor.Release("v1.27.1a.29", "v1.27.1a.29", false, "2026-10-29T00:00:00Z", listOf(Triple("c.apk", "https://x/c29.apk", 40L))),
+                CatalogProcessor.Release("v1.27.1a.28", "v1.27.1a.28", false, "2026-10-08T00:00:00Z", listOf(Triple("c.apk", "https://x/c28.apk", 40L))),
+            )),
+        )
+        assertEquals(listOf("1.27.1a.29", "1.27.1a.28"), item.availableVersions.map { it.version })
+    }
+
     @Test fun relayInstalledAppOpensTheRelayListing() {
         val catalogApp = AppItem(id = "shizucallrecorder", name = "ShizuCall Recorder", packageName = "com.kitsumed.shizucallrecorder", category = "Utility")
         val relayApp = AppItem(id = "shizu:kitsumed/ShizuCallRecorder", name = "ShizuCallRecorder", packageName = "com.kitsumed.shizucallrecorder", category = "Communication")
