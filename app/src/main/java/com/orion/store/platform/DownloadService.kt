@@ -132,10 +132,14 @@ object Downloads {
         }
     }
 
-    private fun req(url: String) = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Linux; Android 13) Chrome/110.0.0.0").header("Accept-Encoding", "identity")
+    /** A link may end in `#<page address>`: that page is sent as the Referer (the fragment itself is never part of the request). */
+    private fun req(url: String) = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Linux; Android 13) Chrome/110.0.0.0").header("Accept-Encoding", "identity").also { b ->
+        url.substringAfter('#', "").takeIf { it.startsWith("http") }?.let { b.header("Referer", it) }
+    }
 
     /** Null when the file is small or the server can't split it: the caller falls back to one stream. */
     private suspend fun split(url: String, name: String, fin: File): R? {
+        val ref = url.substringAfter('#', "")
         val (real, total) = h1.newBuilder().readTimeout(12, TimeUnit.SECONDS).build().newCall(req(url).header("Range", "bytes=0-0").build()).also { calls[name] = it }.execute().use { r ->
             if (r.code != 206 || r.body.contentType()?.toString()?.contains("text/html") == true) return null
             r.request.url.toString() to (r.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: return null)
@@ -159,7 +163,7 @@ object Downloads {
                     val end = if (i == PARTS - 1) total - 1 else (i + 1) * step - 1; var pos = i * step
                     repeat(3) { t ->
                         runCatching {
-                            h1.newCall(req(real).header("Range", "bytes=$pos-$end").build()).also { calls["$name#$i"] = it }.execute().use { r ->
+                            h1.newCall(req(if (ref.isEmpty()) real else "$real#$ref").header("Range", "bytes=$pos-$end").build()).also { calls["$name#$i"] = it }.execute().use { r ->
                                 if (r.code != 206) return@async false
                                 RandomAccessFile(temp, "rw").use { out ->
                                     out.seek(pos); val buf = ByteArray(1 shl 16); val inp = r.body.byteStream()

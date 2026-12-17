@@ -1649,6 +1649,12 @@ class LogicTest {
         assertFalse(hasAvailableUpdate(rebuiltApp, "21.23.492", "Stable", sameBuild))
     }
 
+    @Test fun liteApksLinkIsSignedBeforeTheReferer() {
+        // Three hours after the Unix time 0 is 10800; base64 twice, "=" escaped
+        assertEquals("https://cdn.example/x.apk?token=TVRBNE1EQT0%3D#https://liteapks.com/app", Orbit.liteApksSigned("https://cdn.example/x.apk#https://liteapks.com/app", 0))
+        assertEquals("https://cdn.example/x.apk?token=TVRBNE1EQT0%3D", Orbit.liteApksSigned("https://cdn.example/x.apk", 0))
+    }
+
     @Test fun categoryFiltersDoNotRepeatMusicOrUtilityAppsAcrossUnrelatedCategories() {
         val musicPlayer = AppItem(
             id = "yt-music-client",

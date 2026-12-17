@@ -27,6 +27,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URI
+import java.net.URLDecoder
 import java.net.URLEncoder
 
 /** An app the user keeps in Orbit: tracked straight from its source (a repo, F-Droid, IzzyOnDroid, a web page or an APK link),
@@ -387,7 +388,8 @@ object Orbit {
         OrbitSource.APTOIDE -> aptoide(o.url)
         OrbitSource.SOURCEFORGE -> sourceforge(o.url)
         OrbitSource.ITCH -> itch(o.url)
-        OrbitSource.FARSROID, OrbitSource.LITEAPKS, OrbitSource.APK4FREE, OrbitSource.COOLAPK -> page(o.url)
+        OrbitSource.LITEAPKS -> liteapks(o.url)
+        OrbitSource.FARSROID, OrbitSource.APK4FREE, OrbitSource.COOLAPK -> page(o.url)
         OrbitSource.SOURCEHUT -> sourcehut(o.url)
         OrbitSource.JENKINS -> jenkins(o.url)
         OrbitSource.TELEGRAM -> telegram(o.url)
@@ -1076,6 +1078,47 @@ object Orbit {
         Regex("""(?:package_name|packageName)["'\s:=]+([A-Za-z][\w]*(?:\.[A-Za-z0-9_]+)+)""").find(html)?.groupValues?.get(1)
     }.getOrNull()
 
+    /** LiteAPKs: the page is rendered by script, so the listing comes from the site's JSON API (post by slug, then its versions).
+     *  Only the newest version is listed. Each file link carries the page address after a `#`: the downloader sends it as the Referer
+     *  and [prepareDownload] signs the link, both of which the file host asks for. */
+    private suspend fun liteapks(url: String): List<CatalogProcessor.Release> {
+        val page = url.trim().substringBefore('#').substringBefore('?').trimEnd('/')
+        val uri = runCatching { URI(page) }.getOrNull() ?: return emptyList()
+        val origin = "${uri.scheme}://${uri.host}"
+        val slug = uri.path.orEmpty().trim('/').substringAfterLast('/').substringBefore('.')
+        if (slug.isEmpty()) return emptyList()
+        val head = mapOf("Referer" to page)
+        val posts = json.parseToJsonElement(Net.text("$origin/wp-json/wp/v2/posts?slug=$slug", head, c = Net.browser)) as? JsonArray ?: return emptyList()
+        val id = ((posts.firstOrNull() as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        val root = json.parseToJsonElement(Net.text("$origin/wp-json/v2/posts/$id", head, c = Net.browser)) as? JsonObject ?: return emptyList()
+        val first = ((root["data"] as? JsonObject)?.get("versions") as? JsonArray)?.firstOrNull() as? JsonObject ?: return emptyList()
+        val ver = first.str("version").ifEmpty { return emptyList() }
+        val files = (first["version_downloads"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.str("version_download_link")?.takeIf(String::isNotEmpty) }
+            .map { link -> Triple(runCatching { URLDecoder.decode(link.substringBefore('?').trimEnd('/').substringAfterLast('/').replace("+", "%2B"), "UTF-8") }.getOrDefault(link), "$link#$page", null as Long?) }
+        if (files.isEmpty()) return emptyList()
+        return listOf(CatalogProcessor.Release(CatalogProcessor.extractVersion(ver) ?: ver, ver, false, "", files))
+    }
+
+    private fun base64(input: String): String {
+        val abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        val b = input.toByteArray(Charsets.UTF_8); val out = StringBuilder()
+        var i = 0
+        while (i < b.size) {
+            val n = ((b[i].toInt() and 0xff) shl 16) or ((if (i + 1 < b.size) b[i + 1].toInt() and 0xff else 0) shl 8) or (if (i + 2 < b.size) b[i + 2].toInt() and 0xff else 0)
+            out.append(abc[(n shr 18) and 63]).append(abc[(n shr 12) and 63])
+            out.append(if (i + 1 < b.size) abc[(n shr 6) and 63] else '=').append(if (i + 2 < b.size) abc[n and 63] else '=')
+            i += 3
+        }
+        return out.toString()
+    }
+
+    /** A LiteAPKs file link with the time-limited token the host asks for: the Unix time three hours from now, in base64 twice.
+     *  The `#page` part stays at the end (it is the Referer, not part of the request). */
+    fun liteApksSigned(url: String, nowSec: Long = System.currentTimeMillis() / 1000): String {
+        val token = base64(base64((nowSec + 3 * 3600).toString())).replace("=", "%3D")
+        return if ('#' in url) "${url.substringBefore('#')}?token=$token#${url.substringAfter('#')}" else "$url?token=$token"
+    }
+
     private suspend fun aptoide(url: String): List<CatalogProcessor.Release> {
         val html = Net.text(url, c = Net.browser)
         val id = Regex(""""app"\s*:\s*\{\s*"id"\s*:\s*(\d+)""").find(html)?.groupValues?.get(1) ?: return emptyList()
@@ -1318,7 +1361,9 @@ object Orbit {
         val path = url.substringBefore('?').lowercase()
         val host = runCatching { URI(url).host.orEmpty().lowercase() }.getOrDefault("")
         val file = path.substringAfterLast('/')
+        val referer = url.substringAfter('#', "")
         return when {
+            referer.isNotEmpty() && runCatching { URI(referer).host.orEmpty().lowercase().endsWith("liteapks.com") }.getOrDefault(false) -> liteApksSigned(url)
             host == "magisk-modules-alt-repo.github.io" -> if (Net.alive(url, timeoutMs = 3500)) url else MagiskRepo.fallbackZipUrl(url)
             host.endsWith("uptodown.com") && !pkgFile(file) && "/download/" in path -> uptodownReal(url)
             host.endsWith("itch.io") && "/file/" in path && !pkgFile(file) -> itchReal(url)
