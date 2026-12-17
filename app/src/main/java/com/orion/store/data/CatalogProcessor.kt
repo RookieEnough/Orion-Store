@@ -64,7 +64,10 @@ object CatalogProcessor {
     private val VERSION_NOISE = listOf("armeabi-v7a", "arm64-v8a", "x86_64", "x86", "v7a", "v8a", "-all", "_all", "-universal", "_universal", "universal", ".apks", ".xapk", ".apkm", ".apk", "release", "mod", "beta", "alpha", "nightly", "debug")
     private val PRERELEASE_SUFFIX = Regex("[-._]?(?:beta|alpha|nightly|debug)(?:\\.?\\d+)?")
     // The trailing group keeps a numeric build number ("4.3.4-4445") while rejecting hex git SHA prefixes ("-11507ac106...")
-    private val VERSION = Regex("v?(\\d+(?:\\.\\d+)+(?:[-._]\\d+(?![a-z0-9]))*)")
+    // An attached "a"/"b" prerelease ("1.2.3a1", "1.27.1a.29") stays part of the version, so it equals the installed version name
+    // and parseVersionSpec ranks it as the prerelease it is
+    private val VERSION = Regex("v?(\\d+(?:\\.\\d+)+(?:[-._]\\d+(?![a-z0-9]))*(?:[ab][._]?\\d+(?:\\.\\d+)*(?![a-z0-9]))?)")
+    private val ATTACHED_PRE_VERSION = Regex("\\d+(?:\\.\\d+)+[ab][._]?\\d+(?:\\.\\d+)*")
     private val REPO_HOST = Regex("^https?://(www\\.)?(github\\.com|gitlab\\.com|codeberg\\.org)/")
     fun extractVersion(s: String?): String? {
         var c = s?.lowercase()?.trim() ?: return null
@@ -619,7 +622,7 @@ object CatalogProcessor {
             // (TwoFas-6.1.0-41.apk) must not manufacture a version the release itself does not carry.
             // Repos whose tags carry no usable version still fall back to the filename.
             val tagParts = tagV?.split('.', '_') ?: emptyList()
-            val tagWins = tagParts.size >= 2 && tagParts.all { p -> p.isNotEmpty() && p.all { ch -> ch.isDigit() } }
+            val tagWins = tagParts.size >= 2 && (tagParts.all { p -> p.isNotEmpty() && p.all { ch -> ch.isDigit() } } || ATTACHED_PRE_VERSION.matches(tagV.orEmpty()))
             val ver = (if (tagWins) tagV else null) ?: fileV ?: tagV ?: extractVersion(r.name) ?: r.date.ifEmpty { now }.substringBefore('T')
             val variants = assets.map { (n, u, s) ->
                 val vDate = maxIsoDate(r.date, r.assetDates[u] ?: r.assetDates[n])
