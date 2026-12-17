@@ -36,6 +36,8 @@ val STREAMS = listOf("Stable", "Beta", "Alpha", "Nightly")
     val name: String = "",
     val date: String = "",
     val id: Long? = null,
+    /** Words of the app's own name that contain "tv" (for example "OwnTV"). They are part of the product name, not a TV build marker. */
+    val product: String = "",
 )
 
 /** [tag]: the release tag it came from, used to fetch its release notes. [notes]: cleaned release notes when already bundled with the feed. [secondaryVariants]: valid APKs filtered out by listing keywords so users can still reveal them manually. */

@@ -1316,7 +1316,9 @@ private val WATCH_BUILD_CAMEL = Regex("""[a-z]Wear(?:$|[^A-Za-z])""")
 
 /** Which kind of device a build is made for, judged from its file name only ("AudifyTV-1.9.6.apk" is TV, "AudifyWear" is a watch). */
 fun variantFormFactor(v: AppVariant): FormFactor {
-    val n = v.name.ifBlank { v.url.substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/') }
+    val full = v.name.ifBlank { v.url.substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/') }
+    // The app's own name is not a build marker: "OwnTV-Mobile-v1.1.2.apk" is a phone build of an app called OwnTV Mobile
+    val n = v.product.split(' ').filter { it.isNotEmpty() }.fold(full) { acc, w -> acc.replace(w, "", ignoreCase = true) }
     return when {
         TV_BUILD_WORD.containsMatchIn(n) || TV_BUILD_CAMEL.containsMatchIn(n) -> FormFactor.TV
         WATCH_BUILD_WORD.containsMatchIn(n) || WATCH_BUILD_CAMEL.containsMatchIn(n) -> FormFactor.WATCH
