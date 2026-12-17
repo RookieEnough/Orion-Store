@@ -336,6 +336,17 @@ object CatalogProcessor {
         }
     }
 
+    /**
+     * An installed app whose fresh catalog entry carries no releases yet keeps its last known release state (versions, files, size,
+     * download count, notes). Everything the catalog describes (icon, name, description, screenshots, links) comes from the fresh
+     * entry, so a catalog change reaches an installed app on the next load instead of staying at the cached copy.
+     */
+    fun keepReleaseState(fresh: AppItem, old: AppItem): AppItem = fresh.copy(
+        version = old.version, latestVersion = old.latestVersion, downloadUrl = old.downloadUrl, variants = old.variants,
+        availableVersions = old.availableVersions, size = old.size, downloadCount = old.downloadCount, releaseNotes = old.releaseNotes,
+        stars = fresh.stars ?: old.stars,
+    )
+
     private fun dateMillis(d: String) = runCatching { Instant.parse(d).toEpochMilli() }.getOrElse { runCatching { LocalDate.parse(d.take(10)).toEpochDay() * 86_400_000 }.getOrDefault(0) }
     /**
      * Rank of each architecture label when a release ships several builds. The first one wins, because

@@ -209,6 +209,29 @@ class LogicTest {
         assertEquals(99L, replaced.downloadCount)
     }
 
+    @Test fun installedAppKeepsFreshCatalogFieldsAndLastKnownReleases() {
+        val option = VersionOption("Stable", "1.1.2", "2026-11-01", listOf(AppVariant("Universal", "https://example.com/a.apk", 10_000_000L, "a.apk")), "v1.1.2")
+        val old = AppItem(
+            id = "a", name = "Old name", icon = "https://example.com/old.png", description = "old", screenshots = listOf("https://example.com/old-shot.png"),
+            version = "1.1.2", latestVersion = "1.1.2", size = "9.5 MB", downloadUrl = "https://example.com/a.apk", variants = option.variants,
+            availableVersions = listOf(option), downloadCount = 77, releaseNotes = "notes", stars = 5,
+        )
+        val fresh = AppItem(id = "a", name = "New name", icon = "https://example.com/new.png", description = "new", screenshots = listOf("https://example.com/new-shot.png"), stars = 9)
+        val kept = CatalogProcessor.keepReleaseState(fresh, old)
+        // Catalog fields come from the fresh entry
+        assertEquals("https://example.com/new.png", kept.icon)
+        assertEquals("New name", kept.name); assertEquals("new", kept.description)
+        assertEquals(listOf("https://example.com/new-shot.png"), kept.screenshots)
+        assertEquals(9, kept.stars)
+        // Release state is the last known one
+        assertEquals(old.availableVersions, kept.availableVersions); assertEquals(old.variants, kept.variants)
+        assertEquals("1.1.2", kept.version); assertEquals("1.1.2", kept.latestVersion)
+        assertEquals("9.5 MB", kept.size); assertEquals("https://example.com/a.apk", kept.downloadUrl)
+        assertEquals(77L, kept.downloadCount); assertEquals("notes", kept.releaseNotes)
+        // Without a fresh star count the last known one stays
+        assertEquals(5, CatalogProcessor.keepReleaseState(fresh.copy(stars = null), old).stars)
+    }
+
     @Test fun webCarryOver() {
         val s = webSettingsImport("""{"state":{"adWatchCount":42,"unlockedBadges":["Dino Rookie"],"theme":"dark","isLegend":true},"version":0}""", Settings())
         assertEquals(42, s.adWatchCount); assertEquals(listOf("Dino Rookie"), s.unlockedBadges); assertEquals("dark", s.theme); assertTrue(s.isLegend)
