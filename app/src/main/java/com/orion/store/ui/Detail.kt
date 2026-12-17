@@ -666,6 +666,10 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
     if (versions) OrionSheet({ versions = false }) {
         SheetTitle(stringResource(R.string.detail_select_version), Sym.History, stringResource(R.string.detail_choose_your_release_channel))
         val versionCap = (app.availableVersions.size * 76).coerceAtMost((LocalConfiguration.current.screenHeightDp * 0.62f).toInt()).coerceAtLeast(88).dp
+        // The check mark follows the version Orion is targeting, so the installed one is labelled separately. Only the first
+        // release with the installed version name is labelled, so releases that share a name are never all marked.
+        val installedName = if (installed) local.orEmpty().removePrefix("v") else ""
+        val installedIdx = if (installedName.isEmpty()) -1 else app.availableVersions.indexOfFirst { it.displayVersion().removePrefix("v") == installedName }
         LazyColumn(Modifier.fillMaxWidth().height(versionCap).navigationBarsPadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
             items(app.availableVersions.size, key = { app.availableVersions[it].let { v -> "${v.tag}|${v.version}|$it" } }) { i ->
                 val v = app.availableVersions[i]
@@ -674,7 +678,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                     colors = ListItemDefaults.segmentedColors(containerColor = if (isCurrent) cs.secondaryContainer else cs.surfaceContainerHigh),
                     leadingContent = { IconBox(Sym.Layers, streamColor(v.type)) },
                     trailingContent = { Icon(if (isCurrent) Sym.Check else Sym.ChevronRight, null) },
-                    supportingContent = { Text(v.date.take(10)) }) {
+                    supportingContent = { Text(if (i == installedIdx) "${v.date.take(10)} · ${stringResource(R.string.detail_installed)}" else v.date.take(10)) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) { Text(v.displayVersion(), fontWeight = FontWeight.Bold); Spacer(Modifier.width(8.dp)); StreamBadge(v.type) }
                 }
             }
