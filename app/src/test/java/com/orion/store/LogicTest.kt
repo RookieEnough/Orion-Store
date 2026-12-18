@@ -1687,6 +1687,23 @@ class LogicTest {
         assertEquals(listOf("Media", "Music", "Utility"), homepageCategoryCards(apps).map { it.label })
     }
 
+    @Test fun packageRecordedForAnotherEntryIsNotInstalledHere() {
+        val base = AppItem(id = "base", name = "Base", packageName = "com.music.base")
+        val fork = AppItem(id = "fork", name = "Fork", packageName = "com.music.base")
+        val other = AppItem(id = "other", name = "Other", packageName = "com.other")
+        val s = Settings(installedVersions = mapOf("base" to "1.11.1"))
+        val catalog = listOf(base, fork, other)
+        assertTrue(packageHeldByAnotherEntry(fork, s, catalog))
+        assertFalse(packageHeldByAnotherEntry(base, s, catalog))
+        assertFalse(packageHeldByAnotherEntry(other, s, catalog))
+        // Nothing recorded for the package: the entry may still be the one on the phone.
+        assertFalse(packageHeldByAnotherEntry(fork, Settings(), catalog))
+        // Once the fork has its own record it is installed, whatever else lists the package.
+        assertFalse(packageHeldByAnotherEntry(fork, Settings(installedVersions = mapOf("base" to "1.11.1", "fork" to "1.11.1")), catalog))
+        // The package the fork's own APK named wins over the one the catalog lists.
+        assertFalse(packageHeldByAnotherEntry(fork, s.copy(resolvedPackageNames = mapOf("fork" to "com.music.fork")), catalog))
+    }
+
     @Test fun alternativePackageSourcesMatchSamePackageExcludingSelf() {
         val piko = AppItem(id = "ig-piko", name = "Instagram Piko", packageName = "com.instagram.android", author = "Piko")
         val hush = AppItem(id = "ig-hush", name = "HushGram", packageName = "com.instagram.android", author = "SysAdminDoc")
