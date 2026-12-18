@@ -15,6 +15,8 @@ keystore.properties
 # Orion Legacy · web build (React + Capacitor)
 node_modules/
 dist/
+dist-electron/
+windows/release/
 .env
 .env.local
 Orion Legacy/android/app/release/
