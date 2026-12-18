@@ -26,6 +26,7 @@ interface OrionState {
   theme: ThemeMode;
   selectedApp: AppItem | null;
 
+  systemPlatform: string;
   systemArch: string;
   downloadsDir: string;
   downloads: DownloadTask[];
@@ -38,7 +39,7 @@ interface OrionState {
   setTheme: (theme: ThemeMode) => void;
   setMirrorIndex: (idx: number) => void;
   setSelectedApp: (app: AppItem | null) => void;
-  setSystemInfo: (info: { arch: string; downloadsDir: string }) => void;
+  setSystemInfo: (info: { platform: string; arch: string; downloadsDir: string }) => void;
 
   fetchCatalog: () => Promise<void>;
   startDownload: (app: AppItem, url: string, fileName?: string, version?: string) => Promise<void>;
@@ -69,6 +70,7 @@ export const useStore = create<OrionState>((set, get) => ({
   theme: 'dark',
   selectedApp: null,
 
+  systemPlatform: 'win32',
   systemArch: 'x64',
   downloadsDir: '',
   downloads: [],
@@ -84,7 +86,13 @@ export const useStore = create<OrionState>((set, get) => ({
     void get().fetchCatalog();
   },
   setSelectedApp: (selectedApp) => set({ selectedApp }),
-  setSystemInfo: ({ arch, downloadsDir }) => set({ systemArch: arch, downloadsDir }),
+  setSystemInfo: ({ platform, arch, downloadsDir }) =>
+    set({
+      systemPlatform: platform,
+      systemArch: arch,
+      downloadsDir,
+      pcOsFilter: platform === 'linux' ? 'Linux' : 'Windows'
+    }),
 
   fetchCatalog: async () => {
     set({ loading: true, error: null });

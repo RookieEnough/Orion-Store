@@ -12,9 +12,10 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ 
 ];
 
 export const Sidebar: React.FC = () => {
-  const { activeTab, setActiveTab, downloads, apps } = useStore();
+  const { activeTab, setActiveTab, downloads, apps, systemPlatform } = useStore();
   const activeDownloadsCount = downloads.filter((d) => d.status === 'downloading').length;
   const pcCount = apps.filter((a) => a.platform === 'PC').length;
+  const desktopLabel = systemPlatform === 'linux' ? 'Linux' : 'Windows';
 
   return (
     <aside className="w-56 shrink-0 border-r border-white/10 bg-[#12141c]/80 p-3 flex flex-col justify-between select-none">
@@ -34,7 +35,7 @@ export const Sidebar: React.FC = () => {
             >
               <span className="flex items-center gap-3">
                 <Icon className={`w-4 h-4 ${active ? 'text-[#A3E635]' : ''}`} />
-                <span>{item.label}</span>
+                <span>{item.id === 'windows' ? desktopLabel : item.label}</span>
               </span>
               {item.id === 'windows' && pcCount > 0 && (
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/10 text-zinc-300">

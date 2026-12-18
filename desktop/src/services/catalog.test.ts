@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   determineWindowsArch,
+  isLikelyLinuxAsset,
   isLikelyWindowsAsset,
   matchesPcOsFilter,
   normalizePlatform,
+  pickBestDesktopVariant,
   pickBestWindowsVariant,
   sanitizeAppItem
 } from './catalog';
@@ -40,6 +42,19 @@ describe('Windows catalog utilities', () => {
 
     expect(pickBestWindowsVariant(variants, 'x64')?.name).toBe('app-x64.msi');
     expect(pickBestWindowsVariant(variants, 'arm64')?.name).toBe('app-arm64.exe');
+  });
+
+  it('filters Linux assets and picks the best Linux variant', () => {
+    expect(isLikelyLinuxAsset('Orion-1.0.0.AppImage')).toBe(true);
+    expect(isLikelyLinuxAsset('Orion-1.0.0.deb')).toBe(true);
+    expect(isLikelyLinuxAsset('Orion-Setup-1.0.0.exe')).toBe(false);
+
+    const linuxVariants = [
+      { name: 'app-x64.tar.gz', url: 'https://example.com/x64.tar.gz', arch: 'x64' },
+      { name: 'app-x64.deb', url: 'https://example.com/x64.deb', arch: 'x64' },
+      { name: 'app-x64.AppImage', url: 'https://example.com/x64.AppImage', arch: 'x64' }
+    ];
+    expect(pickBestDesktopVariant(linuxVariants, 'x64', 'linux')?.name).toBe('app-x64.AppImage');
   });
 
   it('sanitizes raw app entries and applies PC OS filter', () => {

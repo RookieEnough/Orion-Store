@@ -8,6 +8,10 @@ import { pipeline } from 'node:stream/promises';
 let mainWindow: BrowserWindow | null = null;
 const activeDownloads = new Map<string, AbortController>();
 
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+}
+
 function getDownloadsDir(): string {
   const dir = path.join(app.getPath('downloads'), 'Orion Store');
   fs.mkdirSync(dir, { recursive: true });
@@ -130,6 +134,9 @@ ipcMain.handle('shell:open-external', async (_event, url: string) => {
 
 ipcMain.handle('shell:open-path', async (_event, filePath: string) => {
   if (!filePath || !fs.existsSync(filePath)) return 'File not found';
+  if (process.platform === 'linux' && filePath.toLowerCase().endsWith('.appimage')) {
+    fs.chmodSync(filePath, 0o755);
+  }
   return shell.openPath(filePath);
 });
 

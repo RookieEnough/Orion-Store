@@ -46,7 +46,13 @@ export const App: React.FC = () => {
     void fetchCatalog();
     window.orionDesktop
       ?.getSystemInfo()
-      .then((info) => setSystemInfo({ arch: info.arch, downloadsDir: info.downloadsDir }))
+      .then((info) =>
+        setSystemInfo({
+          platform: info.platform,
+          arch: info.arch,
+          downloadsDir: info.downloadsDir
+        })
+      )
       .catch(() => undefined);
 
     const unsub = window.orionDesktop?.onDownloadProgress(updateDownloadProgress);

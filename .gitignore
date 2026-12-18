@@ -16,6 +16,7 @@ keystore.properties
 node_modules/
 dist/
 dist-electron/
+desktop/release/
 windows/release/
 .env
 .env.local

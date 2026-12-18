@@ -29,8 +29,9 @@ export const STARS_URLS = [
 
 export const MIRROR_LABELS = ['GitHub', 'GitLab', 'Codeberg', 'JSDelivr'] as const;
 
-const PC_TAGS = new Set(['windows', 'pc', 'desktop', 'win32', 'win64']);
+const PC_TAGS = new Set(['windows', 'pc', 'desktop', 'win32', 'win64', 'linux', 'appimage']);
 const WINDOWS_EXTENSIONS = ['.exe', '.msi', '.msix', '.msixbundle', '.appx', '.zip', '.7z'];
+const LINUX_EXTENSIONS = ['.appimage', '.deb', '.rpm', '.flatpak', '.snap', '.tar.gz', '.tar.xz', '.zip'];
 const NON_WINDOWS_HINTS = [
   '.dmg',
   '.pkg',
@@ -46,6 +47,24 @@ const NON_WINDOWS_HINTS = [
   'darwin',
   'macos',
   'linux'
+];
+const NON_LINUX_HINTS = [
+  '.exe',
+  '.msi',
+  '.msix',
+  '.msixbundle',
+  '.appx',
+  '.dmg',
+  '.pkg',
+  '.apk',
+  '.apks',
+  '.xapk',
+  '.ipa',
+  'darwin',
+  'macos',
+  'win32',
+  'win64',
+  'windows'
 ];
 
 export async function fetchJsonWithFallback<T>(
@@ -111,6 +130,23 @@ export function isLikelyWindowsAsset(fileName: string, url = ''): boolean {
   if (NON_WINDOWS_HINTS.some((hint) => hay.includes(hint))) return false;
   if (WINDOWS_EXTENSIONS.some((ext) => hay.includes(ext))) return true;
   return /win(dows|32|64)?/i.test(hay);
+}
+
+export function isLikelyLinuxAsset(fileName: string, url = ''): boolean {
+  const hay = `${fileName} ${url}`.toLowerCase();
+  if (NON_LINUX_HINTS.some((hint) => hay.includes(hint))) return false;
+  if (LINUX_EXTENSIONS.some((ext) => hay.includes(ext))) return true;
+  return /\blinux\b/i.test(hay);
+}
+
+export function isLikelyDesktopAsset(
+  fileName: string,
+  url = '',
+  systemPlatform = 'win32'
+): boolean {
+  return systemPlatform === 'linux'
+    ? isLikelyLinuxAsset(fileName, url)
+    : isLikelyWindowsAsset(fileName, url);
 }
 
 export function matchesPcOsFilter(app: AppItem, os: PcOsFilter): boolean {
@@ -314,7 +350,10 @@ interface GitHubRelease {
   }>;
 }
 
-export async function fetchAppReleases(app: AppItem): Promise<VersionOption[]> {
+export async function fetchAppReleases(
+  app: AppItem,
+  systemPlatform = 'win32'
+): Promise<VersionOption[]> {
   const source = extractRepoOwnerSlug(app);
   if (!source) return [];
 
@@ -329,7 +368,9 @@ export async function fetchAppReleases(app: AppItem): Promise<VersionOption[]> {
         const variants: AppVariant[] = assets
           .filter((a) => a.browser_download_url && a.name)
           .filter((a) =>
-            app.platform === 'PC' ? isLikelyWindowsAsset(a.name!, a.browser_download_url!) : true
+            app.platform === 'PC'
+              ? isLikelyDesktopAsset(a.name!, a.browser_download_url!, systemPlatform)
+              : true
           )
           .map((a) => ({
             name: a.name!,
@@ -390,14 +431,23 @@ export async function fetchAppReleases(app: AppItem): Promise<VersionOption[]> {
   return [];
 }
 
-export function pickBestWindowsVariant(
+export function pickBestDesktopVariant(
   variants: AppVariant[],
-  systemArch: string
+  systemArch: string,
+  systemPlatform = 'win32'
 ): AppVariant | undefined {
   if (variants.length === 0) return undefined;
   const preferredArch = systemArch === 'arm64' ? 'ARM64' : 'x64';
   const extScore = (name: string) => {
     const l = name.toLowerCase();
+    if (systemPlatform === 'linux') {
+      if (l.endsWith('.appimage')) return 5;
+      if (l.endsWith('.deb')) return 4;
+      if (l.endsWith('.rpm')) return 3;
+      if (l.endsWith('.flatpak') || l.endsWith('.snap')) return 2;
+      if (l.endsWith('.tar.gz') || l.endsWith('.tar.xz') || l.endsWith('.zip')) return 1;
+      return 0;
+    }
     if (l.endsWith('.msix') || l.endsWith('.msixbundle')) return 4;
     if (l.endsWith('.msi')) return 3;
     if (l.endsWith('.exe')) return 2;
@@ -411,4 +461,11 @@ export function pickBestWindowsVariant(
     if (aArch !== bArch) return bArch - aArch;
     return extScore(b.name) - extScore(a.name);
   })[0];
+}
+
+export function pickBestWindowsVariant(
+  variants: AppVariant[],
+  systemArch: string
+): AppVariant | undefined {
+  return pickBestDesktopVariant(variants, systemArch, 'win32');
 }

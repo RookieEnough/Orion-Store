@@ -15,7 +15,7 @@ import { AppItem, AppVariant, VersionOption } from '../types/orion';
 import {
   fetchAppReleases,
   formatBytes,
-  pickBestWindowsVariant
+  pickBestDesktopVariant
 } from '../services/catalog';
 import { useStore } from '../store/useStore';
 
@@ -25,24 +25,27 @@ interface AppDetailModalProps {
 }
 
 export const AppDetailModal: React.FC<AppDetailModalProps> = ({ app, onClose }) => {
-  const { systemArch, startDownload, downloads } = useStore();
+  const { systemPlatform, systemArch, startDownload, downloads } = useStore();
+  const osLabel = systemPlatform === 'linux' ? 'Linux' : 'Windows';
   const [versions, setVersions] = useState<VersionOption[]>(app.availableVersions);
   const [loadingReleases, setLoadingReleases] = useState(false);
   const [selectedVersionIdx, setSelectedVersionIdx] = useState(0);
   const [selectedVariant, setSelectedVariant] = useState<AppVariant | undefined>(() =>
-    pickBestWindowsVariant(app.variants, systemArch)
+    pickBestDesktopVariant(app.variants, systemArch, systemPlatform)
   );
 
   useEffect(() => {
     let cancelled = false;
     setLoadingReleases(true);
-    fetchAppReleases(app)
+    fetchAppReleases(app, systemPlatform)
       .then((fetched) => {
         if (cancelled) return;
         if (fetched.length > 0) {
           setVersions(fetched);
           setSelectedVersionIdx(0);
-          setSelectedVariant(pickBestWindowsVariant(fetched[0].variants, systemArch));
+          setSelectedVariant(
+            pickBestDesktopVariant(fetched[0].variants, systemArch, systemPlatform)
+          );
         }
       })
       .catch(() => undefined)
@@ -52,16 +55,16 @@ export const AppDetailModal: React.FC<AppDetailModalProps> = ({ app, onClose }) 
     return () => {
       cancelled = true;
     };
-  }, [app, systemArch]);
+  }, [app, systemArch, systemPlatform]);
 
   const activeVersion = versions[selectedVersionIdx];
   const variants = activeVersion?.variants ?? app.variants;
 
   useEffect(() => {
     if (variants.length > 0 && (!selectedVariant || !variants.some((v) => v.url === selectedVariant.url))) {
-      setSelectedVariant(pickBestWindowsVariant(variants, systemArch));
+      setSelectedVariant(pickBestDesktopVariant(variants, systemArch, systemPlatform));
     }
-  }, [variants, selectedVariant, systemArch]);
+  }, [variants, selectedVariant, systemArch, systemPlatform]);
 
   const downloadUrl = selectedVariant?.url || (app.downloadUrl !== '#' ? app.downloadUrl : '');
   const latestTask = useMemo(
@@ -227,7 +230,7 @@ export const AppDetailModal: React.FC<AppDetailModalProps> = ({ app, onClose }) 
               <Download className="w-4 h-4" />
               {latestTask?.status === 'downloading'
                 ? 'Downloading...'
-                : 'Download for Windows'}
+                : `Download for ${osLabel}`}
             </button>
 
             {latestTask?.status === 'completed' && latestTask.filePath && (

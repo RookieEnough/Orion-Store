@@ -1,7 +1,13 @@
 {
-  "name": "orion-store-windows",
+  "name": "orion-store-desktop",
   "version": "1.0.0",
-  "description": "Orion Store for Windows — Transparent open-source app store client built with Electron, React, and TypeScript.",
+  "description": "Orion Store for Windows & Linux — Transparent open-source app store client built with Electron, React, and TypeScript.",
+  "author": "RookieEnough",
+  "homepage": "https://github.com/RookieEnough/Orion-Store",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RookieEnough/Orion-Store.git"
+  },
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "vite",
@@ -10,6 +16,8 @@
     "build": "npm run build:renderer && npm run build:electron",
     "package:win": "npm run build && electron-builder --win",
     "package:win:dir": "npm run build && electron-builder --win --dir",
+    "package:linux": "npm run build && electron-builder --linux",
+    "package:linux:dir": "npm run build && electron-builder --linux --dir",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -34,7 +42,7 @@
     "vitest": "^2.1.8"
   },
   "build": {
-    "appId": "com.orion.store.windows",
+    "appId": "com.orion.store.desktop",
     "productName": "Orion Store",
     "directories": {
       "output": "release"
@@ -61,6 +69,32 @@
         }
       ],
       "icon": "assets/icon.png"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "category": "Utility",
+      "maintainer": "Orion Store <orionstoredev@gmail.com>",
+      "desktop": {
+        "entry": {
+          "Name": "Orion Store",
+          "Comment": "Transparent open-source app store client",
+          "StartupWMClass": "Orion Store"
+        }
+      }
     },
     "nsis": {
       "oneClick": false,

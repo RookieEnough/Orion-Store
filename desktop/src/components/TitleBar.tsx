@@ -4,8 +4,9 @@ import { useStore } from '../store/useStore';
 import { ThemeMode } from '../types/orion';
 
 export const TitleBar: React.FC = () => {
-  const { theme, setTheme, mirrorLabel, loading, fetchCatalog } = useStore();
+  const { theme, setTheme, mirrorLabel, loading, fetchCatalog, systemPlatform } = useStore();
   const [maximized, setMaximized] = useState(false);
+  const osLabel = systemPlatform === 'linux' ? 'Linux' : 'Windows';
 
   useEffect(() => {
     window.orionDesktop?.isMaximized().then(setMaximized).catch(() => undefined);
@@ -28,7 +29,7 @@ export const TitleBar: React.FC = () => {
         <div className="flex items-baseline gap-2">
           <span className="font-bold tracking-tight text-sm text-white">Orion Store</span>
           <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#7478F8]/20 text-[#9da0ff] border border-[#7478F8]/30">
-            Windows
+            {osLabel}
           </span>
         </div>
       </div>
