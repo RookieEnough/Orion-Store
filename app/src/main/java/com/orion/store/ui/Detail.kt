@@ -102,11 +102,13 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
     val isExternalCatalog = isRelay || isMagisk
     val resolving = vm.resolvingExternalId == app.id
     val activeStream = s.streamFor(app)
+    val heldByOther = remember(app.id, app.packageName, s.installedVersions, s.resolvedPackageNames, d.apps, d.importedApps) { !isExternalCatalog && packageHeldByAnotherEntry(app, s, vm.allApps()) }
     val local = s.installedVersions[app.id]
         ?: if (isMagisk) vm.installedMagisk[app.id.removePrefix("magisk:")]?.version
+        else if (heldByOther) null
         else normalizePackageName(app.packageName).takeIf { it.isNotEmpty() }?.let { vm.installedPackagesMap[it]?.version }
     val (devArch, devAbis) = remember { vm.tracker.deviceArch() }
-    val pkgInfo = vm.pkgInfoFor(app)
+    val pkgInfo = if (heldByOther) null else vm.pkgInfoFor(app)
     val build = s.installedBuilds[app.id]
     val installerPkg = s.installSources[app.id].orEmpty()
     val installed = !local.isNullOrEmpty()

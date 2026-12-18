@@ -841,6 +841,17 @@ fun matchesPcOs(app: AppItem, os: String): Boolean {
     }
 }
 
+/** Several catalog entries can list one package (forks that kept the original application id, or builds of one app). The sync
+ *  records the installed copy for one of them. For every other entry the phone's copy is somebody else's, so its page must not
+ *  call it installed or offer an update from the other app's version. */
+fun packageHeldByAnotherEntry(app: AppItem, s: Settings, catalog: List<AppItem>): Boolean {
+    fun recorded(id: String) = !s.installedVersions[id].isNullOrEmpty()
+    if (recorded(app.id) || Orbit.owns(app.id)) return false
+    val key = normalizePackageName(s.resolvedPackageNames[app.id] ?: app.packageName)
+    if (key.isEmpty()) return false
+    return catalog.any { o -> o.id != app.id && recorded(o.id) && normalizePackageName(s.resolvedPackageNames[o.id] ?: o.packageName) == key }
+}
+
 fun pkgInfoForApp(app: AppItem, s: Settings, installedPkgs: Map<String, PkgInfo>): PkgInfo? {
     val candPkg = normalizePackageName(s.resolvedPackageNames[app.id] ?: app.packageName)
     return if (candPkg.isNotEmpty()) installedPkgs[candPkg] else null
