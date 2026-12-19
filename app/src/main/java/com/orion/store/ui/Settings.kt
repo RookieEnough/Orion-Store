@@ -1506,8 +1506,13 @@ fun DownloadsSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDism
             }
             itemsIndexed(updates, key = { _, a -> "upd-${a.id}" }) { idx, a ->
                 val offered = offeredVersions[a.id].orEmpty()
+                // The same transition text the app page and My Apps use, so a rebuild that keeps its version name shows the two release dates
+                val build = s.installedBuilds[a.id]
+                val (devArch, devAbis) = remember { vm.tracker.deviceArch() }
+                val target = resolveTargetVariant(a, s.streamFor(a), build?.variantKey, s, devArch, devAbis)
+                val offerDate = target.releaseDate.ifBlank { target.option?.date.orEmpty() }
                 SegmentedListItem({ open(a.id) }, ListItemDefaults.segmentedShapes(ready + active + idx, rows), colors = colors,
-                    leadingContent = { AppIcon(a, 44.dp) }, supportingContent = { Text(s.installedVersions[a.id]?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.settings_update_from_to_v, it.removePrefix("v"), offered) } ?: stringResource(R.string.settings_update_to_v, offered), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingContent = { AppIcon(a, 44.dp) }, supportingContent = { Text(s.installedVersions[a.id]?.takeIf { it.isNotEmpty() }?.let { formatUpdateTransition(it, offered, build, offerDate) } ?: stringResource(R.string.settings_update_to_v, offered), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     trailingContent = { FilledTonalButton({ vm.download(a) }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text(stringResource(R.string.common_update)) } }) {
                     Text(a.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
