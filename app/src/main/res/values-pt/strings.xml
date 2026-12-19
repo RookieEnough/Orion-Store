@@ -142,6 +142,7 @@
     <string name="autoupdate_this_update_is_signed_by_a">Esta atualização foi assinada por um desenvolvedor diferente do aplicativo instalado. Desinstale-o primeiro para poder alternar entre eles.</string>
     <string name="autoupdate_update_ready">%1$s atualização pronta</string>
     <string name="autoupdate_updated">%1$s atualizado</string>
+    <string name="common_download_queued">Waiting to download</string>
     <string name="common_downloading">Baixando %1$s%%</string>
     <string name="common_installed_v">Instalado · v%1$s</string>
     <string name="common_see_all">Ver todas %1$s</string>
@@ -1661,6 +1662,7 @@
     <string name="ai_progress_background">%1$d%% · keeps going in the background</string>
     <string name="ai_provider">Provider</string>
     <string name="ai_provider_note_aimlapi">Chat models from many labs, one key</string>
+    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM and more, one key</string>
     <string name="ai_provider_note_claude">Claude models</string>
     <string name="ai_provider_note_custom">Any OpenAI-compatible server</string>
     <string name="ai_provider_note_deepseek">Low cost</string>
@@ -2700,6 +2702,8 @@
     <string name="settings_lock_variant_idle">Remember your first variant choice and skip the picker unless it\'s unavailable</string>
     <string name="settings_loud">Loud</string>
     <string name="settings_magisk_desc">Modules catalog</string>
+    <string name="settings_max_downloads">Downloads at once</string>
+    <string name="settings_max_downloads_info">Counts every download in Orion, not only Orbit. The others wait their turn and start on their own. Fewer at once keeps Orion smoother.</string>
     <string name="settings_muted">Muted</string>
     <string name="settings_orbit_category_desc">Tracked apps, pre-releases and tokens</string>
     <string name="settings_orbit_none_tracked">No apps tracked yet</string>
@@ -2714,6 +2718,10 @@
     <string name="settings_second_dock">Second dock</string>
     <string name="settings_second_dock_desc">Swipe up on pill or left on bar to switch</string>
     <string name="settings_shizuku_info_30">Silent installs need Shizuku or Shizuku-Next running, or Dhizuku activated as device owner.</string>
+    <string name="settings_dock_layout">Dock layout</string>
+    <string name="settings_dock_layout_desc">Stacked keeps the second dock visible behind the front one; flat shows only the dock in front.</string>
+    <string name="settings_dock_layout_stacked">Stacked</string>
+    <string name="settings_dock_layout_flat">Flat</string>
     <string name="settings_show_second_dock">Show second dock</string>
     <string name="settings_show_second_dock_desc">Swipe up on pill · left on bar</string>
     <string name="settings_shown_on_launch">Shown on app launch</string>
