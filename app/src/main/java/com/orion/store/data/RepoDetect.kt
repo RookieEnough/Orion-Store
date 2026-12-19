@@ -177,8 +177,7 @@ internal fun isTvImage(url: String, alt: String) = listOf(url.substringAfterLast
 
 /** The first launcher icon the repo really has, checking the chosen module first, else a README icon or logo. */
 private suspend fun repoIcon(raw: String, readme: List<Pair<String, String>>, h: Map<String, String>, module: String? = null): String? = kotlinx.coroutines.coroutineScope<String?> {
-    val own = module?.let { m -> listOf("xxxhdpi", "xxhdpi", "xhdpi").flatMap { d -> listOf("png", "webp").map { e -> "$m/src/main/res/mipmap-$d/ic_launcher.$e" } } }.orEmpty()
-    val probes = (own + ICON_PATHS).map { p -> async { "$raw/$p".takeIf { Net.alive(it, 6000, h) } } }
+    val probes = iconCandidates(module).map { p -> async { "$raw/$p".takeIf { Net.alive(it, 6000, h) } } }
     probes.firstNotNullOfOrNull { it.await() } ?: pickReadmeIcon(readme)
 }
 
