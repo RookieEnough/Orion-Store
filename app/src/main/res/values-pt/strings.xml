@@ -3104,4 +3104,12 @@
     <string name="community_open_wrapped">Abrir Orion Wrapped</string>
     <string name="about_preview_wrapped">Prévia: Orion Wrapped</string>
     <string name="guide_wrapped_desc">Resumo mensal em Material Expressive com o XP ganho, anúncios vistos, transferências, envios e novas insígnias desbloqueadas.</string>
+    <string name="common_download_queued">A aguardar descarga</string>
+    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM e mais, uma chave</string>
+    <string name="settings_max_downloads">Descargas simultâneas</string>
+    <string name="settings_max_downloads_info">Conta cada descarga no Orion, não apenas no Orbit. As restantes aguardam a sua vez e iniciam sozinhas. Menos em simultâneo mantém o Orion mais fluido.</string>
+    <string name="settings_dock_layout">Estilo da doca</string>
+    <string name="settings_dock_layout_desc">Empilhada espreita atrás</string>
+    <string name="settings_dock_layout_stacked">Empilhada</string>
+    <string name="settings_dock_layout_flat">Plana</string>
 </resources>

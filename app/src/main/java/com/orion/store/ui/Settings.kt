@@ -2338,13 +2338,14 @@ private fun DoubleDockSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionShe
                     Icon(Sym.Layers, null, tint = cs.primary)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.settings_dock_layout), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text(stringResource(R.string.settings_dock_layout_desc), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        Text(stringResource(R.string.settings_dock_layout), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.settings_dock_layout_desc), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    Spacer(Modifier.width(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("stacked" to stringResource(R.string.settings_dock_layout_stacked), "flat" to stringResource(R.string.settings_dock_layout_flat)).forEach { (style, lbl) ->
                             ToggleButton(s.dockStyle == style, { vm.haptic(H.SELECTION); vm.set { it.copy(dockStyle = style) } }, shapes = ToggleButtonDefaults.shapesFor(ToggleButtonDefaults.size)) {
-                                Text(lbl)
+                                Text(lbl, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

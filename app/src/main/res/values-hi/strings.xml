@@ -3105,4 +3105,11 @@
     <string name="community_open_wrapped">Orion Wrapped खोलें</string>
     <string name="about_preview_wrapped">पूर्वावलोकन: Orion Wrapped</string>
     <string name="guide_wrapped_desc">कमाए गए XP, देखे गए विज्ञापन, डाउनलोड किए गए ऐप्स, सबमिट ऐप्स व बदलाव और अनलॉक हुए बैज दिखाने वाला मासिक Material Expressive रीकैप।</string>
+    <string name="common_download_queued">डाउनलोड की प्रतीक्षा में</string>
+    <string name="settings_max_downloads">एक साथ डाउनलोड</string>
+    <string name="settings_max_downloads_info">इसमें केवल Orbit ही नहीं, Orion का हर डाउनलोड गिना जाता है। बाकी अपनी बारी का इंतज़ार करके अपने आप शुरू होते हैं। कम संख्या से Orion स्मूथ रहता है।</string>
+    <string name="settings_dock_layout">डॉक लेआउट</string>
+    <string name="settings_dock_layout_desc">स्टैक्ड पीछे दिखता है</string>
+    <string name="settings_dock_layout_stacked">स्टैक्ड</string>
+    <string name="settings_dock_layout_flat">फ़्लैट</string>
 </resources>

@@ -3105,4 +3105,11 @@
     <string name="community_open_wrapped">Orion Wrapped を開く</string>
     <string name="about_preview_wrapped">プレビュー: Orion Wrapped</string>
     <string name="guide_wrapped_desc">獲得 XP、視聴した広告、ダウンロード数、投稿と変更、解除したバッジを振り返る Material Expressive な月間リキャップです。</string>
+    <string name="common_download_queued">ダウンロード待機中</string>
+    <string name="settings_max_downloads">同時ダウンロード数</string>
+    <string name="settings_max_downloads_info">OrbitだけでなくOrion内のすべてのダウンロードを対象にします。超過分は順番待ち後に自動で開始します。少ないほど動作が滑らかになります。</string>
+    <string name="settings_dock_layout">ドック配置</string>
+    <string name="settings_dock_layout_desc">重ね表示は背後に表示</string>
+    <string name="settings_dock_layout_stacked">重ね</string>
+    <string name="settings_dock_layout_flat">フラット</string>
 </resources>

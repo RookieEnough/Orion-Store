@@ -3105,4 +3105,11 @@
     <string name="community_open_wrapped">打开 Orion Wrapped</string>
     <string name="about_preview_wrapped">预览: Orion Wrapped</string>
     <string name="guide_wrapped_desc">采用 Material Expressive 设计的月度回顾，汇总你获得的 XP、观看的广告、下载的应用、提交的新应用与修改及解锁的新徽章。</string>
+    <string name="common_download_queued">等待下载</string>
+    <string name="settings_max_downloads">同时下载数</string>
+    <string name="settings_max_downloads_info">计入 Orion 中的所有下载，不仅限于 Orbit。其余下载会排队并自动开始。减少并发可让 Orion 更流畅。</string>
+    <string name="settings_dock_layout">Dock 布局</string>
+    <string name="settings_dock_layout_desc">叠放时露出后排</string>
+    <string name="settings_dock_layout_stacked">叠放</string>
+    <string name="settings_dock_layout_flat">平铺</string>
 </resources>

@@ -3105,4 +3105,11 @@
     <string name="community_open_wrapped">Открыть Orion Wrapped</string>
     <string name="about_preview_wrapped">Предпросмотр: Orion Wrapped</string>
     <string name="guide_wrapped_desc">Ежемесячная сводка в стиле Material Expressive: заработанный XP, просмотры рекламы, загрузки, заявки на приложения и новые значки.</string>
+    <string name="common_download_queued">Ожидание загрузки</string>
+    <string name="settings_max_downloads">Загрузок одновременно</string>
+    <string name="settings_max_downloads_info">Учитываются все загрузки в Orion, не только в Orbit. Остальные ждут очереди и запускаются сами. Меньше сразу — плавнее работа Orion.</string>
+    <string name="settings_dock_layout">Вид дока</string>
+    <string name="settings_dock_layout_desc">Стопкой видно сзади</string>
+    <string name="settings_dock_layout_stacked">Стопкой</string>
+    <string name="settings_dock_layout_flat">Плоский</string>
 </resources>

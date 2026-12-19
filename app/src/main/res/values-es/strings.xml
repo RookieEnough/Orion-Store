@@ -3105,4 +3105,11 @@
     <string name="community_open_wrapped">Abrir Orion Wrapped</string>
     <string name="about_preview_wrapped">Vista previa: Orion Wrapped</string>
     <string name="guide_wrapped_desc">Un resumen mensual en Material Expressive con el XP ganado, anuncios vistos, descargas, apps y cambios enviados e insignias desbloqueadas.</string>
+    <string name="common_download_queued">En espera de descarga</string>
+    <string name="settings_max_downloads">Descargas simultáneas</string>
+    <string name="settings_max_downloads_info">Cuenta cada descarga en Orion, no solo en Orbit. Las demás esperan su turno y empiezan solas. Menos a la vez mantiene Orion más fluido.</string>
+    <string name="settings_dock_layout">Estilo de dock</string>
+    <string name="settings_dock_layout_desc">Apilado asoma detrás</string>
+    <string name="settings_dock_layout_stacked">Apilado</string>
+    <string name="settings_dock_layout_flat">Plano</string>
 </resources>

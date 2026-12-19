@@ -3104,4 +3104,12 @@
     <string name="community_open_wrapped">Orion Wrapped\'ı aç</string>
     <string name="about_preview_wrapped">Önizleme: Orion Wrapped</string>
     <string name="guide_wrapped_desc">Kazanılan XP, izlenen reklamlar, indirilen uygulamalar, gönderilen katkı ve değişiklikler ile yeni açılan rozetleri gösteren Material Expressive aylık özet.</string>
+    <string name="common_download_queued">İndirme sırası bekleniyor</string>
+    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM ve daha fazlası, tek anahtar</string>
+    <string name="settings_max_downloads">Aynı anda indirme</string>
+    <string name="settings_max_downloads_info">Yalnızca Orbit değil, Orion\'daki tüm indirmeleri sayar. Diğerleri sırasını bekleyip otomatik başlar. Daha az eşzamanlı indirme Orion\'u akıcı tutar.</string>
+    <string name="settings_dock_layout">Dok düzeni</string>
+    <string name="settings_dock_layout_desc">Yığınlı arkada görünür</string>
+    <string name="settings_dock_layout_stacked">Yığınlı</string>
+    <string name="settings_dock_layout_flat">Düz</string>
 </resources>

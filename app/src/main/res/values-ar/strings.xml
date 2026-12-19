@@ -3105,4 +3105,11 @@
     <string name="community_open_wrapped">فتح Orion Wrapped</string>
     <string name="about_preview_wrapped">معاينة: Orion Wrapped</string>
     <string name="guide_wrapped_desc">ملخص شهري بتصميم Material Expressive يعرض نقاط XP المكتسبة والإعلانات المشاهدة والتطبيقات المنزّلة والمساهمات والشارات المفتوحة.</string>
+    <string name="common_download_queued">بانتظار التنزيل</string>
+    <string name="settings_max_downloads">التنزيلات في آنٍ واحد</string>
+    <string name="settings_max_downloads_info">يشمل كل تنزيل في Orion، وليس Orbit فقط. تنتظر التنزيلات الأخرى دورها وتبدأ تلقائيًا. عدد أقل يجعل Orion أكثر سلاسة.</string>
+    <string name="settings_dock_layout">تخطيط الشريط</string>
+    <string name="settings_dock_layout_desc">المكدّس يُظهر الشريط خلفه</string>
+    <string name="settings_dock_layout_stacked">مكدّس</string>
+    <string name="settings_dock_layout_flat">مسطّح</string>
 </resources>

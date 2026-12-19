@@ -3105,4 +3105,11 @@
     <string name="community_open_wrapped">Buksan ang Orion Wrapped</string>
     <string name="about_preview_wrapped">Preview: Orion Wrapped</string>
     <string name="guide_wrapped_desc">Buwanang Material Expressive recap na nagpapakita ng nakuha mong XP, napanood na ad, na-download na app, isinumiteng app/pagbabago, at bagong badge.</string>
+    <string name="common_download_queued">Naghihintay ma-download</string>
+    <string name="settings_max_downloads">Mga sabay na download</string>
+    <string name="settings_max_downloads_info">Kasama ang bawat download sa Orion, hindi lang sa Orbit. Naghihintay ang iba at kusa nang magsisimula. Mas kaunti nang sabay ay mas smooth.</string>
+    <string name="settings_dock_layout">Ayos ng dock</string>
+    <string name="settings_dock_layout_desc">Nakasilip sa likod</string>
+    <string name="settings_dock_layout_stacked">Patong</string>
+    <string name="settings_dock_layout_flat">Patag</string>
 </resources>

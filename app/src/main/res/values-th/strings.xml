@@ -3104,4 +3104,12 @@
     <string name="community_open_wrapped">เปิด Orion Wrapped</string>
     <string name="about_preview_wrapped">ตัวอย่าง: Orion Wrapped</string>
     <string name="guide_wrapped_desc">สรุปรายเดือนสไตล์ Material Expressive แสดง XP ที่ได้รับ โฆษณาที่ชม แอปที่ดาวน์โหลด การส่งข้อมูล และป้ายใหม่ที่ปลดล็อก</string>
+    <string name="common_download_queued">รอคิวดาวน์โหลด</string>
+    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM และอีกมากมาย ใช้คีย์เดียว</string>
+    <string name="settings_max_downloads">ดาวน์โหลดพร้อมกัน</string>
+    <string name="settings_max_downloads_info">นับทุกการดาวน์โหลดใน Orion ไม่ใช่แค่ Orbit รายการอื่นจะรอคิวและเริ่มเอง จำนวนน้อยลงช่วยให้ Orion ลื่นไหลขึ้น</string>
+    <string name="settings_dock_layout">รูปแบบแถบ Dock</string>
+    <string name="settings_dock_layout_desc">ซ้อนให้เห็นด้านหลัง</string>
+    <string name="settings_dock_layout_stacked">ซ้อน</string>
+    <string name="settings_dock_layout_flat">เรียบ</string>
 </resources>
