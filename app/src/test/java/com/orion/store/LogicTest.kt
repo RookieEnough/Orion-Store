@@ -655,6 +655,18 @@ class LogicTest {
         assertTrue(hasAvailableUpdate(app, "1.4.0", "Stable"))
     }
 
+    @Test fun iconCandidatesPreferStoreMetadataOverLauncherMipmaps() {
+        val c = iconCandidates("app")
+        assertEquals("fastlane/metadata/android/en-US/images/icon.png", c[0])
+        assertEquals("metadata/en-US/images/icon.png", c[1])
+        assertTrue(c.indexOf("metadata/en-US/images/icon.png") < c.indexOf("app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp"))
+        assertTrue(c.indexOf("app/src/main/res/mipmap-xxxhdpi/ic_launcher.png") < c.indexOf("app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp"))
+        assertTrue(c.indexOf("app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp") < c.indexOf("app/src/main/res/mipmap-xxhdpi/ic_launcher.png"))
+        assertEquals(c.size, c.toSet().size)
+        assertTrue(iconCandidates().containsAll(ICON_PATHS))
+        assertTrue("other/src/main/res/mipmap-xxxhdpi/ic_launcher.png" in iconCandidates("other"))
+    }
+
     @Test fun readmeScreenshotsSkipBadgesAndResolvePaths() {
         val md = """
             <img src="fastlane/metadata/android/en-US/images/icon.png" alt="logo" width="96">

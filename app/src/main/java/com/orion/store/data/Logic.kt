@@ -1985,6 +1985,14 @@ val ICON_PATHS = listOf("fastlane/metadata/android/en-US/images/icon.png", "meta
     "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png", "app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp", "app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png",
     "app/src/main/res/mipmap-xxhdpi/ic_launcher.png", "app/src/main/res/mipmap-xxhdpi/ic_launcher.webp", "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png",
     "fastlane/metadata/android/en-GB/images/icon.png")
+/** Icon links to try for a repo, in order: the store metadata icon (F-Droid/fastlane), then the chosen module's launcher mipmaps
+ *  (largest first, PNG before WebP at each size), then the remaining known paths. The first one that answers is used, so a
+ *  launcher WebP never beats an icon the project published for stores. */
+fun iconCandidates(module: String? = null): List<String> {
+    val store = ICON_PATHS.filter { it.endsWith("/images/icon.png") }
+    val own = module?.let { m -> listOf("xxxhdpi", "xxhdpi", "xhdpi").flatMap { d -> listOf("png", "webp").map { e -> "$m/src/main/res/mipmap-$d/ic_launcher.$e" } } }.orEmpty()
+    return (store + own + ICON_PATHS).distinct()
+}
 /** Folders of store screenshots in F-Droid/fastlane metadata. */
 val SCREENSHOT_DIRS = listOf("fastlane/metadata/android/en-US/images/phoneScreenshots", "metadata/en-US/images/phoneScreenshots", "fastlane/metadata/android/en-GB/images/phoneScreenshots")
 
