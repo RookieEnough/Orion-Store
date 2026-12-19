@@ -2719,7 +2719,7 @@
     <string name="settings_second_dock_desc">पिल ऊपर या बार बाएँ स्वाइप करें</string>
     <string name="settings_shizuku_info_30">साइलेंट इंस्टॉल के लिए Shizuku / Shizuku-Next चालू या Dhizuku सक्रिय होना चाहिए.</string>
     <string name="settings_dock_layout">Dock layout</string>
-    <string name="settings_dock_layout_desc">Stacked keeps the second dock visible behind the front one; flat shows only the dock in front.</string>
+    <string name="settings_dock_layout_desc">Stacked peeks behind</string>
     <string name="settings_dock_layout_stacked">Stacked</string>
     <string name="settings_dock_layout_flat">Flat</string>
     <string name="settings_show_second_dock">दूसरा डॉक दिखाएं</string>
