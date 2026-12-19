@@ -142,6 +142,7 @@
     <string name="autoupdate_this_update_is_signed_by_a">यह अपडेट इंस्टॉल किए ऐप से अलग डेवलपर के साइन के साथ है। बदलने के लिए पहले उसे अनइंस्टॉल करें।</string>
     <string name="autoupdate_update_ready">%1$s का अपडेट तैयार है</string>
     <string name="autoupdate_updated">%1$s अपडेट हो गया</string>
+    <string name="common_download_queued">Waiting to download</string>
     <string name="common_downloading">%1$s%% डाउनलोड हो रहा है</string>
     <string name="common_installed_v">इंस्टॉल किया गया · v%1$s</string>
     <string name="common_see_all">सभी %1$s देखें</string>
@@ -1661,6 +1662,7 @@
     <string name="ai_progress_background">%1$d%% · बैकग्राउंड में चलता रहेगा</string>
     <string name="ai_provider">प्रोवाइडर</string>
     <string name="ai_provider_note_aimlapi">Chat models from many labs, one key</string>
+    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM and more, one key</string>
     <string name="ai_provider_note_claude">Claude मॉडल</string>
     <string name="ai_provider_note_custom">कोई भी OpenAI-कम्पैटिबल सर्वर</string>
     <string name="ai_provider_note_deepseek">कम खर्च</string>
@@ -2700,6 +2702,8 @@
     <string name="settings_lock_variant_idle">आपकी पहली पसंद याद रखता है और अगली बार पिकर स्किप करता है</string>
     <string name="settings_loud">तेज़</string>
     <string name="settings_magisk_desc">मॉड्यूल कैटलॉग</string>
+    <string name="settings_max_downloads">Downloads at once</string>
+    <string name="settings_max_downloads_info">Counts every download in Orion, not only Orbit. The others wait their turn and start on their own. Fewer at once keeps Orion smoother.</string>
     <string name="settings_muted">म्यूट</string>
     <string name="settings_orbit_category_desc">ट्रैक ऐप्स, प्री-रिलीज़ और टोकन</string>
     <string name="settings_orbit_none_tracked">अभी कोई ऐप ट्रैक नहीं</string>
@@ -2714,6 +2718,10 @@
     <string name="settings_second_dock">दूसरा डॉक</string>
     <string name="settings_second_dock_desc">पिल ऊपर या बार बाएँ स्वाइप करें</string>
     <string name="settings_shizuku_info_30">साइलेंट इंस्टॉल के लिए Shizuku / Shizuku-Next चालू या Dhizuku सक्रिय होना चाहिए.</string>
+    <string name="settings_dock_layout">Dock layout</string>
+    <string name="settings_dock_layout_desc">Stacked keeps the second dock visible behind the front one; flat shows only the dock in front.</string>
+    <string name="settings_dock_layout_stacked">Stacked</string>
+    <string name="settings_dock_layout_flat">Flat</string>
     <string name="settings_show_second_dock">दूसरा डॉक दिखाएं</string>
     <string name="settings_show_second_dock_desc">पिल पर ऊपर · बार पर बाएँ स्वाइप करें</string>
     <string name="settings_shown_on_launch">ऐप खुलने पर दिखेगा</string>
