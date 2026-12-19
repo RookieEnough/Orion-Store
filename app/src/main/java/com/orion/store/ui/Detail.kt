@@ -90,9 +90,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
     val unhideToast = stringResource(R.string.detail_shown_in_store, base.name)
     val liveBase = remember(base, d.orbit, s.orbitMinAgeDays, s.orbitIncludePre, s.appStreams, s.installedVersions) {
         if (!Orbit.owns(base.id)) base
-        else d.orbit.firstOrNull { it.id == base.id }?.let { o ->
-            o.toItem(s.daysFor(o), s.orbitStreamOf(o), allowPre = o.includePre || s.orbitIncludePre)
-        } ?: base
+        else d.orbit.firstOrNull { it.id == base.id }?.let(vm::orbitItem) ?: base
     }
     // Stable releases only: Orion Library's version picker and Download see just the stable build. Apps with no stable release keep theirs.
     val app = remember(liveBase, s.resolvedPackageNames, s.stableOnly, s.includePreReleases) { liveBase.copy(packageName = s.resolvedPackageNames[liveBase.id] ?: liveBase.packageName,
@@ -260,7 +258,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                                 if (orbitMatch != null) {
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_view_in_orbit)) }, {
                                         more = false; vm.haptic(H.SELECTION)
-                                        vm.selectApp(orbitMatch.toItem(s.daysFor(orbitMatch), s.orbitStreamOf(orbitMatch), allowPre = orbitMatch.includePre || s.orbitIncludePre))
+                                        vm.selectApp(vm.orbitItem(orbitMatch))
                                     }, leadingIcon = { Icon(Sym.CheckCircle, null, tint = cs.primary) })
                                 } else if (catalogSourceUrl(app) != null) {
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_add_to_orbit)) }, { more = false; vm.addCatalogToOrbit(app) }, leadingIcon = { Icon(Sym.Orbit, null) })

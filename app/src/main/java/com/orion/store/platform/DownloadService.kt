@@ -16,6 +16,9 @@ import androidx.core.content.ContextCompat
 import com.orion.store.R
 import com.orion.store.data.Net
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -45,7 +48,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 enum class DlStatus { RUNNING, SUCCESSFUL, FAILED }
-data class Dl(val fileName: String, val progress: Int = 0, val status: DlStatus = DlStatus.RUNNING)
+data class Dl(val fileName: String, val progress: Int = 0, val status: DlStatus = DlStatus.RUNNING,
+    /** Started, but still waiting for a free download slot. */
+    val queued: Boolean = false)
 
 /** Download engine ported from AppTrackerPlugin.DownloadTask: Range resume, 3 retries, html/4xx fail fast, .tmp then rename.
  *  Big files from servers that take ranges come down over [PARTS] connections at once: CDNs like GitHub's cap speed per connection. */
@@ -65,6 +70,9 @@ object Downloads {
     private const val PARTS = 4
     private const val MIN_SPLIT = 4L shl 20
     val state = MutableStateFlow<Map<String, Dl>>(emptyMap())
+    private val gate = DownloadGate(Settings().maxDownloads)
+    /** How many downloads run at once. The others wait for their turn. */
+    var limit by gate::limit
     private enum class R { OK, RETRY, FATAL }
 
     /** For entry points that start without the store (the APK installer sheet): the folder only, no cleanup of other downloads. */
@@ -89,17 +97,23 @@ object Downloads {
 
     fun active() = jobs.keys.toList()
 
-    fun start(url: String, fileName: String): String {
+    /** [urgent] skips the queue: a required Orion update must not wait for other downloads. */
+    @OptIn(DelicateCoroutinesApi::class)
+    fun start(url: String, fileName: String, urgent: Boolean = false): String {
         if (file(fileName) == null) throw NativeError("INVALID_FILE_NAME")
         if (jobs.containsKey(fileName)) return fileName
         cancelled -= fileName
         state.update { it + (fileName to Dl(fileName)) }
         if (wake == null) wake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Orion:DownloadLock").apply { setReferenceCounted(false) }
-        wake?.acquire(30 * 60 * 1000L)
-        jobs[fileName] = scope.launch { run(url, fileName) }
+        stayAwake()
+        val turn = if (urgent) null else gate.join()
+        // Atomic: a download cancelled before its first step still runs its cleanup and gives its place back
+        jobs[fileName] = scope.launch(start = CoroutineStart.ATOMIC) { run(url, fileName, turn) }
         DownloadService.sync(app)
         return fileName
     }
+
+    private fun stayAwake() { wake?.acquire(30 * 60 * 1000L) }
 
     fun cancel(fileName: String) {
         if (!jobs.containsKey(fileName)) throw NativeError("INVALID_DOWNLOAD_ID")
@@ -114,14 +128,15 @@ object Downloads {
 
     private fun set(name: String, fn: (Dl) -> Dl) = state.update { m -> m[name]?.let { m + (name to fn(it)) } ?: m }
 
-    private suspend fun run(url: String, name: String) {
+    private suspend fun run(url: String, name: String, turn: Deferred<Unit>?) {
         var result = R.RETRY
         try {
-            var tries = 0
-            while (tries < 3 && name !in cancelled) {
-                result = runCatching { attempt(url, name) }.getOrDefault(R.RETRY)
-                if (result != R.RETRY || name in cancelled) break
-                tries++; delay(tries * 2000L)
+            if (turn == null) result = fetch(url, name)
+            else gate.withSlot(turn, onWait = { set(name) { it.copy(queued = true) } }) {
+                set(name) { it.copy(queued = false) }
+                // The time spent waiting does not count against the 30 minutes
+                stayAwake()
+                result = fetch(url, name)
             }
         } finally {
             jobs.remove(name); calls.keys.filter { it == name || it.startsWith("$name#") }.forEach { calls.remove(it) }
@@ -130,6 +145,16 @@ object Downloads {
             else set(name) { if (result == R.OK) it.copy(progress = 100, status = DlStatus.SUCCESSFUL) else it.copy(status = DlStatus.FAILED) }
             if (jobs.isEmpty()) wake?.takeIf { it.isHeld }?.release()
         }
+    }
+
+    private suspend fun fetch(url: String, name: String): R {
+        var result = R.RETRY; var tries = 0
+        while (tries < 3 && name !in cancelled) {
+            result = runCatching { attempt(url, name) }.getOrDefault(R.RETRY)
+            if (result != R.RETRY || name in cancelled) break
+            tries++; delay(tries * 2000L)
+        }
+        return result
     }
 
     private fun req(url: String) = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Linux; Android 13) Chrome/110.0.0.0").header("Accept-Encoding", "identity")
@@ -276,11 +301,13 @@ private class AssetAuthGuard : Interceptor {
 class DownloadService : Service() {
     private val scope = MainScope()
     private var watch: Job? = null
+    /** Running downloads and average progress, as last shown. */
+    private var shown = 0 to 0
 
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        runCatching { ServiceCompat.startForeground(this, ID, note(0, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) }.onFailure { stopSelf(); return START_NOT_STICKY }
+        runCatching { ServiceCompat.startForeground(this, ID, note(shown.first, shown.second), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) }.onFailure { stopSelf(); return START_NOT_STICKY }
         if (watch == null) watch = scope.launch {
             Downloads.state.collect { m ->
                 val active = m.values.filter { it.status == DlStatus.RUNNING }
@@ -288,7 +315,12 @@ class DownloadService : Service() {
                 else {
                     val sized = active.filter { it.progress > 0 }
                     val avg = if (sized.isEmpty()) 0 else sized.sumOf { it.progress } / sized.size
-                    runCatching { NotificationManagerCompat.from(this@DownloadService).notify(ID, note(active.size, avg)) }
+                    // Several downloads report twice a second each. Only a notification that reads differently is posted.
+                    val now = active.count { !it.queued } to avg
+                    if (now != shown) {
+                        shown = now
+                        runCatching { NotificationManagerCompat.from(this@DownloadService).notify(ID, note(now.first, avg)) }
+                    }
                 }
             }
         }

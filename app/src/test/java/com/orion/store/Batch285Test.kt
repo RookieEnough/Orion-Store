@@ -131,6 +131,7 @@ class Batch285Test {
             orbitSort = OrbitSort.NAME,
             orbitIncludePre = true,
             orbitMinAgeDays = 2,
+            maxDownloads = 5,
             hiddenTabs = listOf("orbit"),
         )
         val restored = identityImport(identityExport(custom, emptyList(), 555_000L), Settings()).settings
@@ -149,6 +150,7 @@ class Batch285Test {
         assertEquals(OrbitSort.NAME, restored.orbitSort)
         assertTrue(restored.orbitIncludePre)
         assertEquals(2, restored.orbitMinAgeDays)
+        assertEquals(5, restored.maxDownloads)
         assertEquals(listOf("orbit"), restored.hiddenTabs)
     }
 

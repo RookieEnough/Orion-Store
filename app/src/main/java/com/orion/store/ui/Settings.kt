@@ -192,7 +192,7 @@ fun identityExport(s: Settings, favorites: List<String>, now: Long, orbit: List<
         put("autoUpdateEnabled", s.autoUpdateEnabled); put("autoInstall", s.autoInstall); put("wifiOnly", s.wifiOnly); put("autoWifiOnly", s.autoWifiOnly); put("stableOnly", s.stableOnly)
         put("autoSkip", json.encodeToJsonElement(s.autoSkip)); put("checkEveryMin", s.checkEveryMin)
         put("includePreReleases", s.includePreReleases); put("orbitIncludePre", s.orbitIncludePre); put("storeBeta", s.storeBeta)
-        put("orbitSort", json.encodeToJsonElement(s.orbitSort)); put("orbitMinAgeDays", s.orbitMinAgeDays)
+        put("orbitSort", json.encodeToJsonElement(s.orbitSort)); put("orbitMinAgeDays", s.orbitMinAgeDays); put("maxDownloads", s.maxDownloads)
         put("seenOrbitHello", s.seenOrbitHello); put("orbitSharePromptAt", s.orbitSharePromptAt)
         put("deleteApk", s.deleteApk); put("useShizuku", s.useShizuku); put("installCurrentUserOnly", s.installCurrentUserOnly)
         put("lockVariant", s.lockVariant); put("preferredVariant", s.preferredVariant); put("offWifiInstall", s.offWifiInstall)
@@ -272,6 +272,7 @@ fun mergeIdentity(d: JsonObject, c: Settings): Settings {
         stableOnly = restoredStable,
         includePreReleases = restoredPre, orbitIncludePre = d.or("orbitIncludePre", c.orbitIncludePre), storeBeta = d.or("storeBeta", c.storeBeta),
         orbitSort = d.or("orbitSort", c.orbitSort), orbitMinAgeDays = d.or("orbitMinAgeDays", c.orbitMinAgeDays),
+        maxDownloads = d.or("maxDownloads", c.maxDownloads).coerceIn(MAX_DOWNLOADS),
         seenOrbitHello = d.or("seenOrbitHello", c.seenOrbitHello), orbitSharePromptAt = d.or("orbitSharePromptAt", c.orbitSharePromptAt),
         deleteApk = d.or("deleteApk", c.deleteApk),
         useShizuku = d.or("useShizuku", c.useShizuku), installCurrentUserOnly = d.or("installCurrentUserOnly", c.installCurrentUserOnly), installerPreference = d.or("installerPreference", c.installerPreference),
@@ -800,6 +801,18 @@ fun SettingsScreen(vm: MainViewModel) {
                                 }
                             }
                             InfoCard(stringResource(R.string.settings_wait_offer_info))
+                        }
+                        Section(stringResource(R.string.settings_downloads)) {
+                            var limitMenu by remember { mutableStateOf(false) }
+                            SRow(Sym.Download, stringResource(R.string.settings_max_downloads), s.maxDownloads.toString(), onClick = { limitMenu = true }) {
+                                Box {
+                                    Icon(Sym.ExpandMore, null)
+                                    DropdownMenu(limitMenu, { limitMenu = false }, shape = RoundedCornerShape(20.dp)) {
+                                        MAX_DOWNLOADS.forEach { n -> DropdownMenuItem({ Text(n.toString()) }, { vm.set { it.copy(maxDownloads = n) }; limitMenu = false; vm.haptic(H.SELECTION) }) }
+                                    }
+                                }
+                            }
+                            InfoCard(stringResource(R.string.settings_max_downloads_info))
                         }
                         Section(stringResource(R.string.xtra_sources)) {
                             val tokenCount = listOf(s.githubToken, s.gitlabToken, s.codebergToken).count { it.isNotBlank() } + s.repoTokens.size
@@ -1496,7 +1509,7 @@ fun DownloadsSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDism
                     leadingContent = { a?.let { AppIcon(it, 44.dp) } ?: TonalIcon(Sym.Downloading, Blue) },
                     supportingContent = {
                         Column {
-                            Text(if (p > 0f) stringResource(R.string.common_downloading, p.roundToInt()) else stringResource(R.string.common_starting_download))
+                            Text(downloadLine(id, p))
                             if (p <= 0f) LinearWavyProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp)) else LinearWavyProgressIndicator({ p / 100f }, Modifier.fillMaxWidth().padding(top = 6.dp))
                         }
                     },
