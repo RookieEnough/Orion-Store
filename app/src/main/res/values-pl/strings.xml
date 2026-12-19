@@ -2719,7 +2719,7 @@
     <string name="settings_second_dock_desc">Przesuń w górę po pigułce lub w bok na pasku</string>
     <string name="settings_shizuku_info_30">Ciche instalacje wymagają uruchomionego Shizuku lub Shizuku-Next albo Dhizuku jako właściciela urządzenia.</string>
     <string name="settings_dock_layout">Dock layout</string>
-    <string name="settings_dock_layout_desc">Stacked keeps the second dock visible behind the front one; flat shows only the dock in front.</string>
+    <string name="settings_dock_layout_desc">Stacked peeks behind</string>
     <string name="settings_dock_layout_stacked">Stacked</string>
     <string name="settings_dock_layout_flat">Flat</string>
     <string name="settings_show_second_dock">Pokaż drugi dock</string>
