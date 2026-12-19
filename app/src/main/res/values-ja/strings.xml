@@ -142,6 +142,7 @@
     <string name="autoupdate_this_update_is_signed_by_a">このアップデートは、インストール済みアプリとは別の開発者が署名しています。切り替えるには先にアンインストールしてください。</string>
     <string name="autoupdate_update_ready">%1$s のアップデート準備完了</string>
     <string name="autoupdate_updated">%1$s をアップデートしました</string>
+    <string name="common_download_queued">Waiting to download</string>
     <string name="common_downloading">ダウンロード中 %1$s%%</string>
     <string name="common_installed_v">インストール済み · v%1$s</string>
     <string name="common_see_all">%1$s をすべて見る</string>
@@ -1661,6 +1662,7 @@
     <string name="ai_progress_background">%1$d%% · バックグラウンドで継続中</string>
     <string name="ai_provider">プロバイダ</string>
     <string name="ai_provider_note_aimlapi">Chat models from many labs, one key</string>
+    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM and more, one key</string>
     <string name="ai_provider_note_claude">Claude モデル</string>
     <string name="ai_provider_note_custom">OpenAI 互換サーバー全般</string>
     <string name="ai_provider_note_deepseek">低コスト</string>
@@ -2700,6 +2702,8 @@
     <string name="settings_lock_variant_idle">最初に選んだバリアントを記憶し、次回から選択をスキップします</string>
     <string name="settings_loud">大</string>
     <string name="settings_magisk_desc">モジュールカタログ</string>
+    <string name="settings_max_downloads">Downloads at once</string>
+    <string name="settings_max_downloads_info">Counts every download in Orion, not only Orbit. The others wait their turn and start on their own. Fewer at once keeps Orion smoother.</string>
     <string name="settings_muted">消音</string>
     <string name="settings_orbit_category_desc">追跡アプリ、プレリリース、トークン</string>
     <string name="settings_orbit_none_tracked">追跡中のアプリなし</string>
@@ -2714,6 +2718,10 @@
     <string name="settings_second_dock">セカンドドック</string>
     <string name="settings_second_dock_desc">ピルを上スワイプ・バーを左スワイプで切替</string>
     <string name="settings_shizuku_info_30">サイレントインストールには起動中の Shizuku / Shizuku-Next、またはデバイス所有者として有効な Dhizuku が必要です。</string>
+    <string name="settings_dock_layout">Dock layout</string>
+    <string name="settings_dock_layout_desc">Stacked keeps the second dock visible behind the front one; flat shows only the dock in front.</string>
+    <string name="settings_dock_layout_stacked">Stacked</string>
+    <string name="settings_dock_layout_flat">Flat</string>
     <string name="settings_show_second_dock">セカンドドックを表示</string>
     <string name="settings_show_second_dock_desc">ピルを上スワイプ · バーを左スワイプ</string>
     <string name="settings_shown_on_launch">起動時に表示</string>
