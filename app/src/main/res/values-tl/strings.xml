@@ -142,6 +142,7 @@
     <string name="autoupdate_this_update_is_signed_by_a">Ibang developer ang nag-sign sa update na ito kaysa sa naka-install na app. I-uninstall muna ito para makalipat.</string>
     <string name="autoupdate_update_ready">Handa na ang update ng %1$s</string>
     <string name="autoupdate_updated">Na-update na ang %1$s</string>
+    <string name="common_download_queued">Waiting to download</string>
     <string name="common_downloading">Nagda-download %1$s%%</string>
     <string name="common_installed_v">Naka-install · v%1$s</string>
     <string name="common_see_all">Tingnan lahat ng %1$s</string>
@@ -1661,6 +1662,7 @@
     <string name="ai_progress_background">%1$d%% · nagpapatuloy sa background</string>
     <string name="ai_provider">Provider</string>
     <string name="ai_provider_note_aimlapi">Chat models from many labs, one key</string>
+    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM and more, one key</string>
     <string name="ai_provider_note_claude">Mga Claude model</string>
     <string name="ai_provider_note_custom">Anumang OpenAI-compatible na server</string>
     <string name="ai_provider_note_deepseek">Mababang gastos</string>
@@ -2700,6 +2702,8 @@
     <string name="settings_lock_variant_idle">Tandaan ang unang piniling variant para hindi na magtanong uli</string>
     <string name="settings_loud">Malakas</string>
     <string name="settings_magisk_desc">Katalogo ng modules</string>
+    <string name="settings_max_downloads">Downloads at once</string>
+    <string name="settings_max_downloads_info">Counts every download in Orion, not only Orbit. The others wait their turn and start on their own. Fewer at once keeps Orion smoother.</string>
     <string name="settings_muted">Naka-mute</string>
     <string name="settings_orbit_category_desc">Mga sinubaybayan, pre-release at token</string>
     <string name="settings_orbit_none_tracked">Wala pang sinusubaybayan</string>
@@ -2714,6 +2718,10 @@
     <string name="settings_second_dock">Pangalawang dock</string>
     <string name="settings_second_dock_desc">Mag-swipe pataas sa pill o pakaliwa sa bar</string>
     <string name="settings_shizuku_info_30">Kailangan ng tumatakbong Shizuku / Shizuku-Next o nakasetup na Dhizuku para sa silent install.</string>
+    <string name="settings_dock_layout">Dock layout</string>
+    <string name="settings_dock_layout_desc">Stacked keeps the second dock visible behind the front one; flat shows only the dock in front.</string>
+    <string name="settings_dock_layout_stacked">Stacked</string>
+    <string name="settings_dock_layout_flat">Flat</string>
     <string name="settings_show_second_dock">Ipakita ang pangalawang dock</string>
     <string name="settings_show_second_dock_desc">Pataas sa pill · pakaliwa sa bar</string>
     <string name="settings_shown_on_launch">Unang ipapakita pagbukas ng app</string>
