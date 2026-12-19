@@ -2719,7 +2719,7 @@
     <string name="settings_second_dock_desc">اسحب للأعلى على الكبسولة أو لليسار على الشريط</string>
     <string name="settings_shizuku_info_30">التثبيت الصامت يتطلب تشغيل Shizuku أو Shizuku-Next أو تفعيل Dhizuku كمالك للجهاز.</string>
     <string name="settings_dock_layout">Dock layout</string>
-    <string name="settings_dock_layout_desc">Stacked keeps the second dock visible behind the front one; flat shows only the dock in front.</string>
+    <string name="settings_dock_layout_desc">Stacked peeks behind</string>
     <string name="settings_dock_layout_stacked">Stacked</string>
     <string name="settings_dock_layout_flat">Flat</string>
     <string name="settings_show_second_dock">إظهار الشريط الثاني</string>
