@@ -79,7 +79,7 @@ data class MagiskModule(
     fun toVersionOptions(): List<VersionOption> {
         val opts = versions.filter { it.zipUrl.isNotBlank() }.map { v ->
             val tsSec = v.timestamp.toLong().let { if (it > 10_000_000_000L) it / 1000L else it }
-            val date = if (tsSec > 0L) java.time.Instant.ofEpochSecond(tsSec).toString().take(10) else ""
+            val date = if (tsSec > 0L) IsoTime.isoDateFromEpochSeconds(tsSec) else ""
             val fileName = v.zipUrl.substringBefore('?').substringAfterLast('/').ifBlank { "$id-${v.version}.zip" }
             VersionOption(
                 type = "Stable",
@@ -92,7 +92,7 @@ data class MagiskModule(
         if (opts.isNotEmpty()) return opts
         if (latestZipUrl.isBlank()) return emptyList()
         val fileName = latestZipUrl.substringBefore('?').substringAfterLast('/').ifBlank { "$id.zip" }
-        val date = if (timestamp > 0L) java.time.Instant.ofEpochSecond(if (timestamp > 10_000_000_000L) timestamp / 1000L else timestamp).toString().take(10) else ""
+        val date = if (timestamp > 0L) IsoTime.isoDateFromEpochSeconds(if (timestamp > 10_000_000_000L) timestamp / 1000L else timestamp) else ""
         return listOf(VersionOption("Stable", version.ifBlank { "Latest" }, date, listOf(AppVariant("universal", latestZipUrl, size, fileName)), version))
     }
 

@@ -90,9 +90,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
     val unhideToast = stringResource(R.string.detail_shown_in_store, base.name)
     val liveBase = remember(base, d.orbit, s.orbitMinAgeDays, s.orbitIncludePre, s.appStreams, s.installedVersions) {
         if (!Orbit.owns(base.id)) base
-        else d.orbit.firstOrNull { it.id == base.id }?.let { o ->
-            o.toItem(s.daysFor(o), s.orbitStreamOf(o), allowPre = o.includePre || s.orbitIncludePre)
-        } ?: base
+        else d.orbit.firstOrNull { it.id == base.id }?.let(vm::orbitItem) ?: base
     }
     // Stable releases only: Orion Library's version picker and Download see just the stable build. Apps with no stable release keep theirs.
     val app = remember(liveBase, s.resolvedPackageNames, s.stableOnly, s.includePreReleases) { liveBase.copy(packageName = s.resolvedPackageNames[liveBase.id] ?: liveBase.packageName,
@@ -102,11 +100,13 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
     val isExternalCatalog = isRelay || isMagisk
     val resolving = vm.resolvingExternalId == app.id
     val activeStream = s.streamFor(app)
+    val heldByOther = remember(app.id, app.packageName, s.installedVersions, s.resolvedPackageNames, d.apps, d.importedApps) { !isExternalCatalog && packageHeldByAnotherEntry(app, s, vm.allApps()) }
     val local = s.installedVersions[app.id]
         ?: if (isMagisk) vm.installedMagisk[app.id.removePrefix("magisk:")]?.version
+        else if (heldByOther) null
         else normalizePackageName(app.packageName).takeIf { it.isNotEmpty() }?.let { vm.installedPackagesMap[it]?.version }
     val (devArch, devAbis) = remember { vm.tracker.deviceArch() }
-    val pkgInfo = vm.pkgInfoFor(app)
+    val pkgInfo = if (heldByOther) null else vm.pkgInfoFor(app)
     val build = s.installedBuilds[app.id]
     val installerPkg = s.installSources[app.id].orEmpty()
     val installed = !local.isNullOrEmpty()
@@ -177,6 +177,9 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         when {
             u != null -> microGThen(u)
             ready != null -> vm.download(app)
+            // With an update on offer and no version picked, start the update itself. The version list stays one tap away
+            // from the Version cell and the "Other versions and builds" menu entry.
+            needsUpdate && activeTarget == null -> microGThen(null)
             activeTarget == null && app.availableVersions.size > 1 -> versions = true
             else -> {
                 val v = activeTarget ?: app.availableVersions.firstOrNull()
@@ -260,7 +263,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                                 if (orbitMatch != null) {
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_view_in_orbit)) }, {
                                         more = false; vm.haptic(H.SELECTION)
-                                        vm.selectApp(orbitMatch.toItem(s.daysFor(orbitMatch), s.orbitStreamOf(orbitMatch), allowPre = orbitMatch.includePre || s.orbitIncludePre))
+                                        vm.selectApp(vm.orbitItem(orbitMatch))
                                     }, leadingIcon = { Icon(Sym.CheckCircle, null, tint = cs.primary) })
                                 } else if (catalogSourceUrl(app) != null) {
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_add_to_orbit)) }, { more = false; vm.addCatalogToOrbit(app) }, leadingIcon = { Icon(Sym.Orbit, null) })
@@ -666,6 +669,10 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
     if (versions) OrionSheet({ versions = false }) {
         SheetTitle(stringResource(R.string.detail_select_version), Sym.History, stringResource(R.string.detail_choose_your_release_channel))
         val versionCap = (app.availableVersions.size * 76).coerceAtMost((LocalConfiguration.current.screenHeightDp * 0.62f).toInt()).coerceAtLeast(88).dp
+        // The check mark follows the version Orion is targeting, so the installed one is labelled separately. Only the first
+        // release with the installed version name is labelled, so releases that share a name are never all marked.
+        val installedName = if (installed) local.orEmpty().removePrefix("v") else ""
+        val installedIdx = if (installedName.isEmpty()) -1 else app.availableVersions.indexOfFirst { it.displayVersion().removePrefix("v") == installedName }
         LazyColumn(Modifier.fillMaxWidth().height(versionCap).navigationBarsPadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
             items(app.availableVersions.size, key = { app.availableVersions[it].let { v -> "${v.tag}|${v.version}|$it" } }) { i ->
                 val v = app.availableVersions[i]
@@ -674,7 +681,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                     colors = ListItemDefaults.segmentedColors(containerColor = if (isCurrent) cs.secondaryContainer else cs.surfaceContainerHigh),
                     leadingContent = { IconBox(Sym.Layers, streamColor(v.type)) },
                     trailingContent = { Icon(if (isCurrent) Sym.Check else Sym.ChevronRight, null) },
-                    supportingContent = { Text(v.date.take(10)) }) {
+                    supportingContent = { Text(if (i == installedIdx) "${v.date.take(10)} · ${stringResource(R.string.detail_installed)}" else v.date.take(10)) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) { Text(v.displayVersion(), fontWeight = FontWeight.Bold); Spacer(Modifier.width(8.dp)); StreamBadge(v.type) }
                 }
             }

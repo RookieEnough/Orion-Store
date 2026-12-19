@@ -1655,6 +1655,7 @@
     <string name="ai_progress_background">%1$d%% · continue en arrière-plan</string>
     <string name="ai_provider">Fournisseur</string>
     <string name="ai_provider_note_aimlapi">Des modèles de chat issus de nombreux laboratoires, une seule clé</string>
+    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM et plus, une seule clé</string>
     <string name="ai_provider_note_claude">Modèles Claude</string>
     <string name="ai_provider_note_custom">N’importe quel serveur compatible OpenAI</string>
     <string name="ai_provider_note_deepseek">Petit prix</string>

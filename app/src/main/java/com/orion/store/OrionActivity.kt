@@ -24,6 +24,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.orion.store.platform.Perf
 import com.orion.store.platform.ResultHost
 import com.orion.store.ui.MainViewModel
 import com.orion.store.ui.OrionRoot
@@ -41,9 +42,6 @@ class OrionActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Store.init(applicationContext)
-        // Frame watchdog: one logcat line every few seconds (tag OrionPerf) so a slow device can be diagnosed with real
-        // numbers instead of guesses. Negligible cost — a single Choreographer callback.
-        runCatching { com.orion.store.platform.Perf.start() }
         installSplashScreen().run {
             // Hold the splash until the cached catalog has painted (capped), so the first frame is the store, not a skeleton.
             val t0 = SystemClock.uptimeMillis()
@@ -108,8 +106,10 @@ class OrionActivity : ComponentActivity() {
     }
 
     override fun onResume() { super.onResume(); vm.onResume() }
-    override fun onStart() { super.onStart(); AutoUpdate.uiVisible = true }
-    override fun onStop() { AutoUpdate.uiVisible = false; Store.flush(); super.onStop() }
+    // Frame watchdog: one logcat line every few seconds (tag OrionPerf) so a slow device can be diagnosed with real
+    // numbers instead of guesses. Only frames that are really drawn reach it, and only while Orion is on screen.
+    override fun onStart() { super.onStart(); AutoUpdate.uiVisible = true; Perf.start(window) }
+    override fun onStop() { Perf.stop(window); AutoUpdate.uiVisible = false; Store.flush(); super.onStop() }
 
     // Full screen (Settings, on by default): status bar hidden, a swipe from the top peeks it. Re-applied on focus since old APIs drop the flag.
     override fun onWindowFocusChanged(hasFocus: Boolean) {

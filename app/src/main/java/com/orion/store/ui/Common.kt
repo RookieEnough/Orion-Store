@@ -408,12 +408,20 @@ fun statusTextOf(app: AppItem, cs: ColorScheme, s: Settings, card: Pair<CardStat
     val (st, p) = card
     val local = s.installedVersions[app.id]
     return when (st) {
-        CardState.DOWNLOADING -> (if (p > 0f) stringResource(R.string.common_downloading, p.toInt()) else stringResource(R.string.common_starting_download)) to cs.primary
+        CardState.DOWNLOADING -> downloadLine(app.id, p) to cs.primary
         CardState.READY -> stringResource(R.string.logic_ready_to_install) to cs.primary
         CardState.UPDATE -> stringResource(R.string.common_update_v, (preferredVersionOption(app, s.streamFor(app))?.displayVersion() ?: preferredVersion(app, s.streamFor(app))).removePrefix("v")) to cs.tertiary
         CardState.INSTALLED -> stringResource(R.string.common_installed_v, local.orEmpty().removePrefix("v")) to cs.onSurfaceVariant
         CardState.NONE -> null
     }
+}
+
+/** What a running download is doing: waiting for a free slot, starting, or how far it got. */
+@Composable
+fun downloadLine(id: String, progress: Float): String = when {
+    progress > 0f -> stringResource(R.string.common_downloading, progress.toInt())
+    id in LocalVm.current.dlQueued -> stringResource(R.string.common_download_queued)
+    else -> stringResource(R.string.common_starting_download)
 }
 
 /** One-line install/update status for list rows; null when the app is not on the device. */

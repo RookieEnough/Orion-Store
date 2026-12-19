@@ -163,6 +163,18 @@ class ShotsTest {
         shot("classicaz") { vm.set { it.copy(storeLayout = "classic") }; vm.sort(com.orion.store.data.SortOption.NAME_ASC) }
         shot("network") { vm.openSettings("network") }
         shot("orbitsettings") { vm.openSettings("orbit") }
+        shot("orbitsettings_dl") {
+            vm.set { it.copy(theme = "dark", palette = "lime", maxDownloads = 10) }
+            vm.openSettings("orbit")
+            pump(1200)
+            end(last = true)
+        }
+        shot("orbitsettings_dl3") {
+            vm.set { it.copy(theme = "light", palette = "orion", maxDownloads = 3) }
+            vm.openSettings("orbit")
+            pump(1200)
+            end(last = true)
+        }
         shot("sounds") { vm.openSettings("sounds") }
         shot("backup") { vm.openSettings("identity") }
         shot("modern") { vm.set { it.copy(storeLayout = "modern") } }

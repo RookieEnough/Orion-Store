@@ -108,7 +108,7 @@ fun BadgeChip(id: String, onClick: () -> Unit) {
 private fun DevCoin(vm: MainViewModel, profile: DevProfile, slots: List<String>, flipped: Boolean, onTap: () -> Unit) {
     val cs = MaterialTheme.colorScheme; val still = LocalS.current.calm
     val rot by animateFloatAsState(if (flipped) 180f else 0f, MaterialTheme.motionScheme.slowSpatialSpec(), label = "flip")
-    val spin = if (still) 0f else rememberInfiniteTransition(label = "halo").animateFloat(0f, 360f, infiniteRepeatable(tween(30_000, easing = LinearEasing)), label = "s").value
+    val spin by if (still) remember { mutableFloatStateOf(0f) } else rememberInfiniteTransition(label = "halo").animateFloat(0f, 360f, infiniteRepeatable(tween(30_000, easing = LinearEasing)), label = "s")
     val burstShape = MaterialShapes.SoftBurst.toShape()
     val coinShape = MaterialShapes.Cookie12Sided.toShape()
     Box(Modifier.size(260.dp, 200.dp), contentAlignment = Alignment.Center) {

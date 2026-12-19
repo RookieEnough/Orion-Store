@@ -106,7 +106,7 @@ fun PickerHeader(title: String, subtitle: String?, onBack: () -> Unit) =
 @Composable
 fun Skeleton(modifier: Modifier, shape: Shape = RoundedCornerShape(20.dp)) {
     val still = LocalS.current.calm
-    val a = if (still) .65f else rememberInfiniteTransition(label = "sk").animateFloat(.45f, .9f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a").value
+    val a by if (still) remember { mutableFloatStateOf(.65f) } else rememberInfiniteTransition(label = "sk").animateFloat(.45f, .9f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
     Box(modifier.clip(shape).graphicsLayer { alpha = a }.background(cs.surfaceContainerHighest))
 }
 
@@ -790,8 +790,8 @@ fun WelcomeSheet(vm: MainViewModel) = OrionSheet(vm::finishWelcome) {
     val still = LocalS.current.calm
     var k by remember { mutableIntStateOf(0) }
     LaunchedEffect(still) { delay(250); k = 1; while (!still) { delay(2200); k++ } }
-    val pulse = if (still) 1f else rememberInfiniteTransition(label = "re").animateFloat(1f, 1.08f,
-        infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "p").value
+    val pulse by if (still) remember { mutableFloatStateOf(1f) } else rememberInfiniteTransition(label = "re").animateFloat(1f, 1.08f,
+        infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "p")
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(contentAlignment = Alignment.BottomCenter) {
             MorphBlob(listOf(MaterialShapes.Circle, MaterialShapes.Cookie12Sided, MaterialShapes.SoftBurst, MaterialShapes.Flower), k, 168.dp, cs.primaryContainer) {
@@ -894,7 +894,7 @@ fun DevSheet(vm: MainViewModel, dev: String, onDismiss: () -> Unit) = OrionSheet
     val d = LocalD.current; val cs = MaterialTheme.colorScheme; val ty = MaterialTheme.typography; val s = LocalS.current
     val name = dev.trim()
     val orbitApps = remember(d.orbit, s.orbitMinAgeDays, s.orbitIncludePre, s.appStreams, s.installedVersions) {
-        d.orbit.map { it.toItem(s.daysFor(it), s.orbitStreamOf(it), allowPre = it.includePre || s.orbitIncludePre) }
+        vm.orbitItems()
     }
     val extApps = remember(vm.shizuCache, vm.magiskCache, vm.selectedApp) { vm.allExternalCatalogApps() }
     val apps = remember(d.apps, d.importedApps, orbitApps, extApps, vm.selectedApp, name) {

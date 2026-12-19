@@ -96,6 +96,9 @@ fun previousMonthKey(monthKey: String): String? {
 @Serializable data class CustomPalette(val id: String, val name: String, val primary: Int, val secondary: Int? = null, val tertiary: Int? = null, val style: String = "balanced")
 @Serializable data class ForcedSnapshot(val schemaVersion: Int = 1, val targetVersion: String, val downloadFileName: String, val status: String, val downloadCompleted: Boolean, val exported: Boolean)
 
+/** The choices for [Settings.maxDownloads]. A large file uses four connections, so ten downloads already open forty. */
+val MAX_DOWNLOADS = 1..10
+
 @Serializable data class Settings(
     val theme: String = "light",
     val palette: String = "orion",
@@ -168,7 +171,7 @@ fun previousMonthKey(monthKey: String): String? {
     val highRefreshRate: Boolean = true,
     /** Status bar hidden while Orion is open; a swipe from the top peeks it. */
     val immersive: Boolean = true,
-    val pullToRefreshCharacter: String = "cat",
+    val pullToRefreshCharacter: String = "morph",
     val hapticEnabled: Boolean = true,
     val glassEffect: Boolean = true,
     val isDevUnlocked: Boolean = false,
@@ -203,6 +206,8 @@ fun previousMonthKey(monthKey: String): String? {
     val repoTokens: Map<String, String> = emptyMap(),
     /** Days a new Orbit release waits before it is offered. 0 offers it the day it appears. */
     val orbitMinAgeDays: Int = 0,
+    /** How many downloads run at once, Orbit or not. The others wait for their turn. */
+    val maxDownloads: Int = 3,
     /** How often Orion looks for updates in the background, in minutes. 0 looks only while Orion is open. */
     val checkEveryMin: Int = 360,
     val forcedStoreUpdate: ForcedSnapshot? = null,
@@ -305,6 +310,8 @@ fun previousMonthKey(monthKey: String): String? {
     val defaultDock: Int = 1,
     val dock1Tabs: List<String> = emptyList(),
     val dock2Tabs: List<String> = emptyList(),
+    /** How the two docks are drawn: stacked puts the parked dock behind the front one, lat shows only the front dock. */
+    val dockStyle: String = "stacked",
 ) {
     companion object {
         val DEFAULT_DOCK1_TABS = listOf("android", "pc", "tv", "about")
@@ -325,6 +332,12 @@ fun previousMonthKey(monthKey: String): String? {
         val d1 = (d1Saved + unassigned.filter { it in DEFAULT_DOCK1_TABS }).distinct() + "about"
         val d2 = (d2Saved + unassigned.filter { it in DEFAULT_DOCK2_TABS }).distinct()
         return d1 to d2
+    }
+    /** Docks as shown on screen. With the second dock off, its tabs fold into Dock 1 while the saved split stays untouched. */
+    fun activeDocks(): Pair<List<String>, List<String>> {
+        val (d1, d2) = resolvedDocks()
+        if (dock2Enabled) return d1 to d2
+        return (d1.filter { it != "about" } + d2 + "about").distinct() to emptyList()
     }
     fun moveTabToDock(tabKey: String, dock: Int): Settings {
         val k = tabKey.lowercase()

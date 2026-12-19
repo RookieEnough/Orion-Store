@@ -15,7 +15,11 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.orion.store.R
 import com.orion.store.data.Net
+import com.orion.store.data.Settings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -32,7 +36,6 @@ import kotlinx.coroutines.launch
 import com.orion.store.data.HostTokens
 import com.orion.store.data.OrbitApp
 import com.orion.store.data.OrbitSource
-import com.orion.store.data.Settings
 import com.orion.store.data.Orbit
 import okhttp3.Call
 import okhttp3.Interceptor
@@ -42,10 +45,12 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicLongArray
 
 enum class DlStatus { RUNNING, SUCCESSFUL, FAILED }
-data class Dl(val fileName: String, val progress: Int = 0, val status: DlStatus = DlStatus.RUNNING)
+data class Dl(val fileName: String, val progress: Int = 0, val status: DlStatus = DlStatus.RUNNING,
+    /** Started, but still waiting for a free download slot. */
+    val queued: Boolean = false)
 
 /** Download engine ported from AppTrackerPlugin.DownloadTask: Range resume, 3 retries, html/4xx fail fast, .tmp then rename.
  *  Big files from servers that take ranges come down over [PARTS] connections at once: CDNs like GitHub's cap speed per connection. */
@@ -65,7 +70,27 @@ object Downloads {
     private const val PARTS = 4
     private const val MIN_SPLIT = 4L shl 20
     val state = MutableStateFlow<Map<String, Dl>>(emptyMap())
+    private val gate = DownloadGate(Settings().maxDownloads)
+    /** How many downloads run at once. The others wait for their turn. */
+    var limit by gate::limit
     private enum class R { OK, RETRY, FATAL }
+
+    /** A file coming down in [PARTS] parts and how far each one got. It stays after a failed download, so the next try
+     *  fetches only what is missing. A restart of Orion forgets it, and [init] then deletes the file it belongs to. */
+    private class Parts(val url: String, val tag: String?, val total: Long) {
+        private val step = total / PARTS
+        private val got = AtomicLongArray(PARTS)
+        fun end(i: Int) = if (i == PARTS - 1) total - 1 else (i + 1) * step - 1
+        fun next(i: Int) = i * step + got.get(i)
+        fun add(i: Int, n: Int) { got.addAndGet(i, n.toLong()) }
+        fun done() = (0 until PARTS).sumOf { got.get(it) }
+        fun missing() = (0 until PARTS).filter { next(it) <= end(it) }
+        /** Whether the server still has the same file. Without a tag to tell, the link has to be the same one. */
+        fun fits(url: String, tag: String?, total: Long) = total == this.total && tag == this.tag && (tag != null || url == this.url)
+    }
+    private val parts = ConcurrentHashMap<String, Parts>()
+    private fun partsFile(name: String) = File(dir(), "$name.parts")
+    private fun dropParts(name: String) { parts.remove(name); partsFile(name).delete() }
 
     /** For entry points that start without the store (the APK installer sheet): the folder only, no cleanup of other downloads. */
     fun attach(ctx: Context) { if (!::app.isInitialized) app = ctx.applicationContext }
@@ -75,6 +100,7 @@ object Downloads {
         runCatching {
             File(dir(), ".nomedia").createNewFile()
             dir().listFiles { f -> f.name.startsWith("OrionStore_") && f.name.endsWith(".apk") && f.name != keep && !jobs.containsKey(f.name) }?.forEach { it.delete() }
+            dir().listFiles { f -> f.name.endsWith(".parts") && f.name.removeSuffix(".parts").let { !jobs.containsKey(it) && !parts.containsKey(it) } }?.forEach { it.delete() }
         }
     }
 
@@ -89,17 +115,23 @@ object Downloads {
 
     fun active() = jobs.keys.toList()
 
-    fun start(url: String, fileName: String): String {
+    /** [urgent] skips the queue: a required Orion update must not wait for other downloads. */
+    @OptIn(DelicateCoroutinesApi::class)
+    fun start(url: String, fileName: String, urgent: Boolean = false): String {
         if (file(fileName) == null) throw NativeError("INVALID_FILE_NAME")
         if (jobs.containsKey(fileName)) return fileName
         cancelled -= fileName
         state.update { it + (fileName to Dl(fileName)) }
         if (wake == null) wake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Orion:DownloadLock").apply { setReferenceCounted(false) }
-        wake?.acquire(30 * 60 * 1000L)
-        jobs[fileName] = scope.launch { run(url, fileName) }
+        stayAwake()
+        val turn = if (urgent) null else gate.join()
+        // Atomic: a download cancelled before its first step still runs its cleanup and gives its place back
+        jobs[fileName] = scope.launch(start = CoroutineStart.ATOMIC) { run(url, fileName, turn) }
         DownloadService.sync(app)
         return fileName
     }
+
+    private fun stayAwake() { wake?.acquire(30 * 60 * 1000L) }
 
     fun cancel(fileName: String) {
         if (!jobs.containsKey(fileName)) throw NativeError("INVALID_DOWNLOAD_ID")
@@ -114,59 +146,83 @@ object Downloads {
 
     private fun set(name: String, fn: (Dl) -> Dl) = state.update { m -> m[name]?.let { m + (name to fn(it)) } ?: m }
 
-    private suspend fun run(url: String, name: String) {
+    private suspend fun run(url: String, name: String, turn: Deferred<Unit>?) {
         var result = R.RETRY
         try {
-            var tries = 0
-            while (tries < 3 && name !in cancelled) {
-                result = runCatching { attempt(url, name) }.getOrDefault(R.RETRY)
-                if (result != R.RETRY || name in cancelled) break
-                tries++; delay(tries * 2000L)
+            if (turn == null) result = fetch(url, name)
+            else gate.withSlot(turn, onWait = { set(name) { it.copy(queued = true) } }) {
+                set(name) { it.copy(queued = false) }
+                // The time spent waiting does not count against the 30 minutes
+                stayAwake()
+                result = fetch(url, name)
             }
         } finally {
-            jobs.remove(name); calls.keys.filter { it == name || it.startsWith("$name#") }.forEach { calls.remove(it) }
-            File(dir(), "$name.parts").delete()
+            calls.keys.filter { it == name || it.startsWith("$name#") }.forEach { calls.remove(it) }
+            // Only a finished (or cancelled) download gives up its parts: a failed one keeps them so the next try fetches only the rest.
+            if (result == R.OK || name in cancelled) dropParts(name)
             if (name in cancelled) { File(dir(), "$name.tmp").delete(); forget(name) }
             else set(name) { if (result == R.OK) it.copy(progress = 100, status = DlStatus.SUCCESSFUL) else it.copy(status = DlStatus.FAILED) }
+            // Publish final status and part cleanup before dropping from active() so observers never see a stale RUNNING state.
+            jobs.remove(name)
             if (jobs.isEmpty()) wake?.takeIf { it.isHeld }?.release()
         }
     }
 
-    private fun req(url: String) = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Linux; Android 13) Chrome/110.0.0.0").header("Accept-Encoding", "identity")
+    private suspend fun fetch(url: String, name: String): R {
+        var result = R.RETRY; var tries = 0
+        while (tries < 3 && name !in cancelled) {
+            result = runCatching { attempt(url, name) }.getOrDefault(R.RETRY)
+            if (result != R.RETRY || name in cancelled) break
+            tries++; delay(tries * 2000L)
+        }
+        return result
+    }
+
+    /** A link may end in `#<page address>`: that page is sent as the Referer (the fragment itself is never part of the request). */
+    private fun req(url: String) = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Linux; Android 13) Chrome/110.0.0.0").header("Accept-Encoding", "identity").also { b ->
+        url.substringAfter('#', "").takeIf { it.startsWith("http") }?.let { b.header("Referer", it) }
+    }
 
     /** Null when the file is small or the server can't split it: the caller falls back to one stream. */
     private suspend fun split(url: String, name: String, fin: File): R? {
+        val ref = url.substringAfter('#', "")
+        var tag: String? = null
         val (real, total) = h1.newBuilder().readTimeout(12, TimeUnit.SECONDS).build().newCall(req(url).header("Range", "bytes=0-0").build()).also { calls[name] = it }.execute().use { r ->
             if (r.code != 206 || r.body.contentType()?.toString()?.contains("text/html") == true) return null
+            tag = r.header("ETag") ?: r.header("Last-Modified")
             r.request.url.toString() to (r.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: return null)
         }
         if (total < MIN_SPLIT) return null
         // Its own name, so a single-stream resume never mistakes a half-filled split file for a finished prefix
-        val temp = File(dir(), "$name.parts").apply { delete() }
-        RandomAccessFile(temp, "rw").use { it.setLength(total) }
-        val done = AtomicLong(); val step = total / PARTS; val stalled = java.util.concurrent.atomic.AtomicBoolean()
+        val temp = partsFile(name)
+        val file = parts[name]?.takeIf { it.fits(url, tag, total) && temp.length() == total } ?: run {
+            dropParts(name)
+            RandomAccessFile(temp, "rw").use { it.setLength(total) }
+            Parts(url, tag, total).also { parts[name] = it }
+        }
+        val before = file.done(); val stalled = java.util.concurrent.atomic.AtomicBoolean()
         val ok = coroutineScope {
-            // Some servers (often what TVs reach through) accept the ranges and then send nothing: after 15 s without a byte, drop to one plain stream
+            // Some servers (often what TVs reach through) accept the ranges and then send nothing: after 15 s without a byte, give up on the open connections
             val ticker = launch {
                 var seen = -1L; var still = 0
                 while (true) {
-                    delay(500); val now = done.get(); set(name) { it.copy(progress = (now * 100 / total).toInt()) }
-                    if (now == seen) { if (++still >= 30) { stalled.set(true); calls.keys.filter { it.startsWith("$name#") }.forEach { calls.remove(it)?.cancel() } } } else { seen = now; still = 0 }
+                    delay(500); val now = file.done(); set(name) { it.copy(progress = (now * 100 / total).toInt()) }
+                    if (now == seen) { if (++still >= 30) { still = 0; stalled.set(true); calls.keys.filter { it.startsWith("$name#") }.forEach { calls.remove(it)?.cancel() } } } else { seen = now; still = 0 }
                 }
             }
-            val parts = (0 until PARTS).map { i ->
+            val all = file.missing().map { i ->
                 async(Dispatchers.IO) {
-                    val end = if (i == PARTS - 1) total - 1 else (i + 1) * step - 1; var pos = i * step
+                    val end = file.end(i); var pos = file.next(i)
                     repeat(3) { t ->
                         runCatching {
-                            h1.newCall(req(real).header("Range", "bytes=$pos-$end").build()).also { calls["$name#$i"] = it }.execute().use { r ->
+                            h1.newCall(req(if (ref.isEmpty()) real else "$real#$ref").header("Range", "bytes=$pos-$end").build()).also { calls["$name#$i"] = it }.execute().use { r ->
                                 if (r.code != 206) return@async false
                                 RandomAccessFile(temp, "rw").use { out ->
                                     out.seek(pos); val buf = ByteArray(1 shl 16); val inp = r.body.byteStream()
                                     while (pos <= end) {
                                         if (name in cancelled || stalled.get()) return@async false
                                         val n = inp.read(buf, 0, minOf(buf.size.toLong(), end - pos + 1).toInt()); if (n < 0) break
-                                        out.write(buf, 0, n); pos += n; done.addAndGet(n.toLong())
+                                        out.write(buf, 0, n); pos += n; file.add(i, n)
                                     }
                                     out.fd.sync()
                                 }
@@ -179,19 +235,25 @@ object Downloads {
                     false
                 }
             }.awaitAll().all { it }
-            ticker.cancel(); parts
+            ticker.cancel(); all
         }
         if (name in cancelled) return R.RETRY
-        if (!ok) { temp.delete(); return null }
+        // Parts broke off, but some data came: keep it, the next try asks only for the rest. If nothing came at all, splitting
+        // does not work here and one plain stream takes over.
+        if (!ok) return if (file.done() > before) R.RETRY else null
         fin.delete(); return if (temp.renameTo(fin)) R.OK else R.RETRY
     }
-
     private suspend fun attempt(url: String, name: String): R {
         val temp = File(dir(), "$name.tmp"); val fin = File(dir(), name)
         var existing = if (temp.exists()) temp.length() else 0L
         // A probe that times out or breaks falls through to the plain stream instead of retrying the split forever.
         // GitHub archive ZIPs do not support byte ranges and regenerate on each request, so skip the split probe.
-        if (existing == 0L && "/archive/" !in url.lowercase()) runCatching { split(url, name, fin) }.getOrNull()?.let { return it }
+        if (existing == 0L && "/archive/" !in url.lowercase()) for (round in 1..PARTS) {
+            val r = runCatching { split(url, name, fin) }.getOrElse { if (parts.containsKey(name)) R.RETRY else null } ?: break
+            // One round per part: a server that allows a single connection finishes one part each time
+            if (r != R.RETRY || name in cancelled || round == PARTS) return r
+            delay(1000)
+        }
         val rb = req(url)
         if (existing > 0) rb.header("Range", "bytes=$existing-")
         val call = client.newCall(rb.build()).also { calls[name] = it }
@@ -199,6 +261,8 @@ object Downloads {
             if (existing > 0 && r.code == 416) { temp.delete(); return R.RETRY }
             if (r.code == 408 || r.code == 429 || r.code >= 500) return R.RETRY
             if (r.code >= 400 || r.body.contentType()?.toString()?.contains("text/html") == true) return R.FATAL
+            // The server does send the file this way, so the parts are no longer needed
+            dropParts(name)
             var total = r.body.contentLength(); val resume = r.code == 206
             if (resume) total += existing else existing = 0
             RandomAccessFile(temp, "rw").use { out ->
@@ -276,11 +340,13 @@ private class AssetAuthGuard : Interceptor {
 class DownloadService : Service() {
     private val scope = MainScope()
     private var watch: Job? = null
+    /** Running downloads and average progress, as last shown. */
+    private var shown = 0 to 0
 
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        runCatching { ServiceCompat.startForeground(this, ID, note(0, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) }.onFailure { stopSelf(); return START_NOT_STICKY }
+        runCatching { ServiceCompat.startForeground(this, ID, note(shown.first, shown.second), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) }.onFailure { stopSelf(); return START_NOT_STICKY }
         if (watch == null) watch = scope.launch {
             Downloads.state.collect { m ->
                 val active = m.values.filter { it.status == DlStatus.RUNNING }
@@ -288,7 +354,12 @@ class DownloadService : Service() {
                 else {
                     val sized = active.filter { it.progress > 0 }
                     val avg = if (sized.isEmpty()) 0 else sized.sumOf { it.progress } / sized.size
-                    runCatching { NotificationManagerCompat.from(this@DownloadService).notify(ID, note(active.size, avg)) }
+                    // Several downloads report twice a second each. Only a notification that reads differently is posted.
+                    val now = active.count { !it.queued } to avg
+                    if (now != shown) {
+                        shown = now
+                        runCatching { NotificationManagerCompat.from(this@DownloadService).notify(ID, note(now.first, avg)) }
+                    }
                 }
             }
         }

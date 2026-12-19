@@ -131,6 +131,7 @@ class Batch285Test {
             orbitSort = OrbitSort.NAME,
             orbitIncludePre = true,
             orbitMinAgeDays = 2,
+            maxDownloads = 5,
             hiddenTabs = listOf("orbit"),
         )
         val restored = identityImport(identityExport(custom, emptyList(), 555_000L), Settings()).settings
@@ -149,6 +150,7 @@ class Batch285Test {
         assertEquals(OrbitSort.NAME, restored.orbitSort)
         assertTrue(restored.orbitIncludePre)
         assertEquals(2, restored.orbitMinAgeDays)
+        assertEquals(5, restored.maxDownloads)
         assertEquals(listOf("orbit"), restored.hiddenTabs)
     }
 
@@ -187,6 +189,12 @@ class Batch285Test {
         assertFalse(restored.soundVolumeAdjust)
     }
 
+    @Test fun dockLayoutChoiceRoundTripsBackup() {
+        // The dock layout choice survives a backup round-trip; old backups without it load as stacked.
+        val flat = identityImport(identityExport(Settings(dockStyle = "flat"), emptyList(), 888_000L), Settings()).settings
+        assertEquals("flat", flat.dockStyle)
+        assertEquals("stacked", identityImport(identityExport(Settings(), emptyList(), 888_000L), Settings()).settings.dockStyle)
+    }
     @Test fun doubleDockKeepsDevLockedToDock1AndRoundTripsBackup() {
         val base = Settings()
         val (d1, d2) = base.resolvedDocks()
@@ -216,6 +224,23 @@ class Batch285Test {
         val dock2Default = base.copy(dock2Enabled = true, defaultDock = 2)
         assertEquals(Tab.ORBIT to 1, startupDestination(dock2Default, isTv = false))
         assertEquals(Tab.ANDROID to 0, startupDestination(base, isTv = false))
+    }
+
+    @Test fun disablingSecondDockFoldsTabsIntoDock1AndKeepsSavedSplit() {
+        val custom = Settings().moveTabToDock("shizu", 1)
+        val (saved1, saved2) = custom.resolvedDocks()
+        val disabled = custom.copy(dock2Enabled = false, defaultDock = 2)
+
+        val (shown1, shown2) = disabled.activeDocks()
+        assertEquals(listOf("android", "pc", "tv", "shizu", "orbit", "magisk", "myapps", "about"), shown1)
+        assertEquals(emptyList<String>(), shown2)
+        // Saved arrangement is untouched, so re-enabling brings back the custom split
+        assertEquals(custom.dock1Tabs, disabled.dock1Tabs)
+        assertEquals(custom.dock2Tabs, disabled.dock2Tabs)
+        val reenabled = disabled.copy(dock2Enabled = true)
+        assertEquals(saved1 to saved2, reenabled.activeDocks())
+        // Startup falls back to Dock 1 and still finds the first visible tab there
+        assertEquals(Tab.ANDROID to 0, startupDestination(disabled, isTv = false))
     }
 
     @Test fun cloudstreamPrereleaseAndChannelSuffixesDetectInstalled() {

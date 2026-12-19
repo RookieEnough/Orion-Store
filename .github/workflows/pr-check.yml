@@ -5,6 +5,15 @@ name: PR Check - Tests and Debug APK
 on:
   pull_request:
   workflow_dispatch:
+  # Pull requests can only read caches made by their own runs or by main, so main refills its cache when the
+  # dependencies change.
+  push:
+    branches:
+      - main
+    paths:
+      - '**/*.gradle*'
+      - 'gradle/wrapper/gradle-wrapper.properties'
+      - '.github/workflows/pr-check.yml'
 
 jobs:
   check:
@@ -18,16 +27,12 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+          cache: 'gradle'
 
-      - name: Run unit tests
+      - name: Run unit tests and build debug APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --no-daemon
-
-      - name: Build debug APK
-        run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

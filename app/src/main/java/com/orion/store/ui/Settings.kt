@@ -177,7 +177,7 @@ fun identityExport(s: Settings, favorites: List<String>, now: Long, orbit: List<
         put("isLegend", s.isLegend); put("isContributor", s.isContributor); put("isDevUnlocked", s.isDevUnlocked)
         put("theme", s.theme); put("palette", s.palette); put("appFont", s.appFont); put("fontScale", jsNum(s.fontScale)); put("customFonts", json.encodeToJsonElement(s.customFonts)); put("customPalettes", json.encodeToJsonElement(s.customPalettes)); put("storeLayout", s.storeLayout)
         put("isOled", s.isOled); put("hiddenTabs", json.encodeToJsonElement(s.hiddenTabs)); put("disableAnimations", s.disableAnimations)
-        put("dock2Enabled", s.dock2Enabled); put("defaultDock", s.defaultDock); put("dock1Tabs", json.encodeToJsonElement(s.dock1Tabs)); put("dock2Tabs", json.encodeToJsonElement(s.dock2Tabs))
+        put("dock2Enabled", s.dock2Enabled); put("defaultDock", s.defaultDock); put("dockStyle", s.dockStyle); put("dock1Tabs", json.encodeToJsonElement(s.dock1Tabs)); put("dock2Tabs", json.encodeToJsonElement(s.dock2Tabs))
         put("compactMode", s.compactMode); put("showAppAbout", s.showAppAbout); put("bottomNavScale", jsNum(s.bottomNavScale)); put("highRefreshRate", s.highRefreshRate); put("immersive", s.immersive); put("perfMode", s.perfMode)
         put("pullToRefreshCharacter", s.pullToRefreshCharacter); put("hapticEnabled", s.hapticEnabled); put("glassEffect", s.glassEffect)
         put("aiSounds", s.aiSounds); put("soundEnabled", s.soundEnabled); put("soundVolume", jsNum(s.soundVolume)); put("autoCleanCache", s.autoCleanCache)
@@ -192,7 +192,7 @@ fun identityExport(s: Settings, favorites: List<String>, now: Long, orbit: List<
         put("autoUpdateEnabled", s.autoUpdateEnabled); put("autoInstall", s.autoInstall); put("wifiOnly", s.wifiOnly); put("autoWifiOnly", s.autoWifiOnly); put("stableOnly", s.stableOnly)
         put("autoSkip", json.encodeToJsonElement(s.autoSkip)); put("checkEveryMin", s.checkEveryMin)
         put("includePreReleases", s.includePreReleases); put("orbitIncludePre", s.orbitIncludePre); put("storeBeta", s.storeBeta)
-        put("orbitSort", json.encodeToJsonElement(s.orbitSort)); put("orbitMinAgeDays", s.orbitMinAgeDays)
+        put("orbitSort", json.encodeToJsonElement(s.orbitSort)); put("orbitMinAgeDays", s.orbitMinAgeDays); put("maxDownloads", s.maxDownloads)
         put("seenOrbitHello", s.seenOrbitHello); put("orbitSharePromptAt", s.orbitSharePromptAt)
         put("deleteApk", s.deleteApk); put("useShizuku", s.useShizuku); put("installCurrentUserOnly", s.installCurrentUserOnly)
         put("lockVariant", s.lockVariant); put("preferredVariant", s.preferredVariant); put("offWifiInstall", s.offWifiInstall)
@@ -272,6 +272,7 @@ fun mergeIdentity(d: JsonObject, c: Settings): Settings {
         stableOnly = restoredStable,
         includePreReleases = restoredPre, orbitIncludePre = d.or("orbitIncludePre", c.orbitIncludePre), storeBeta = d.or("storeBeta", c.storeBeta),
         orbitSort = d.or("orbitSort", c.orbitSort), orbitMinAgeDays = d.or("orbitMinAgeDays", c.orbitMinAgeDays),
+        maxDownloads = d.or("maxDownloads", c.maxDownloads).coerceIn(MAX_DOWNLOADS),
         seenOrbitHello = d.or("seenOrbitHello", c.seenOrbitHello), orbitSharePromptAt = d.or("orbitSharePromptAt", c.orbitSharePromptAt),
         deleteApk = d.or("deleteApk", c.deleteApk),
         useShizuku = d.or("useShizuku", c.useShizuku), installCurrentUserOnly = d.or("installCurrentUserOnly", c.installCurrentUserOnly), installerPreference = d.or("installerPreference", c.installerPreference),
@@ -287,6 +288,7 @@ fun mergeIdentity(d: JsonObject, c: Settings): Settings {
         defaultDock = d.or("defaultDock", c.defaultDock).coerceIn(1, 2),
         dock1Tabs = d.or("dock1Tabs", c.dock1Tabs),
         dock2Tabs = d.or("dock2Tabs", c.dock2Tabs),
+        dockStyle = d.or("dockStyle", c.dockStyle).let { if (it == "flat") "flat" else "stacked" },
         monthlyWrapped = d.or("monthlyWrapped", c.monthlyWrapped),
         wrappedSnapshotInitialized = d.or("wrappedSnapshotInitialized", c.wrappedSnapshotInitialized),
         wrappedSnapshotBadges = d.or("wrappedSnapshotBadges", c.wrappedSnapshotBadges),
@@ -426,7 +428,7 @@ private fun Selectable(selected: Boolean, title: String, meta: String? = null, o
 @Composable
 private fun Spinner(shape: RoundedPolygon, color: Color, size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier, periodMs: Int = 24_000) {
     val still = LocalS.current.calm
-    val turn = if (still) 0f else rememberInfiniteTransition(label = "spin").animateFloat(0f, 360f, infiniteRepeatable(tween(periodMs, easing = LinearEasing)), label = "a").value
+    val turn by if (still) remember { mutableFloatStateOf(0f) } else rememberInfiniteTransition(label = "spin").animateFloat(0f, 360f, infiniteRepeatable(tween(periodMs, easing = LinearEasing)), label = "a")
     Box(modifier.size(size).graphicsLayer { rotationZ = turn }.background(color, shape.toShape()))
 }
 
@@ -800,6 +802,67 @@ fun SettingsScreen(vm: MainViewModel) {
                                 }
                             }
                             InfoCard(stringResource(R.string.settings_wait_offer_info))
+                        }
+                        Section(stringResource(R.string.settings_downloads)) {
+                            val cs = MaterialTheme.colorScheme
+                            val ty = MaterialTheme.typography
+                            val (badgeBg, badgeFg) = tonal(LocalAccent.current)
+                            val count = s.maxDownloads.coerceIn(MAX_DOWNLOADS.first, MAX_DOWNLOADS.last)
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(cs.surfaceContainer)
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                            ) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    TonalIcon(Sym.Download, LocalAccent.current)
+                                    Spacer(Modifier.width(16.dp))
+                                    Text(
+                                        stringResource(R.string.settings_max_downloads),
+                                        style = ty.titleMedium,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Surface(shape = Pill, color = badgeBg, contentColor = badgeFg) {
+                                        Text(
+                                            count.toString(),
+                                            Modifier.widthIn(min = 38.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+                                            style = ty.labelLargeEmphasized.copy(fontFeatureSettings = "tnum"),
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                Slider(
+                                    value = (count - MAX_DOWNLOADS.first).toFloat(),
+                                    onValueChange = { v ->
+                                        val n = (v.roundToInt() + MAX_DOWNLOADS.first).coerceIn(MAX_DOWNLOADS.first, MAX_DOWNLOADS.last)
+                                        if (n != vm.s.maxDownloads) { vm.set { it.copy(maxDownloads = n) }; vm.sound(SoundEvent.DIAL_TICK) }
+                                    },
+                                    valueRange = 0f..(MAX_DOWNLOADS.last - MAX_DOWNLOADS.first).toFloat(),
+                                    steps = (MAX_DOWNLOADS.last - MAX_DOWNLOADS.first - 1).coerceAtLeast(0),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        MAX_DOWNLOADS.first.toString(),
+                                        Modifier.weight(1f),
+                                        style = ty.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                        color = cs.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        MAX_DOWNLOADS.last.toString(),
+                                        style = ty.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                        color = cs.onSurfaceVariant,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                    )
+                                }
+                            }
+                            InfoCard(stringResource(R.string.settings_max_downloads_info))
                         }
                         Section(stringResource(R.string.xtra_sources)) {
                             val tokenCount = listOf(s.githubToken, s.gitlabToken, s.codebergToken).count { it.isNotBlank() } + s.repoTokens.size
@@ -1496,7 +1559,7 @@ fun DownloadsSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDism
                     leadingContent = { a?.let { AppIcon(it, 44.dp) } ?: TonalIcon(Sym.Downloading, Blue) },
                     supportingContent = {
                         Column {
-                            Text(if (p > 0f) stringResource(R.string.common_downloading, p.roundToInt()) else stringResource(R.string.common_starting_download))
+                            Text(downloadLine(id, p))
                             if (p <= 0f) LinearWavyProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp)) else LinearWavyProgressIndicator({ p / 100f }, Modifier.fillMaxWidth().padding(top = 6.dp))
                         }
                     },
@@ -1506,8 +1569,13 @@ fun DownloadsSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDism
             }
             itemsIndexed(updates, key = { _, a -> "upd-${a.id}" }) { idx, a ->
                 val offered = offeredVersions[a.id].orEmpty()
+                // The same transition text the app page and My Apps use, so a rebuild that keeps its version name shows the two release dates
+                val build = s.installedBuilds[a.id]
+                val (devArch, devAbis) = remember { vm.tracker.deviceArch() }
+                val target = resolveTargetVariant(a, s.streamFor(a), build?.variantKey, s, devArch, devAbis)
+                val offerDate = target.releaseDate.ifBlank { target.option?.date.orEmpty() }
                 SegmentedListItem({ open(a.id) }, ListItemDefaults.segmentedShapes(ready + active + idx, rows), colors = colors,
-                    leadingContent = { AppIcon(a, 44.dp) }, supportingContent = { Text(s.installedVersions[a.id]?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.settings_update_from_to_v, it.removePrefix("v"), offered) } ?: stringResource(R.string.settings_update_to_v, offered), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingContent = { AppIcon(a, 44.dp) }, supportingContent = { Text(s.installedVersions[a.id]?.takeIf { it.isNotEmpty() }?.let { formatUpdateTransition(it, offered, build, offerDate) } ?: stringResource(R.string.settings_update_to_v, offered), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     trailingContent = { FilledTonalButton({ vm.download(a) }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text(stringResource(R.string.common_update)) } }) {
                     Text(a.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -2189,7 +2257,7 @@ private fun IconPicker(vm: MainViewModel, s: Settings) = Section(stringResource(
 
 /** Each dock drawn small, in its own colors and selected-item style. */
 @Composable
-private fun DockPicker(vm: MainViewModel, s: Settings) = Section(stringResource(R.string.settings_dock_style)) {
+private fun DockPicker(vm: MainViewModel, s: Settings) = Section(stringResource(R.string.settings_dock_layout)) {
     val cs = MaterialTheme.colorScheme
     CosmeticRow(DOCKS, s.navDock, 132.dp, { vm.pickCosmetic(it, false) }) { c ->
         val icons = listOf(Sym.AndroidFilled, Sym.DesktopWindows, Sym.GridView, Sym.Code)
@@ -2218,7 +2286,7 @@ private fun DockPicker(vm: MainViewModel, s: Settings) = Section(stringResource(
 @Composable
 private fun DoubleDockSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDismiss) {
     val s = LocalS.current; val cs = MaterialTheme.colorScheme
-    val (dock1, dock2) = s.resolvedDocks()
+    val (dock1, dock2) = s.activeDocks()
     val meta = remember {
         mapOf(
             "android" to (R.string.root_tab_apps to Sym.Android),
@@ -2265,6 +2333,23 @@ private fun DoubleDockSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionShe
                     }
                 }
             }
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = cs.surfaceContainerHigh) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Sym.Layers, null, tint = cs.primary)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.settings_dock_layout), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.settings_dock_layout_desc), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("stacked" to stringResource(R.string.settings_dock_layout_stacked), "flat" to stringResource(R.string.settings_dock_layout_flat)).forEach { (style, lbl) ->
+                            ToggleButton(s.dockStyle == style, { vm.haptic(H.SELECTION); vm.set { it.copy(dockStyle = style) } }, shapes = ToggleButtonDefaults.shapesFor(ToggleButtonDefaults.size)) {
+                                Text(lbl)
+                            }
+                        }
+                    }
+                }
+            }
         }
         @Composable
         fun DockGroup(title: String, keys: List<String>, targetDock: Int) {
@@ -2299,13 +2384,15 @@ private fun DoubleDockSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionShe
                                         Icon(if (shown) Sym.Visibility else Sym.VisibilityOff, stringResource(if (shown) R.string.settings_dock_hide_tab else R.string.settings_dock_show_tab, label), Modifier.size(18.dp),
                                             tint = if (shown) cs.onSurfaceVariant else cs.outline)
                                     }
-                                    Spacer(Modifier.width(4.dp))
-                                    val dest = if (targetDock == 1) 2 else 1
-                                    FilledTonalButton({
-                                        vm.haptic(H.SELECTION, click = false); vm.sound(SoundEvent.DOCK_SWIPE_UP)
-                                        vm.set { it.moveTabToDock(k, dest) }
-                                    }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
-                                        Text(stringResource(R.string.settings_dock_num, dest), style = MaterialTheme.typography.labelMedium)
+                                    if (s.dock2Enabled) {
+                                        Spacer(Modifier.width(4.dp))
+                                        val dest = if (targetDock == 1) 2 else 1
+                                        FilledTonalButton({
+                                            vm.haptic(H.SELECTION, click = false); vm.sound(SoundEvent.DOCK_SWIPE_UP)
+                                            vm.set { it.moveTabToDock(k, dest) }
+                                        }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
+                                            Text(stringResource(R.string.settings_dock_num, dest), style = MaterialTheme.typography.labelMedium)
+                                        }
                                     }
                                 }
                             }
