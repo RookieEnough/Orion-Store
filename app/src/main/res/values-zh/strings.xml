@@ -142,6 +142,7 @@
     <string name="autoupdate_this_update_is_signed_by_a">这个更新与已安装应用的签名不同，请先卸载原应用再安装。</string>
     <string name="autoupdate_update_ready">%1$s 更新已就绪</string>
     <string name="autoupdate_updated">%1$s 已更新</string>
+    <string name="common_download_queued">Waiting to download</string>
     <string name="common_downloading">正在下载 %1$s%%</string>
     <string name="common_installed_v">已安装 · v%1$s</string>
     <string name="common_see_all">查看全部 %1$s</string>
@@ -1661,6 +1662,7 @@
     <string name="ai_progress_background">%1$d%% · 在后台继续</string>
     <string name="ai_provider">服务商</string>
     <string name="ai_provider_note_aimlapi">Chat models from many labs, one key</string>
+    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM and more, one key</string>
     <string name="ai_provider_note_claude">Claude 模型</string>
     <string name="ai_provider_note_custom">任何兼容 OpenAI 的服务器</string>
     <string name="ai_provider_note_deepseek">价格低</string>
@@ -2700,6 +2702,8 @@
     <string name="settings_lock_variant_idle">记住首次选择的架构变体，下次有货自动跳过选择</string>
     <string name="settings_loud">最大</string>
     <string name="settings_magisk_desc">模块仓库目录</string>
+    <string name="settings_max_downloads">Downloads at once</string>
+    <string name="settings_max_downloads_info">Counts every download in Orion, not only Orbit. The others wait their turn and start on their own. Fewer at once keeps Orion smoother.</string>
     <string name="settings_muted">静音</string>
     <string name="settings_orbit_category_desc">追踪应用、预发布与令牌</string>
     <string name="settings_orbit_none_tracked">暂未追踪任何应用</string>
@@ -2714,6 +2718,10 @@
     <string name="settings_second_dock">第二底栏</string>
     <string name="settings_second_dock_desc">胶囊上滑或经典栏左滑切换</string>
     <string name="settings_shizuku_info_30">静默安装需保持 Shizuku / Shizuku-Next 运行，或已激活 Dhizuku 设备管理员权限。</string>
+    <string name="settings_dock_layout">Dock layout</string>
+    <string name="settings_dock_layout_desc">Stacked keeps the second dock visible behind the front one; flat shows only the dock in front.</string>
+    <string name="settings_dock_layout_stacked">Stacked</string>
+    <string name="settings_dock_layout_flat">Flat</string>
     <string name="settings_show_second_dock">启用第二底栏</string>
     <string name="settings_show_second_dock_desc">胶囊上滑 · 宽栏左滑</string>
     <string name="settings_shown_on_launch">打开应用时优先展示</string>
