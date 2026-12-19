@@ -32,6 +32,21 @@ class LogicTest {
         assertEquals("", CatalogProcessor.productTvWords("Foo TV"))
     }
 
+    @Test fun tvInTheProductNameIsNotTheArchitectureLabel() {
+        // The label comes from the architecture of each file; with no ABI in the name, a TV word inside the product name must not become "TV"
+        assertEquals("Universal", CatalogProcessor.determineArch("OwnTV-Mobile-v1.1.3.apk", "OwnTV"))
+        assertEquals("x86_64", CatalogProcessor.determineArch("OwnTV-Mobile-x86_64-v1.1.3.apk", "OwnTV"))
+        // A real TV marker next to the product name still counts, and without a product the name is judged as before
+        assertEquals("TV", CatalogProcessor.determineArch("OwnTV-v5.2.3-tv.apk", "OwnTV"))
+        assertEquals("TV", CatalogProcessor.determineArch("OwnTV-Mobile-v1.1.3.apk"))
+        val own = CatalogProcessor.processItem(
+            AppItem(id = "o/own", name = "OwnTV Mobile", githubRepo = "o/own"),
+            mapOf("o/own" to listOf(CatalogProcessor.Release("v1.1.3", "v1.1.3", false, "2026-11-09T00:00:00Z", listOf(Triple("OwnTV-Mobile-v1.1.3.apk", "https://x/a.apk", 40L))))),
+        ).availableVersions.single().variants.single()
+        assertEquals("Universal", own.arch)
+        assertEquals("Universal", variantLabel(own))
+    }
+
     @Test fun verifierCommands() {
         // Every destructive command must stay scoped to the current user: a bare pm disable/uninstall would hit all users and can brick.
         (listOf(Verifier.DISABLE_CMD, Verifier.UNINSTALL_CMD) + Verifier.RESTORE_CMDS).forEach { assertTrue(it, "--user 0" in it && it.endsWith(Verifier.PKG)) }

@@ -41,8 +41,10 @@ object CatalogProcessor {
     private val X64_NAME = Regex("""(?:^|[^a-z0-9])(?:x86[_-]?64|x64|amd64)(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
     private val X86_NAME = Regex("""(?:^|[^a-z0-9])(?:x86|i[36]86)(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
 
-    fun determineArch(name: String): String = name.lowercase().let {
-        val hasTv = TV_WORD.containsMatchIn(it) || TV_CAMEL.containsMatchIn(name)
+    fun determineArch(name: String, product: String = ""): String = name.lowercase().let {
+        // The app's own name is not a TV marker: "OwnTV-Mobile-v1.1.3.apk" is a phone build of an app called OwnTV Mobile
+        val bare = product.split(' ').filter { w -> w.isNotEmpty() }.fold(name) { acc, w -> acc.replace(w, "", ignoreCase = true) }
+        val hasTv = TV_WORD.containsMatchIn(bare.lowercase()) || TV_CAMEL.containsMatchIn(bare)
         val isArm64 = "arm64" in it || "aarch64" in it || "v8a" in it || "armv8" in it || "arm-v8" in it || "arm_v8" in it || "arm8" in it || ARM_64_WORD.containsMatchIn(it)
         val isArmv7 = "armeabi" in it || "armv7" in it || "arm-v7" in it || "arm_v7" in it || "arm7" in it || "v7a" in it || ARM_WORD.containsMatchIn(it)
         val isX64 = X64_NAME.containsMatchIn(it)
@@ -641,7 +643,7 @@ object CatalogProcessor {
             val ver = (if (tagWins) tagV else null) ?: fileV ?: tagV ?: extractVersion(r.name) ?: r.date.ifEmpty { now }.substringBefore('T')
             val variants = assets.map { (n, u, s) ->
                 val vDate = maxIsoDate(r.date, r.assetDates[u] ?: r.assetDates[n])
-                AppVariant(determineArch(n), u, s, n, date = vDate, id = r.assetIds[u] ?: r.assetIds[n], product = product)
+                AppVariant(determineArch(n, product), u, s, n, date = vDate, id = r.assetIds[u] ?: r.assetIds[n], product = product)
             }.sortedWith(compareBy({ ARCH_ORDER[it.arch] ?: 6 }, { flavorRank(it.name) }, { if (X86_NAME.containsMatchIn(it.name) || X64_NAME.containsMatchIn(it.name)) 1 else 0 }))
             // Preserve valid secondary APKs filtered out by releaseKeyword on single-app repos so users can still inspect/install them manually;
             // multi-app monorepos (e.g. ReVanced/Morphe batch releases) are excluded so unrelated apps do not leak into the sheet.
@@ -650,7 +652,7 @@ object CatalogProcessor {
                 cands.filter { it.second !in primaryUrls && isInstallerAsset(it.first, it.second) }
                     .map { (n, u, s) ->
                         val vDate = maxIsoDate(r.date, r.assetDates[u] ?: r.assetDates[n])
-                        AppVariant(determineArch(n), u, s, n, date = vDate, id = r.assetIds[u] ?: r.assetIds[n], product = product)
+                        AppVariant(determineArch(n, product), u, s, n, date = vDate, id = r.assetIds[u] ?: r.assetIds[n], product = product)
                     }.sortedWith(compareBy({ ARCH_ORDER[it.arch] ?: 6 }, { flavorRank(it.name) }, { if (X86_NAME.containsMatchIn(it.name) || X64_NAME.containsMatchIn(it.name)) 1 else 0 }))
             } else emptyList()
             val optDate = variants.fold(r.date) { acc, v -> maxIsoDate(acc, v.date) }

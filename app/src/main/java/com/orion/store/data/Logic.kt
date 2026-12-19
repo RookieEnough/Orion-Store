@@ -1263,9 +1263,9 @@ private fun baseVariantArchLabel(v: AppVariant): String {
     if (variantFormFactor(v) == FormFactor.TV) return "TV"
     val raw = v.name.ifBlank { v.url.substringBefore('?').substringBefore('#').substringAfterLast('/') }
     val arch = if (v.name.isNotBlank()) {
-        CatalogProcessor.determineArch(v.name)
-    } else if (raw.isNotBlank() && ("." in raw || CatalogProcessor.determineArch(raw) != "Universal")) {
-        CatalogProcessor.determineArch(raw)
+        CatalogProcessor.determineArch(v.name, v.product)
+    } else if (raw.isNotBlank() && ("." in raw || CatalogProcessor.determineArch(raw, v.product) != "Universal")) {
+        CatalogProcessor.determineArch(raw, v.product)
     } else {
         v.arch
     }
