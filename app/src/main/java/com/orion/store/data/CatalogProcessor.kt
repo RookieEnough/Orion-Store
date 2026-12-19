@@ -431,7 +431,12 @@ object CatalogProcessor {
             val e = existing.availableVersions.filter { it.type == st }.sortedWith(::compareReleases)
             when {
                 f.isEmpty() && e.isNotEmpty() -> { changed = true; e }
-                f.isNotEmpty() && e.isNotEmpty() && compareReleases(e.first(), f.first()) < 0 -> { changed = true; e }
+                // A stored release whose tag the fresh list carries again is not newer, it is an earlier reading of the same
+                // release: the fresh list re-derived its version and wins. Otherwise a version stored before a parsing fix
+                // ("1.27.1" for the tag v1.27.1a.29) ranks above the corrected one ("1.27.1a.29" is a pre-release of 1.27.1)
+                // and the stale list is carried forward on every refresh.
+                f.isNotEmpty() && e.isNotEmpty() && compareReleases(e.first(), f.first()) < 0 &&
+                    f.none { it.tag.isNotBlank() && it.tag == e.first().tag } -> { changed = true; e }
                 else -> f
             }
         }

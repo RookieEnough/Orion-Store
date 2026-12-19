@@ -3187,6 +3187,21 @@ class LogicTest {
         assertTrue(carried.availableVersions.count { it.type == "Stable" } == 2)
     }
 
+    @Test fun aStoredReadingOfTheSameReleaseDoesNotOutrankTheFreshOne() {
+        fun opt(v: String, tag: String, date: String) = VersionOption("Stable", v, date, listOf(AppVariant("Universal", "https://x/$tag.apk", 1L, "a.apk")), tag = tag)
+        // Stored before the version of "v1.27.1a.29" was read with its a.29 suffix: every release shows as 1.27.1
+        val existing = AppItem(id = "chaka", name = "Chaka", availableVersions = listOf(
+            opt("1.27.1", "v1.27.1a.29", "2026-10-29T00:00:00Z"), opt("1.27.1", "v1.27.1a.28", "2026-10-08T00:00:00Z")))
+        val fresh = AppItem(id = "chaka", name = "Chaka", availableVersions = listOf(
+            opt("1.27.1a.29", "v1.27.1a.29", "2026-10-29T00:00:00Z"), opt("1.27.1a.28", "v1.27.1a.28", "2026-10-08T00:00:00Z")))
+        val merged = CatalogProcessor.preserveFresherStreams(fresh, existing)
+        assertEquals(listOf("1.27.1a.29", "1.27.1a.28"), merged.availableVersions.map { it.version })
+        // A stored release the fresh list does not carry at all is still kept (the case #338 protects)
+        val newer = AppItem(id = "chaka", name = "Chaka", availableVersions = listOf(opt("1.28.0", "v1.28.0", "2026-12-01T00:00:00Z")))
+        val older = AppItem(id = "chaka", name = "Chaka", availableVersions = listOf(opt("1.27.0", "v1.27.0", "2026-09-01T00:00:00Z")))
+        assertEquals("1.28.0", CatalogProcessor.preserveFresherStreams(older, newer).availableVersions.first().version)
+    }
+
     @Test fun anAppUpdatedElsewhereIsNotOfferedItsOwnVersion() {
         // #336: Komi Store (or the app itself) updated it; Orion still had the old version recorded and offered the update.
         val app = AppItem(id = "app", name = "App", packageName = "com.example.app", latestVersion = "2.0.0",
