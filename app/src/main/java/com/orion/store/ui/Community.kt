@@ -463,7 +463,7 @@ private fun PilotCard(s: Settings, name: String, avatarUrl: String, onAvatar: ()
     val cs = MaterialTheme.colorScheme; val tilt = rememberTilt(); val scope = rememberCoroutineScope()
     val drag = remember { Animatable(Offset.Zero, Offset.VectorConverter) }; val back = MaterialTheme.motionScheme.slowSpatialSpec<Offset>()
     val still = s.calm
-    val foil = if (still) 0f else rememberInfiniteTransition(label = "foil").animateFloat(0f, 1f, infiniteRepeatable(tween(7000, easing = LinearEasing)), label = "f").value
+    val foil by if (still) remember { mutableFloatStateOf(0f) } else rememberInfiniteTransition(label = "foil").animateFloat(0f, 1f, infiniteRepeatable(tween(7000, easing = LinearEasing)), label = "f")
     val xp = Xp.total(s, LocalD.current.appLibrary.size); val level = Xp.level(xp)
     val target = ((xp - Xp.start(level)).toFloat() / Xp.step(level)).coerceIn(0f, 1f)
     // Metal skins from the tier levels on; below Bronze the card wears the theme
