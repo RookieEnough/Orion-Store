@@ -1038,8 +1038,13 @@ fun isActionableInstallFailure(msg: String): Boolean = listOf(
 fun sanitizeDownloadUrl(url: String?): String {
     val t = url?.trim().orEmpty()
     if (t.isEmpty()) return "#"
-    return runCatching { URI(t).takeIf { it.scheme?.lowercase() in setOf("http", "https") && !it.host.isNullOrEmpty() }?.let { t } }.getOrNull() ?: "#"
+    fun web(s: String) = runCatching { URI(s).takeIf { it.scheme?.lowercase() in setOf("http", "https") && !it.host.isNullOrEmpty() }?.let { s } }.getOrNull()
+    // Some hosts publish file links with raw spaces or brackets ("…/Photomath v8.48.0 (PREMIUM).apk"), which URI rejects: the link
+    // is then read again with only the characters a URL cannot hold percent-encoded, and everything else stays as it was.
+    return web(t) ?: web(ILLEGAL_URL_CHARS.replace(t) { m -> m.value.toByteArray(Charsets.UTF_8).joinToString("") { b -> "%%%02X".format(b.toInt() and 0xff) } }) ?: "#"
 }
+
+private val ILLEGAL_URL_CHARS = Regex("[^A-Za-z0-9\\-._~:/?#@!$&'()*+,;=%]")
 
 // region deep links
 object Share {

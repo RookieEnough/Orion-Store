@@ -3187,6 +3187,21 @@ class LogicTest {
         assertTrue(carried.availableVersions.count { it.type == "Stable" } == 2)
     }
 
+    @Test fun aDownloadLinkWithRawSpacesIsStillADownloadLink() {
+        // LiteAPKs publishes "…/Photomath v8.48.0 (PREMIUM).apk" with the spaces as they are, while its older versions come encoded
+        assertEquals("https://dl.example.dev/Photomath/Photomath%20v8.48.0%20(PREMIUM).apk#https://example.com/photomath.html",
+            sanitizeDownloadUrl("https://dl.example.dev/Photomath/Photomath v8.48.0 (PREMIUM).apk#https://example.com/photomath.html"))
+        assertEquals("https://dl.example.dev/App%20%5Bmod%5D.apk", sanitizeDownloadUrl("https://dl.example.dev/App [mod].apk"))
+        // URI already accepts a non-ASCII letter, so that link is left as it is for the HTTP client to encode
+        assertEquals("https://dl.example.dev/a/š.apk", sanitizeDownloadUrl("https://dl.example.dev/a/š.apk"))
+        // A link that is already valid, encoded or not, is returned untouched
+        assertEquals("https://dl.example.dev/Photomath/Photomath%20v8.47.1%20%28Premium%29.apk?token=ab%3D", sanitizeDownloadUrl("https://dl.example.dev/Photomath/Photomath%20v8.47.1%20%28Premium%29.apk?token=ab%3D"))
+        // What is not a web link stays rejected
+        assertEquals("#", sanitizeDownloadUrl("not a link"))
+        assertEquals("#", sanitizeDownloadUrl("file:///sdcard/a b.apk"))
+        assertEquals("#", sanitizeDownloadUrl("  "))
+    }
+
     @Test fun anAppUpdatedElsewhereIsNotOfferedItsOwnVersion() {
         // #336: Komi Store (or the app itself) updated it; Orion still had the old version recorded and offered the update.
         val app = AppItem(id = "app", name = "App", packageName = "com.example.app", latestVersion = "2.0.0",
