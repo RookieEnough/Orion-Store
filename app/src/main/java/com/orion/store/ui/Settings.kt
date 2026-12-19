@@ -426,7 +426,7 @@ private fun Selectable(selected: Boolean, title: String, meta: String? = null, o
 @Composable
 private fun Spinner(shape: RoundedPolygon, color: Color, size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier, periodMs: Int = 24_000) {
     val still = LocalS.current.calm
-    val turn = if (still) 0f else rememberInfiniteTransition(label = "spin").animateFloat(0f, 360f, infiniteRepeatable(tween(periodMs, easing = LinearEasing)), label = "a").value
+    val turn by if (still) remember { mutableFloatStateOf(0f) } else rememberInfiniteTransition(label = "spin").animateFloat(0f, 360f, infiniteRepeatable(tween(periodMs, easing = LinearEasing)), label = "a")
     Box(modifier.size(size).graphicsLayer { rotationZ = turn }.background(color, shape.toShape()))
 }
 

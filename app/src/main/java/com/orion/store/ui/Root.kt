@@ -202,7 +202,7 @@ private fun Home(vm: MainViewModel) {
 @Composable
 private fun AiStarFace(vm: MainViewModel, modifier: Modifier = Modifier, lifted: Boolean = false) {
     val cs = MaterialTheme.colorScheme; val still = LocalS.current.calm
-    val spin = if (still) 0f else rememberInfiniteTransition(label = "star").animateFloat(0f, 360f, infiniteRepeatable(tween(14_000, easing = androidx.compose.animation.core.LinearEasing)), label = "spin").value
+    val spin by if (still) remember { mutableFloatStateOf(0f) } else rememberInfiniteTransition(label = "star").animateFloat(0f, 360f, infiniteRepeatable(tween(14_000, easing = androidx.compose.animation.core.LinearEasing)), label = "spin")
     val k by animateFloatAsState(if (lifted) 1.18f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "lift")
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val starShape = MaterialShapes.Cookie9Sided.toShape()
@@ -656,7 +656,7 @@ private fun AnnouncementButton(vm: MainViewModel) {
             val still = LocalS.current.calm
             BadgedBox({ if (unread) {
                 // The pulse only runs while unread and animations are active: an idle infinite transition still ticks every frame.
-                val pulse = if (still) 1f else rememberInfiniteTransition(label = "pulse").animateFloat(1f, 1.18f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "p").value
+                val pulse by if (still) remember { mutableFloatStateOf(1f) } else rememberInfiniteTransition(label = "pulse").animateFloat(1f, 1.18f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "p")
                 Badge(Modifier.graphicsLayer { scaleX = pulse; scaleY = pulse })
             } }) {
                 Icon(Sym.Campaign, stringResource(R.string.root_announcement), tint = if (unread) cs.primary else LocalContentColor.current)

@@ -380,6 +380,6 @@ private fun FeatureRow(c: Chapter, f: Feature, i: Int, n: Int, onGo: () -> Unit)
 @Composable
 private fun Turning(shape: RoundedPolygon, color: Color, size: Dp, modifier: Modifier = Modifier, periodMs: Int = 20_000) {
     val still = LocalS.current.calm
-    val r = if (still) 0f else rememberInfiniteTransition(label = "turn").animateFloat(0f, 360f, infiniteRepeatable(tween(periodMs, easing = LinearEasing)), label = "r").value
+    val r by if (still) remember { mutableFloatStateOf(0f) } else rememberInfiniteTransition(label = "turn").animateFloat(0f, 360f, infiniteRepeatable(tween(periodMs, easing = LinearEasing)), label = "r")
     Box(modifier.size(size).graphicsLayer { rotationZ = r }.background(color, shape.toShape()))
 }
