@@ -142,6 +142,7 @@
     <string name="autoupdate_this_update_is_signed_by_a">This update is signed by a different developer than the installed app. Uninstall it first to switch.</string>
     <string name="autoupdate_update_ready">%1$s update ready</string>
     <string name="autoupdate_updated">%1$s updated</string>
+    <string name="common_download_queued">Waiting to download</string>
     <string name="common_downloading">Downloading %1$s%%</string>
     <string name="common_installed_v">Installed · v%1$s</string>
     <string name="common_see_all">See all %1$s</string>
@@ -2700,6 +2701,8 @@
     <string name="settings_lock_variant_idle">Remember your first variant choice and skip the picker unless it\'s unavailable</string>
     <string name="settings_loud">Loud</string>
     <string name="settings_magisk_desc">Modules catalog</string>
+    <string name="settings_max_downloads">Downloads at once</string>
+    <string name="settings_max_downloads_info">Counts every download in Orion, not only Orbit. The others wait their turn and start on their own. Fewer at once keeps Orion smoother.</string>
     <string name="settings_muted">Muted</string>
     <string name="settings_orbit_category_desc">Tracked apps, pre-releases and tokens</string>
     <string name="settings_orbit_none_tracked">No apps tracked yet</string>

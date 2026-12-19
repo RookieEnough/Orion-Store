@@ -120,7 +120,15 @@ object Orbit {
     private val ZIP = Regex("""\.zip$""", RegexOption.IGNORE_CASE)
     private val JOB = Regex("""https?://[^/\s]+(?:/[^/\s]+)*/job/[^/\s]+""", RegexOption.IGNORE_CASE)
 
-    fun sourceOf(url: String): OrbitSource {
+    /** Every card, filter and store item asks for the source of the same few links. */
+    private val sources = java.util.concurrent.ConcurrentHashMap<String, OrbitSource>()
+
+    fun sourceOf(url: String): OrbitSource = sources[url] ?: readSource(url).also {
+        if (sources.size > 1024) sources.clear()
+        sources[url] = it
+    }
+
+    private fun readSource(url: String): OrbitSource {
         val u = url.trim().lowercase(); val host = runCatching { URI(url.trim()).host.orEmpty().lowercase() }.getOrDefault("")
         return when {
             FDROID.containsMatchIn(u) -> OrbitSource.FDROID
@@ -1952,6 +1960,59 @@ fun OrbitApp.toItem(minDays: Int = 0, stream: String = "Stable", now: Long = Sys
         tags = if (trackOnly) listOf(ORBIT_TAG, TRACK_ONLY_TAG) else listOf(ORBIT_TAG), platform = Platform.ANDROID,
         size = v0?.size?.let(CatalogProcessor::formatSize) ?: "Varies", author = author.ifBlank { src.label }, screenshots = screenshots,
         downloadCount = downloads.takeIf { it > 0 })
+}
+
+/** This entry with what a check of its source found in [f]. Everything the user set or edited stays. Null when the entry was
+ *  pointed at another source or given other filters since the check began: [f] then answers an old question. */
+fun OrbitApp.withCheck(f: OrbitApp): OrbitApp? {
+    if (url != f.url || apkFilter != f.apkFilter || versionRegex != f.versionRegex || releaseFilter != f.releaseFilter ||
+        includePre != f.includePre || verifyLatestTag != f.verifyLatestTag || token != f.token) return null
+    return copy(
+        name = name.ifBlank { f.name },
+        author = author.ifBlank { f.author },
+        icon = icon.ifBlank { f.icon },
+        about = about.ifBlank { f.about },
+        packageName = packageName ?: f.packageName,
+        screenshots = screenshots.ifEmpty { f.screenshots },
+        versions = f.versions,
+        downloads = maxOf(downloads, f.downloads),
+        checkedAt = f.checkedAt,
+        error = f.error,
+    )
+}
+
+/** The Orbit list as store items. */
+class OrbitItems(val source: List<OrbitApp>, val list: List<AppItem>) {
+    val byId: Map<String, AppItem> = list.associateBy { it.id }
+}
+
+/** Keeps the store item of every Orbit entry, so a change to one entry builds one item instead of all of them, and a change
+ *  that does not touch any entry (a download starting, an app being installed) builds none. Safe to use from any thread. */
+class OrbitItemCache {
+    /** Everything [toItem] reads besides the entry itself. [day] only counts while a release has to reach a minimum age. */
+    private data class Basis(val minDays: Int, val stream: String, val allowPre: Boolean, val day: Long)
+    private class Built(val from: OrbitApp, val basis: Basis, val item: AppItem)
+
+    private val built = java.util.concurrent.ConcurrentHashMap<String, Built>()
+    @Volatile private var last = OrbitItems(emptyList(), emptyList())
+
+    fun item(o: OrbitApp, s: Settings, now: Long = System.currentTimeMillis()): AppItem {
+        val minDays = s.daysFor(o)
+        val basis = Basis(minDays, s.orbitStreamOf(o), o.includePre || s.orbitIncludePre, if (minDays > 0) now / 86_400_000L else 0L)
+        built[o.id]?.let { if (it.from === o && it.basis == basis) return it.item }
+        return o.toItem(minDays, basis.stream, now, basis.allowPre).also { built[o.id] = Built(o, basis, it) }
+    }
+
+    /** Returns the same object as last time when nothing changed, so screens that remember it have nothing to redo. */
+    fun items(orbit: List<OrbitApp>, s: Settings, now: Long = System.currentTimeMillis()): OrbitItems {
+        val list = orbit.map { item(it, s, now) }
+        val prev = last
+        if (prev.source === orbit && prev.list.size == list.size && list.indices.all { prev.list[it] === list[it] }) return prev
+        val next = OrbitItems(orbit, list)
+        if (built.size > next.byId.size) built.keys.retainAll(next.byId.keys)
+        last = next
+        return next
+    }
 }
 
 const val ORBIT_TAG = "Orbit"

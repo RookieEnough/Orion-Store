@@ -103,6 +103,19 @@ private fun parseLongSegments(raw: String): List<Long> =
  * Tier 4 = bare / GA (`-release`, `-prod.01`, `-stable`), Tier 5 = post-release (`1.2.3a`, `-hotfix`, `_83`).
  */
 internal fun parseVersionSpec(v: String?): ParsedVersion? {
+    val raw = v.orEmpty()
+    parsedVersions[raw]?.let { return it.version }
+    val parsed = readVersionSpec(raw)
+    if (parsedVersions.size > 4096) parsedVersions.clear()
+    parsedVersions[raw] = CachedVersion(parsed)
+    return parsed
+}
+
+/** Sorting releases asks for the same version strings over and over, and reading one runs up to a dozen patterns. */
+private val parsedVersions = java.util.concurrent.ConcurrentHashMap<String, CachedVersion>()
+private class CachedVersion(val version: ParsedVersion?)
+
+private fun readVersionSpec(v: String): ParsedVersion? {
     val s = prenormalizeRawVersion(v)
     if (s.isEmpty()) return null
     SIMPLE_REV_R.matchEntire(s)?.let { m ->

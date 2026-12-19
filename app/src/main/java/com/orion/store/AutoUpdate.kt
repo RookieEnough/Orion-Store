@@ -158,6 +158,7 @@ object AutoUpdate {
         if (!f.exists() || f.length() == 0L) {
             Store.data.update { it.copy(downloadTargets = it.downloadTargets + (app.id to dlMeta)) }
             runCatching { Downloads.start(url, name) }.onFailure { return result(false, ctx.getString(R.string.autoupdate_download_could_not_start)) }
+            Downloads.state.first { it[name]?.queued != true }
             val st = withTimeoutOrNull(20 * 60_000L) { Downloads.state.first { it[name]?.status != DlStatus.RUNNING } }?.get(name)?.status
             Downloads.forget(name)
             if (st != DlStatus.SUCCESSFUL || Downloads.status(name).status != DlStatus.SUCCESSFUL) return result(false, ctx.getString(R.string.autoupdate_download_failed_orion_retries_on_its))

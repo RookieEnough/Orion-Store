@@ -894,7 +894,7 @@ fun DevSheet(vm: MainViewModel, dev: String, onDismiss: () -> Unit) = OrionSheet
     val d = LocalD.current; val cs = MaterialTheme.colorScheme; val ty = MaterialTheme.typography; val s = LocalS.current
     val name = dev.trim()
     val orbitApps = remember(d.orbit, s.orbitMinAgeDays, s.orbitIncludePre, s.appStreams, s.installedVersions) {
-        d.orbit.map { it.toItem(s.daysFor(it), s.orbitStreamOf(it), allowPre = it.includePre || s.orbitIncludePre) }
+        vm.orbitItems()
     }
     val extApps = remember(vm.shizuCache, vm.magiskCache, vm.selectedApp) { vm.allExternalCatalogApps() }
     val apps = remember(d.apps, d.importedApps, orbitApps, extApps, vm.selectedApp, name) {

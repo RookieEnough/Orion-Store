@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -267,6 +268,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var lastPublishedInstalled: Pair<Map<String, String>, Map<String, InstalledBuild>>? = null
     /** Live download percentages held outside Persisted DataState so progress ticks never recompose unrelated screens or serialize JSON. */
     val dlProgress = mutableStateMapOf<String, Float>()
+    /** Downloads waiting for a free slot, by app id. */
+    val dlQueued = mutableStateSetOf<String>()
     private var pendingRetry: Pair<AppItem, String>? = null
     private var pendingDeepLink: (() -> Unit)? = null
     private var loadGen = 0; private var syncJob: Job? = null; private var cleaning = false
@@ -308,29 +311,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun allApps() = d.apps + d.importedApps + orbitItems()
 
-    /** Orbit entries as store items. Rebuilt when the list, the wait, or the release channel changes. */
-    private var orbitMemo: Triple<List<OrbitApp>, List<AppItem>, Map<String, AppItem>> = Triple(emptyList(), emptyList(), emptyMap())
-    private var orbitStamp: List<Any>? = null
-    @Synchronized fun orbitItems(): List<AppItem> {
-        ensureOrbitMemo()
-        return orbitMemo.second
-    }
-
-    @Synchronized fun orbitItemsById(): Map<String, AppItem> {
-        ensureOrbitMemo()
-        return orbitMemo.third
-    }
-
-    private fun ensureOrbitMemo() {
-        val o = d.orbit
-        val stamp = listOf(s.orbitMinAgeDays, s.orbitIncludePre, s.appStreams, s.installedVersions)
-        if (orbitMemo.first !== o || orbitStamp != stamp) {
-            orbitStamp = stamp
-            val globalPre = s.orbitIncludePre
-            val list = o.map { it.toItem(s.daysFor(it), s.orbitStreamOf(it), allowPre = it.includePre || globalPre) }
-            orbitMemo = Triple(o, list, list.associateBy { it.id })
-        }
-    }
+    /** Orbit entries as store items. Only entries that changed are built again. */
+    private val orbitCache = OrbitItemCache()
+    fun orbitItem(o: OrbitApp): AppItem = orbitCache.item(o, s)
+    fun orbitItems(): List<AppItem> = orbitCache.items(d.orbit, s).list
+    fun orbitItemsById(): Map<String, AppItem> = orbitCache.items(d.orbit, s).byId
     val tabState get() = d.tab(tab.key())
     val effectiveSort get() = displaySort(s.storeLayout, tabState)
     var pcOsFilter by mutableStateOf("All")
@@ -433,6 +418,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (finishedAtBoot.isNotEmpty()) {
             set { st -> finishedAtBoot.fold(st) { acc, (id, isNew) -> acc.recordMonthlyDownload(id, isNew, bootNow) } }
         }
+        viewModelScope.launch { settings.map { it.maxDownloads }.distinctUntilChanged().collect { Downloads.limit = it } }
         viewModelScope.launch { Downloads.state.collect(::onDownloads) }
         val catalog = data.map { it.apps to it.importedApps }.distinctUntilChanged()
         val hiddenIds = settings.map { it.hiddenApps }.distinctUntilChanged()
@@ -444,7 +430,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (appsList.isEmpty() && impList.isEmpty()) { fronts = emptyMap(); return@collectLatest }
                 delay(CATALOG_COALESCE_MS)
                 val locCtx = resCtx
-                val orbitSnap = orbitItems()
                 val (f, l) = withContext(Dispatchers.Default) {
                     val all = appsList + impList
                     val visibleAll = if (hidden.isEmpty()) all else all.filter { it.id !in hidden }
@@ -453,7 +438,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             p to (CatalogProcessor.storefront(visibleAll, p, mods, ctx = locCtx) to availableFilterCategories(visibleAll.filter { it.platform == p }))
                         }
                     }
-                    computedFronts to (all.associateBy { it.id } + orbitSnap.associateBy { it.id })
+                    computedFronts to (all.associateBy { it.id } + orbitItemsById())
                 }
                 fronts = f; lookup = l
                 if (!warmed && f.isNotEmpty()) { warmed = true; warmStorefront(f) }
@@ -547,9 +532,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 freshSessionTick,
             ) { st, (apps, imp, orbit), pkgMap, armed, _ ->
                 if (!armed) return@combine Triple(emptyList(), emptyList(), Triple(st.autoUpdateEnabled, st.wifiOnly, st.autoWifiOnly))
-                val globalPre = st.orbitIncludePre
                 val installedLib = (apps + imp).filter { it.id in st.installedVersions && it.id !in st.hiddenApps && TRACK_ONLY_TAG !in it.tags }
-                val orbitItems = if (orbit.isEmpty()) emptyList() else orbit.filter { !it.paused }.map { it.toItem(st.daysFor(it), st.orbitStreamOf(it), allowPre = it.includePre || globalPre) }
+                val orbitItems = orbit.filter { !it.paused }.map { orbitCache.item(it, st) }
                 // Apps installed from Relay were never checked for updates because they never reached this list.
                 val relayTracked = relayItems().filter { !st.installedVersions[it.id].isNullOrEmpty() && it.id !in st.hiddenApps }
                 val (arch, abis) = tracker.deviceArch()
@@ -602,9 +586,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 settings.map { listOf(it.orbitMinAgeDays, it.orbitIncludePre, it.appStreams, it.installedVersions) }.distinctUntilChanged()
             ) { _, _ -> }.collect {
                 // Rebuilding the whole catalog lookup is thousands of map nodes: do it off the UI thread, an Orbit refresh
-                // lands here while its spinner is on screen.
+                // lands here while its spinner is on screen. The items are built even before there is a lookup to join, so
+                // the Orbit tab finds them ready.
+                val items = withContext(Dispatchers.Default) { orbitItemsById() }
                 if (lookup.isNotEmpty()) {
-                    val merged = withContext(Dispatchers.Default) { lookup.filterKeys { !Orbit.owns(it) } + orbitItems().associateBy { it.id } }
+                    val merged = withContext(Dispatchers.Default) { lookup.filterKeys { !Orbit.owns(it) } + items }
                     lookup = merged
                 }
             }
@@ -1495,7 +1481,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val name = s.forcedStoreUpdate?.downloadFileName ?: return@launch
             if (forcedUrl.isEmpty()) { fStatus = "download_failed"; fError = ctx.getString(R.string.vm_no_download_url_found_for_this); return@launch }
             fError = ""; fProgress = 0
-            if (runCatching { Downloads.start(forcedUrl, name) }.isFailure) { fStatus = "download_failed"; fError = ctx.getString(R.string.vm_download_failed_check_your_connection_and); return@launch }
+            if (runCatching { Downloads.start(forcedUrl, name, urgent = true) }.isFailure) { fStatus = "download_failed"; fError = ctx.getString(R.string.vm_download_failed_check_your_connection_and); return@launch }
             sound(SoundEvent.DOWNLOAD_START)
             while (true) {
                 delay(800)
@@ -1714,6 +1700,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 DlStatus.RUNNING -> {
                     val p = dl.progress.toFloat()
                     if (dlProgress[id] != p) dlProgress[id] = p
+                    if (dl.queued) dlQueued += id else dlQueued -= id
                     if (d.downloadStatus[id] != "RUNNING") upd { it.copy(downloadStatus = it.downloadStatus + (id to "RUNNING")) }
                 }
                 DlStatus.SUCCESSFUL -> { Downloads.forget(file); downloadComplete(id, true) }
@@ -1736,7 +1723,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun downloadComplete(id: String, ok: Boolean) {
-        dlProgress.remove(id)
+        dlProgress.remove(id); dlQueued -= id
         if (ok) {
             val file = d.activeDownloads[id]?.substringAfter('|') ?: return
             finishTrackedDownload(id, file, now())
@@ -1847,7 +1834,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun cancelDownload(appId: String) {
-        dlProgress.remove(appId)
+        dlProgress.remove(appId); dlQueued -= appId
         d.activeDownloads[appId]?.substringAfter('|')?.let { runCatching { Downloads.cancel(it) } }
         upd { it.cancelDownload(appId) }
     }
@@ -3042,8 +3029,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             freshSessionTick.update { it + 1 }
             confirmTick.update { it + 1 }
         } else orbitResolvedInSession -= id
-        val st = s
-        val item = finalEntry.toItem(st.daysFor(finalEntry), st.orbitStreamOf(finalEntry), allowPre = finalEntry.includePre || st.orbitIncludePre)
+        val item = orbitItem(finalEntry)
         if (finalEntry.error == null) recordRebuildVerdicts(listOf(item))
         if (selectedApp?.id == id) selectedApp = item
         return item
@@ -3068,48 +3054,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }.associateBy { it.id }
                 val updatedEntries = mutableMapOf<String, OrbitApp>()
                 var materiallyChanged = false
-                upd { st ->
-                    materiallyChanged = false
-                    updatedEntries.clear()
-                    val nextOrbit = st.orbit.map { cur ->
-                        fresh[cur.id]?.takeIf { f ->
-                            cur.url == f.url && cur.apkFilter == f.apkFilter && cur.versionRegex == f.versionRegex &&
-                                cur.releaseFilter == f.releaseFilter && cur.includePre == f.includePre && cur.verifyLatestTag == f.verifyLatestTag &&
-                                cur.token == f.token
-                        }?.let { f ->
-                            Orbit.markUpstreamChecked("orbit:${cur.id}", f.checkedAt)
-                            val merged = cur.copy(
-                                name = cur.name.ifBlank { f.name },
-                                author = cur.author.ifBlank { f.author },
-                                icon = cur.icon.ifBlank { f.icon },
-                                about = cur.about.ifBlank { f.about },
-                                packageName = cur.packageName ?: f.packageName,
-                                screenshots = cur.screenshots.ifEmpty { f.screenshots },
-                                versions = f.versions,
-                                downloads = maxOf(cur.downloads, f.downloads),
-                                checkedAt = f.checkedAt,
-                                error = f.error,
-                            )
-                            val changed = merged.copy(checkedAt = cur.checkedAt) != cur
-                            if (changed) materiallyChanged = true
-                            val out = if (changed) merged else cur
-                            updatedEntries[cur.id] = out
-                            out
-                        } ?: cur
+                // Comparing every release of every entry and building the new items is too much for one frame
+                withContext(Dispatchers.Default) {
+                    upd { st ->
+                        materiallyChanged = false
+                        updatedEntries.clear()
+                        val nextOrbit = st.orbit.map { cur ->
+                            fresh[cur.id]?.let(cur::withCheck)?.let { merged ->
+                                Orbit.markUpstreamChecked("orbit:${cur.id}", merged.checkedAt)
+                                val changed = merged.copy(checkedAt = cur.checkedAt) != cur
+                                if (changed) materiallyChanged = true
+                                val out = if (changed) merged else cur
+                                updatedEntries[cur.id] = out
+                                out
+                            } ?: cur
+                        }
+                        if (materiallyChanged) st.copy(orbit = nextOrbit) else st
                     }
-                    if (materiallyChanged) st.copy(orbit = nextOrbit) else st
                 }
                 if (materiallyChanged) Store.flush()
                 orbitResolvedInSession.addAll(updatedEntries.values.filter { it.error == null }.map { it.id })
                 if (s.orbitIncludePre) orbitPreCheckedInSession.addAll(updatedEntries.values.filter { it.error == null }.map { it.id })
-                val confirmed = updatedEntries.values.filter { it.error == null }.map { e -> e.toItem(s.daysFor(e), s.orbitStreamOf(e), allowPre = e.includePre || s.orbitIncludePre) }
+                val confirmed = withContext(Dispatchers.Default) { updatedEntries.values.filter { it.error == null }.map(::orbitItem) }
                 recordRebuildVerdicts(confirmed)
                 freshSessionTick.update { it + 1 }
                 confirmTick.update { it + 1 }
                 selectedApp?.let { sel ->
                     updatedEntries[sel.id]?.let { entry ->
-                        val st = s
-                        selectedApp = entry.toItem(st.daysFor(entry), st.orbitStreamOf(entry), allowPre = entry.includePre || st.orbitIncludePre)
+                        selectedApp = orbitItem(entry)
                     }
                 }
             } finally {
@@ -3139,13 +3111,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         upd { st -> st.copy(orbit = st.orbit + ok) }; haptic(H.SUCCESS); sound(SoundEvent.ORBIT_ADD); toast(if (ok.size == 1) ctx.getString(R.string.vm_joined_orbit_single, ok[0].name.ifBlank { ctx.getString(R.string.vm_one_app) }) else ctx.getString(R.string.vm_joined_orbit_many, ok.size))
         considerSharePrompt()
         val globalPre = s.orbitIncludePre
+        // Every write redraws the Orbit tab and saves the whole list, so finished entries are written together: twelve at a
+        // time, or what there is after two seconds on a slow connection.
+        val added = ok.associateBy { it.id }
+        val ready = mutableMapOf<String, OrbitApp>(); val refused = mutableSetOf<String>()
+        var writtenAt = android.os.SystemClock.elapsedRealtime()
+        fun write() {
+            if (ready.isEmpty() && refused.isEmpty()) return
+            val keep = ready.toMap(); val drop = refused.toSet()
+            ready.clear(); refused.clear(); writtenAt = android.os.SystemClock.elapsedRealtime()
+            upd { st -> st.copy(orbit = st.orbit.mapNotNull { cur ->
+                when {
+                    cur.id in drop -> null
+                    // Edited while its source was being read: keep the edit
+                    cur != added[cur.id] -> keep[cur.id]?.let(cur::withCheck) ?: cur
+                    else -> keep[cur.id] ?: cur
+                }
+            }) }
+        }
         ok.chunked(3).forEach { batch ->
             val done = batch.map { o -> async(Dispatchers.IO) { runCatching { Orbit.probe(o.url, s.orbitTokens(), now(), o, globalPre) }.getOrDefault(o) } }.awaitAll()
             val drop = done.filter { Orbit.refused(it.url, it.name, it.packageName.orEmpty(), it.author) != null }
             if (drop.isNotEmpty()) orbitRefuse(drop.mapNotNull { Orbit.refused(it.url, it.name, it.packageName.orEmpty(), it.author) }.distinct().joinToString("\n\n"))
-            val keep = done.filter { it.id !in drop.map { d -> d.id }.toSet() }.associateBy { it.id }
-            upd { st -> st.copy(orbit = st.orbit.mapNotNull { if (it.id in drop.map { d -> d.id }) null else keep[it.id] ?: it }) }
+            refused += drop.map { it.id }
+            done.forEach { if (it.id !in refused) ready[it.id] = it }
+            if (ready.size + refused.size >= 12 || android.os.SystemClock.elapsedRealtime() - writtenAt >= 2000) write()
         }
+        write()
         scheduleInstalledSync()
     }
 

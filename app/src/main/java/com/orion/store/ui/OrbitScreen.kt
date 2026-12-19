@@ -119,11 +119,14 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
             hit && srcOk && tagOk && updOk
         }.let { list ->
             when (s.orbitSort) {
-                OrbitSort.UPDATE_DATE -> list.sortedWith(
-                    compareByDescending<OrbitApp> { o -> o.versions.maxOfOrNull { it.date.take(10) }.orEmpty() }
-                        .thenByDescending { it.addedAt }
-                        .thenComparator { a, b -> collator.compare(a.name, b.name) }
-                )
+                OrbitSort.UPDATE_DATE -> {
+                    val newest = list.associate { o -> o.id to o.versions.maxOfOrNull { it.date.take(10) }.orEmpty() }
+                    list.sortedWith(
+                        compareByDescending<OrbitApp> { newest[it.id].orEmpty() }
+                            .thenByDescending { it.addedAt }
+                            .thenComparator { a, b -> collator.compare(a.name, b.name) }
+                    )
+                }
                 OrbitSort.DATE_ADDED -> list.sortedWith(
                     compareByDescending<OrbitApp> { it.addedAt }
                         .thenComparator { a, b -> collator.compare(a.name, b.name) }
@@ -169,14 +172,17 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
             else if (shown.isEmpty()) item("none", span = full) { EmptyState(Sym.SearchOff, stringResource(R.string.orbit_nothing_in_this_view), stringResource(R.string.orbit_try_another_tag_or_clear_search)) }
             groups.forEach { (title, apps) ->
                 if (title.isNotEmpty() && groups.size > 1) item("h-$title", span = full) { SectionTitle(title, Modifier.padding(start = 16.dp, top = 6.dp)) }
-                items(apps, key = { it.id }) { o ->
+                items(apps, key = { it.id }, contentType = { "orbit-app" }) { o ->
                     val item = items[o.id] ?: return@items
+                    val marked = o.id in picked; val markLabel = stringResource(R.string.orbit_mark_for_removal)
+                    val markBg = cs.error; val markFg = cs.onError
                     // Swipe right to mark an Orbit app for removal: the first swipe starts the batch, each further swipe adds one.
                     SwipeRow(RoundedCornerShape(28.dp), Modifier.padding(horizontal = 16.dp),
-                        right = SwipeAction(if (o.id in picked) Sym.Close else Sym.Delete, stringResource(R.string.orbit_mark_for_removal),
-                            cs.error, cs.onError, removes = false) { if (o.id in picked) togglePick(o.id) else { selecting = true; togglePick(o.id) } },
+                        right = remember(o.id, marked, markLabel, markBg, markFg) {
+                            SwipeAction(if (marked) Sym.Close else Sym.Delete, markLabel, markBg, markFg, removes = false) { if (!marked) selecting = true; togglePick(o.id) }
+                        },
                         hint = false) {
-                        OrbitCard(vm, o, item, twinMap[o.id], Modifier.fillMaxWidth(), selected = o.id in picked,
+                        OrbitCard(vm, o, item, twinMap[o.id], Modifier.fillMaxWidth(), selected = marked,
                             onOpen = { if (selecting) togglePick(o.id) else vm.selectApp(item, "orbit") }) { shareNow = false; acting = o.id }
                     }
                 }
@@ -497,7 +503,7 @@ private fun OrbitCard(vm: MainViewModel, o: OrbitApp, item: AppItem, twin: AppIt
     val offeredVer = remember(item, stream) { (preferredVersionOption(item, stream)?.displayVersion() ?: item.latestVersion).removePrefix("v") }
     val line = when {
         o.error != null && o.versions.isEmpty() -> o.error to cs.error
-        st == CardState.DOWNLOADING -> (if (p > 0f) stringResource(R.string.common_downloading, p.toInt()) else stringResource(R.string.common_starting_download)) to cs.primary
+        st == CardState.DOWNLOADING -> downloadLine(item.id, p) to cs.primary
         st == CardState.READY -> stringResource(R.string.logic_ready_to_install) to cs.primary
         o.trackOnly && st == CardState.UPDATE -> stringResource(R.string.orbit_tracking_suffix, offeredVer) to cs.onSurfaceVariant
         st == CardState.UPDATE -> stringResource(R.string.orbit_version_update, local.orEmpty().removePrefix("v"), offeredVer) to cs.tertiary
@@ -727,7 +733,7 @@ fun OrbitAddSheet(vm: MainViewModel, base: OrbitApp?, onDismiss: () -> Unit) = O
     val joinedMsg = dr?.let { stringResource(R.string.orbit_joined_your_orbit, it.name) }
     Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!editing && dr != null && dr.versions.isNotEmpty()) FilledTonalButton({
-            Orbit.refused(dr.url, dr.name, dr.packageName.orEmpty(), dr.author)?.let { vm.orbitRefuse(it) } ?: run { vm.orbitSave(dr); vm.haptic(H.SUCCESS); if (!dr.trackOnly) vm.download(dr.toItem(vm.s.daysFor(dr), vm.s.orbitStreamOf(dr), allowPre = dr.includePre || vm.s.orbitIncludePre)); close() }
+            Orbit.refused(dr.url, dr.name, dr.packageName.orEmpty(), dr.author)?.let { vm.orbitRefuse(it) } ?: run { vm.orbitSave(dr); vm.haptic(H.SUCCESS); if (!dr.trackOnly) vm.download(vm.orbitItem(dr)); close() }
         },
             modifier = Modifier.weight(1f).heightIn(min = 56.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.orbit_add_and_install), maxLines = 1) }
         Button({
