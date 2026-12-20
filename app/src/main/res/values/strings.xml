@@ -475,6 +475,13 @@
     <string name="detail_reclaiming_space_for_you">Reclaiming space for you</string>
     <string name="detail_other_versions_and_builds">Other versions and builds</string>
     <string name="detail_report_an_issue">Report an issue</string>
+    <string name="detail_issue_category">What went wrong?</string>
+    <string name="detail_issue_note_label">Details (optional)</string>
+    <string name="detail_issue_note_hint">Describe what happened…</string>
+    <string name="detail_issue_submit_github">Submit on GitHub</string>
+    <string name="detail_issue_copy">Copy report</string>
+    <string name="detail_issue_email">Send email</string>
+    <string name="detail_issue_copied">Issue report copied</string>
     <string name="detail_request_app_change">Request app change</string>
     <string name="detail_hide_from_store">Hide from Store</string>
     <string name="detail_show_in_store">Show in Store</string>
