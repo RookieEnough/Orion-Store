@@ -268,6 +268,9 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                                 } else if (catalogSourceUrl(app) != null) {
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_add_to_orbit)) }, { more = false; vm.addCatalogToOrbit(app) }, leadingIcon = { Icon(Sym.Orbit, null) })
                                 }
+                                if (installed && catalogSourceUrl(app) != null && isManaged(app.id, s)) {
+                                    DropdownMenuItem({ Text(stringResource(R.string.detail_hand_off_to_orbit)) }, { more = false; vm.handOffCatalogToOrbit(app) }, leadingIcon = { Icon(Sym.SwapHoriz, null) })
+                                }
                                 if (!isExternalCatalog) {
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_request_app_change)) }, { more = false; vm.haptic(H.LIGHT); vm.changeRequest = true }, leadingIcon = { Icon(Sym.EditNote, null) })
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_report_an_issue)) }, { more = false; vm.haptic(H.LIGHT); report() }, leadingIcon = { Icon(Sym.Flag, null) })

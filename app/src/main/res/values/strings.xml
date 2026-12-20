@@ -2407,6 +2407,8 @@
     <string name="community_tv_source_required">Add a repo URL or a direct download link.</string>
     <string name="community_tv_where_releases_live">The repo Orion follows for releases, or a direct download link.</string>
     <string name="detail_add_to_orbit">Add to Orbit</string>
+    <string name="detail_hand_off_to_orbit">Hand off to Orbit</string>
+    <string name="vm_handed_off_to_orbit">Handed off %1$s to Orbit</string>
     <string name="detail_auto_update_back">%1$s is back on auto-update</string>
     <string name="detail_auto_update_skip">%1$s is left out of auto-update</string>
     <string name="detail_compatible">Compatible</string>

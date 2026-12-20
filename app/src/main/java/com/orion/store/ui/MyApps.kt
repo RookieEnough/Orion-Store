@@ -309,6 +309,9 @@ private fun LibraryRow(vm: MainViewModel, r: MyAppRow, modifier: Modifier, picke
                     if (!Orbit.owns(r.app.id) && Orbit.findForCatalog(LocalD.current.orbit, r.app) == null && catalogSourceUrl(r.app) != null) {
                         DropdownMenuItem({ Text(stringResource(R.string.detail_add_to_orbit)) }, { menu = false; vm.addCatalogToOrbit(r.app) }, leadingIcon = { Icon(Sym.Orbit, null) })
                     }
+                    if (!Orbit.owns(r.app.id) && catalogSourceUrl(r.app) != null && isManaged(r.app.id, LocalS.current)) {
+                        DropdownMenuItem({ Text(stringResource(R.string.detail_hand_off_to_orbit)) }, { menu = false; vm.handOffCatalogToOrbit(r.app) }, leadingIcon = { Icon(Sym.SwapHoriz, null) })
+                    }
                 }
             }
         }

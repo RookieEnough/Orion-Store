@@ -3399,4 +3399,21 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test
+    fun `transferCatalogOwnership copies install metadata to Orbit and unmanages catalog entry`() {
+        val before = Settings(
+            installedVersions = mapOf("cat1" to "1.2.0"),
+            installedBuilds = mapOf("cat1" to InstalledBuild("1.2.0", "1.2.0", "2026-01-01")),
+            installSources = mapOf("cat1" to "com.orion.store"),
+            appStreams = mapOf("cat1" to "Beta"),
+        )
+        val after = transferCatalogOwnership(before, "cat1", "orbit:123")
+        assertEquals("1.2.0", after.installedVersions["orbit:123"])
+        assertEquals("1.2.0", after.installedBuilds["orbit:123"]?.versionName)
+        assertEquals("com.orion.store", after.installSources["orbit:123"])
+        assertEquals("Beta", after.appStreams["orbit:123"])
+        assertFalse(isManaged("cat1", after))
+        assertTrue(isManaged("orbit:123", after))
+    }
 }

@@ -2843,6 +2843,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Creates (or reuses) an Orbit entry for an already-installed catalog app and transfers tracking ownership without reinstalling. */
+    fun handOffCatalogToOrbit(app: AppItem) {
+        val existing = Orbit.findForCatalog(d.orbit, app)
+        val entry = existing ?: run {
+            val baseEntry = Orbit.fromCatalogApp(app, now()) ?: run { toast(ctx.getString(R.string.vm_has_no_trackable_source, app.name)); return }
+            val created = if (app.id.startsWith("magisk:")) baseEntry.copy(apkFilter = "\\.zip$", assetMode = "zip") else baseEntry
+            Orbit.refused(created.url, created.name, created.packageName.orEmpty(), created.author)?.let { orbitRefuse(it); return }
+            orbitSave(created)
+            created
+        }
+        set { transferCatalogOwnership(it, app.id, entry.id) }
+        haptic(H.SUCCESS)
+        toast(ctx.getString(R.string.vm_handed_off_to_orbit, entry.name.ifBlank { app.name }))
+        if (existing == null) viewModelScope.launch {
+            val probed = runCatching { orbitProbe(entry.url, entry) }.getOrNull() ?: return@launch
+            if (d.orbit.none { it.id == entry.id }) return@launch
+            Orbit.refused(probed.url, probed.name, probed.packageName.orEmpty(), probed.author)?.let {
+                orbitRemove(entry.id); orbitRefuse(it); return@launch
+            }
+            upd { st -> st.copy(orbit = st.orbit.map { if (it.id == entry.id) it.copy(
+                name = it.name.ifBlank { probed.name }, author = it.author.ifBlank { probed.author }, about = it.about.ifBlank { probed.about },
+                icon = it.icon.ifBlank { probed.icon }, packageName = it.packageName ?: probed.packageName, screenshots = it.screenshots.ifEmpty { probed.screenshots },
+                versions = probed.versions.ifEmpty { it.versions }, downloads = maxOf(it.downloads, probed.downloads), checkedAt = probed.checkedAt, error = probed.error,
+            ) else it }) }
+        }
+    }
+
     fun onIdentityRestored(hasOrbit: Boolean) {
         viewModelScope.launch(Dispatchers.IO) { pruneOrbitIcons() }
         AssetAuth.arm(s, d.orbit)

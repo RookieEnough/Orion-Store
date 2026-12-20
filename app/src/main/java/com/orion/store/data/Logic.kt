@@ -838,6 +838,15 @@ fun otherStore(id: String, s: Settings): String? = s.installSources[id]?.takeIf 
 /** Orbit apps are ones the user added on purpose, so the other-stores filter never drops them. */
 fun isManaged(id: String, s: Settings) = s.appManage[id] ?: (Orbit.owns(id) || !(s.skipOtherStores && otherStore(id, s) != null))
 
+/** Transfers installed tracking metadata from a catalog [catalogId] to [orbitId] and marks the catalog entry unmanaged so Orbit owns updates without reinstalling. */
+fun transferCatalogOwnership(s: Settings, catalogId: String, orbitId: String): Settings = s.copy(
+    installedVersions = s.installedVersions[catalogId]?.let { s.installedVersions + (orbitId to it) } ?: s.installedVersions,
+    installedBuilds = s.installedBuilds[catalogId]?.let { s.installedBuilds + (orbitId to it) } ?: s.installedBuilds,
+    installSources = s.installSources[catalogId]?.let { s.installSources + (orbitId to it) } ?: s.installSources,
+    appStreams = s.appStreams[catalogId]?.let { s.appStreams + (orbitId to it) } ?: s.appStreams,
+    appManage = s.appManage + (catalogId to false) + (orbitId to true),
+)
+
 val PC_OS_FILTERS = listOf("All", "Windows", "macOS", "Linux")
 
 fun matchesPcOs(app: AppItem, os: String): Boolean {
