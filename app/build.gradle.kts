@@ -17,8 +17,8 @@ android {
         targetSdk = 35
         versionCode = 57
         versionName = "3.5.9-beta.1"
-        // Phones and TVs are ARM; the x86 builds of the native libraries only served emulators
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // Include x86_64 alongside ARM ABIs for Waydroid, Chromebooks, and x86_64 Android devices
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
     signingConfigs {
         if (keystore != null) create("release") {

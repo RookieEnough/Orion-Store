@@ -3399,4 +3399,16 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test
+    fun `x86_64 devices match x86_64 splits and x86_64 APK variants`() {
+        val picked = com.orion.store.platform.Bundles.choose(
+            listOf("base.apk", "split_config.arm64_v8a.apk", "split_config.x86_64.apk", "split_config.xxhdpi.apk"),
+            abis = listOf("x86_64", "x86"),
+            densityDpi = 480,
+        )
+        assertEquals(listOf("base.apk", "split_config.x86_64.apk", "split_config.xxhdpi.apk"), picked)
+        assertTrue(archCompat("x86_64", "x86_64", listOf("x86_64", "x86")).first)
+        assertFalse(archCompat("ARM64", "x86_64", listOf("x86_64", "x86")).first)
+    }
 }
