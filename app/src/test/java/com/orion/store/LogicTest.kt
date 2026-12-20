@@ -3399,4 +3399,27 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test
+    fun `orion contest voting sorting claiming and formatting work end to end`() {
+        val i1 = ContestIdea(id = "c1", title = "Focus Timer", summary = "Pomodoro with widgets", category = "Productivity", author = "Ana", votes = 2, status = "open", createdAt = 100L)
+        val i2 = ContestIdea(id = "c2", title = "Podcast Lite", summary = "Offline podcasts", category = "Media", author = "Ben", votes = 5, status = "open", createdAt = 200L)
+        assertEquals(listOf("c2", "c1"), filterAndSortContestIdeas(listOf(i1, i2)).map { it.id })
+
+        val (afterVote, voted) = toggleContestVoteState(listOf(i1, i2), emptySet(), "c1")
+        assertTrue("c1" in voted)
+        assertEquals(3, afterVote.first { it.id == "c1" }.votes)
+        val (afterUnvote, unvoted) = toggleContestVoteState(afterVote, voted, "c1")
+        assertFalse("c1" in unvoted)
+        assertEquals(2, afterUnvote.first { it.id == "c1" }.votes)
+
+        val claimed = claimContestIdeaState(afterUnvote, "c2", "DevTeam")
+        assertEquals("building", claimed.first { it.id == "c2" }.status)
+        assertEquals("DevTeam", claimed.first { it.id == "c2" }.claimedBy)
+        assertEquals(listOf("c2"), filterAndSortContestIdeas(claimed, statusFilter = "building").map { it.id })
+
+        val shipped = updateContestIdeaStatusState(claimed, "c2", "shipped")
+        assertEquals("shipped", shipped.first { it.id == "c2" }.status)
+        assertTrue(formatContestIdeaIssueBody(shipped.first { it.id == "c2" }).contains("DevTeam"))
+    }
 }

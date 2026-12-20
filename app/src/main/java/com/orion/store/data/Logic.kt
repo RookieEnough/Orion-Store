@@ -1544,6 +1544,74 @@ private fun naturalCompare(a: String, b: String): Int {
 fun isStoreUpdateAvailable(cur: String, latest: String?) = !latest.isNullOrEmpty() && compareStoreVersion(cur, latest) < 0
 fun shouldForceStoreUpdate(cur: String, min: String?) = !min.isNullOrEmpty() && compareStoreVersion(cur, min) < 0
 
+val CONTEST_CATEGORIES = listOf("Productivity", "Media", "Utility", "Social", "Games", "Other")
+val CONTEST_STATUSES = listOf("open", "building", "shipped")
+
+/** Filters and sorts Orion Contest ideas by status and either vote count (default) or newest first. */
+fun filterAndSortContestIdeas(
+    ideas: List<ContestIdea>,
+    statusFilter: String = "all",
+    sortByVotes: Boolean = true,
+): List<ContestIdea> {
+    val filtered = if (statusFilter == "all") ideas else ideas.filter { it.status == statusFilter }
+    return if (sortByVotes) {
+        filtered.sortedWith(compareByDescending<ContestIdea> { it.votes }.thenByDescending { it.createdAt })
+    } else {
+        filtered.sortedByDescending { it.createdAt }
+    }
+}
+
+/** Toggles the current user's vote on [ideaId], keeping vote counts non-negative. */
+fun toggleContestVoteState(
+    ideas: List<ContestIdea>,
+    votedIds: Set<String>,
+    ideaId: String,
+): Pair<List<ContestIdea>, Set<String>> {
+    val already = ideaId in votedIds
+    val nextVotes = if (already) votedIds - ideaId else votedIds + ideaId
+    val nextIdeas = ideas.map { idea ->
+        if (idea.id != ideaId) idea
+        else idea.copy(votes = (idea.votes + if (already) -1 else 1).coerceAtLeast(0))
+    }
+    return nextIdeas to nextVotes
+}
+
+/** Marks an idea as claimed and currently being built by [developerName]. */
+fun claimContestIdeaState(
+    ideas: List<ContestIdea>,
+    ideaId: String,
+    developerName: String,
+): List<ContestIdea> {
+    val dev = developerName.trim().ifEmpty { "Community Dev" }
+    return ideas.map { idea ->
+        if (idea.id != ideaId) idea
+        else idea.copy(status = "building", claimedBy = dev)
+    }
+}
+
+/** Updates an idea's status (`open`, `building`, or `shipped`). */
+fun updateContestIdeaStatusState(
+    ideas: List<ContestIdea>,
+    ideaId: String,
+    status: String,
+): List<ContestIdea> {
+    if (status !in CONTEST_STATUSES) return ideas
+    return ideas.map { if (it.id == ideaId) it.copy(status = status) else it }
+}
+
+/** Formats a Contest idea as Markdown for sharing as a prefilled GitHub issue. */
+fun formatContestIdeaIssueBody(idea: ContestIdea): String = buildString {
+    appendLine("### Orion Contest App Idea")
+    appendLine("**Title:** ${idea.title}")
+    appendLine("**Category:** ${idea.category}")
+    appendLine("**Votes:** ${idea.votes}")
+    appendLine("**Status:** ${idea.status}")
+    if (idea.author.isNotBlank()) appendLine("**Suggested by:** ${idea.author}")
+    if (idea.claimedBy.isNotBlank()) appendLine("**Claimed by:** ${idea.claimedBy}")
+    appendLine()
+    appendLine(idea.summary.trim())
+}.trim()
+
 /** Version comparison for Orion's own channel, pre-release aware: `3.6.0-beta.2` ranks below `3.6.0`, `beta.10` above
  *  `beta.9`, and `rc.1` above `beta.2`. The catalog's [compareSemver] ignores suffixes on purpose (app versions are compared
  *  by their numbers there), but the store's own beta channel cannot: with the plain comparison a user on `3.6.0-beta.1`

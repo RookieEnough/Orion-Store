@@ -55,6 +55,19 @@ fun previousMonthKey(monthKey: String): String? {
 }
 
 @Serializable data class CleanupEntry(val fileName: String, val timestamp: Long)
+@Serializable
+data class ContestIdea(
+    val id: String,
+    val title: String,
+    val summary: String,
+    val category: String = "Utility",
+    val author: String = "",
+    val votes: Int = 1,
+    val status: String = "open",
+    val claimedBy: String = "",
+    val createdAt: Long = 0L,
+)
+
 @Serializable data class CustomFont(val id: String, val name: String, val fileName: String, val mimeType: String, val path: String, val addedAt: Long)
 @Serializable data class LibraryEntry(val status: String, val fileName: String? = null, val version: String? = null, val downloadedAt: Long, val installedAt: Long? = null, val lastSeenAt: Long)
 /** Browse state per platform tab. The search query is session-only and never written to disk, so a cold
@@ -312,6 +325,9 @@ val MAX_DOWNLOADS = 1..10
     val dock2Tabs: List<String> = emptyList(),
     /** How the two docks are drawn: stacked puts the parked dock behind the front one, lat shows only the front dock. */
     val dockStyle: String = "stacked",
+    /** Orion Contest: user-submitted app ideas, votes, and developer claim/build state. */
+    val contestIdeas: List<ContestIdea> = emptyList(),
+    val contestVotes: Set<String> = emptySet(),
 ) {
     companion object {
         val DEFAULT_DOCK1_TABS = listOf("android", "pc", "tv", "about")
