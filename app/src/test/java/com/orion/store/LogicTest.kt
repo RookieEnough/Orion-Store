@@ -3399,4 +3399,12 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test
+    fun `sourceRepoWebUrl builds browsable HTTPS links for github gitlab and codeberg`() {
+        assertEquals("https://github.com/owner/repo", sourceRepoWebUrl(AppItem(id = "a", name = "A", githubRepo = "owner/repo")))
+        assertEquals("https://gitlab.example.com/group/app", sourceRepoWebUrl(AppItem(id = "b", name = "B", gitlabRepo = "group/app", gitlabDomain = "gitlab.example.com")))
+        assertEquals("https://codeberg.org/user/tool", sourceRepoWebUrl(AppItem(id = "c", name = "C", codebergRepo = "user/tool")))
+        assertNull(sourceRepoWebUrl(AppItem(id = "d", name = "D")))
+    }
 }

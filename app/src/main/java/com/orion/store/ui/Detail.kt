@@ -272,6 +272,11 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_request_app_change)) }, { more = false; vm.haptic(H.LIGHT); vm.changeRequest = true }, leadingIcon = { Icon(Sym.EditNote, null) })
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_report_an_issue)) }, { more = false; vm.haptic(H.LIGHT); report() }, leadingIcon = { Icon(Sym.Flag, null) })
                                 }
+                                sourceRepoWebUrl(app)?.let { repoWebUrl ->
+                                    DropdownMenuItem({ Text(stringResource(R.string.detail_open_source_repo)) }, {
+                                        more = false; vm.haptic(H.LIGHT); vm.tracker.open(repoWebUrl)
+                                    }, leadingIcon = { Icon(Sym.OpenInNew, null) })
+                                }
                             }
                             if (installed && android && !isMagisk) DropdownMenuItem({ Text(stringResource(R.string.detail_uninstall)) }, { more = false; vm.uninstall(app) }, leadingIcon = { Icon(Sym.Delete, null) })
                             // Once installed (or when secondary keyword-filtered APKs exist), offer a menu entry to inspect other versions or extra APKs
