@@ -1544,6 +1544,19 @@ private fun naturalCompare(a: String, b: String): Int {
 fun isStoreUpdateAvailable(cur: String, latest: String?) = !latest.isNullOrEmpty() && compareStoreVersion(cur, latest) < 0
 fun shouldForceStoreUpdate(cur: String, min: String?) = !min.isNullOrEmpty() && compareStoreVersion(cur, min) < 0
 
+/** Returns the browsable HTTPS source repository URL for [app] when known, or null if none is listed. */
+fun sourceRepoWebUrl(app: AppItem): String? {
+    val src = appRepo(app) ?: return null
+    val path = src.repoPath.trim('/')
+    if ('/' !in path) return null
+    return when (src.provider) {
+        "github" -> "https://github.com/$path"
+        "gitlab" -> "https://${src.domain?.ifBlank { null } ?: "gitlab.com"}/$path"
+        "codeberg" -> "https://codeberg.org/$path"
+        else -> null
+    }
+}
+
 /** Version comparison for Orion's own channel, pre-release aware: `3.6.0-beta.2` ranks below `3.6.0`, `beta.10` above
  *  `beta.9`, and `rc.1` above `beta.2`. The catalog's [compareSemver] ignores suffixes on purpose (app versions are compared
  *  by their numbers there), but the store's own beta channel cannot: with the plain comparison a user on `3.6.0-beta.1`
