@@ -1895,7 +1895,10 @@ fun packageCandidates(
     val p = app.packageName?.ifEmpty { null } ?: return emptyList()
     val pLow = normalizePackageName(p)
     // Nightly/channel builds that accidentally carry a shared stable package id must not claim the stable install
-    val effectiveBase = if (pLow == "com.brave.browser" && CHANNEL_ID_HINT.containsMatchIn("${app.id} ${app.name}")) "com.brave.browser_nightly" else p
+    val hint = "${app.id} ${app.name}".lowercase()
+    val effectiveBase = if (pLow == "com.brave.browser" && CHANNEL_ID_HINT.containsMatchIn(hint)) {
+        if ("beta" in hint) "com.brave.browser_beta" else "com.brave.browser_nightly"
+    } else p
     val prefix = "$effectiveBase."
     val under = "${effectiveBase}_"
     val channels = installed.filter {

@@ -3399,4 +3399,13 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test
+    fun `brave beta does not map to brave nightly or stable`() {
+        val beta = AppItem(id = "brave-beta", name = "Brave Beta", packageName = "com.brave.browser")
+        val cands = packageCandidates(beta, resolved = null)
+        assertTrue(cands.contains("com.brave.browser_beta"))
+        assertFalse(cands.contains("com.brave.browser"))
+        assertFalse(cands.contains("com.brave.browser_nightly"))
+    }
 }
