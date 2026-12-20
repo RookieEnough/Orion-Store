@@ -42,6 +42,7 @@ class HttpError(val code: Int, val body: String) : IOException("Request failed w
  *  Cloudflare and then Google answer over HTTPS instead, so a poisoned resolver no longer empties the store. */
 private object FallbackDns : Dns {
     internal val tlsSpecs = listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.COMPATIBLE_TLS)
+    internal val clientSpecs = listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.COMPATIBLE_TLS, ConnectionSpec.CLEARTEXT)
     private val doh by lazy {
         val base = OkHttpClient.Builder().connectionSpecs(tlsSpecs).connectTimeout(5, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS).build()
         fun ips(vararg a: String) = a.map(InetAddress::getByName)
@@ -75,7 +76,7 @@ object Net {
      *  work `Application.onCreate` did on the main thread before the first frame. The first caller is always a fetch
      *  on Dispatchers.IO, and the image loader's call factory runs off the main thread too. */
     val client: OkHttpClient by lazy {
-        OkHttpClient.Builder().dns(FallbackDns).connectionSpecs(FallbackDns.tlsSpecs)
+        OkHttpClient.Builder().dns(FallbackDns).connectionSpecs(FallbackDns.clientSpecs)
             .connectTimeout(Defaults.NETWORK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .readTimeout(Defaults.NETWORK_TIMEOUT_MS, TimeUnit.MILLISECONDS).callTimeout(Defaults.NETWORK_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
     }
