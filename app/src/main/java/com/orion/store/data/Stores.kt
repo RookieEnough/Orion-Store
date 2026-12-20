@@ -88,6 +88,7 @@ fun previousMonthKey(monthKey: String): String? {
     val variantKey: String = "",
     val expectedApkSize: Long = 0L,
 )
+@Serializable data class AppDemand(val id: String, val name: String, val packageName: String = "", val repoUrl: String = "", val notes: String = "", val requestedAt: Long = 0L)
 @Serializable data class IgnoredUpdate(val type: String, val timestamp: Long? = null, val version: String? = null)
 @Serializable data class UserProfile(val name: String, val avatarId: String? = null, val avatarUrl: String? = null, val createdAt: Long = 0)
 @Serializable data class CustomBundle(val id: String, val title: String, val description: String, val icon: String, val appIds: List<String>, val createdAt: Long = 0, val submittedAt: Long? = null)
@@ -217,6 +218,7 @@ val MAX_DOWNLOADS = 1..10
     val installedBuilds: Map<String, InstalledBuild> = emptyMap(),
     /** Confirmed patched-rebuild verdicts, kept across launches so a Morphe-style rebuild is on screen from the first frame. */
     val rebuildVerdicts: Map<String, RebuildVerdict> = emptyMap(),
+    val requestedApps: List<AppDemand> = emptyList(),
     val resolvedPackageNames: Map<String, String> = emptyMap(),
     val packageOwners: Map<String, String> = emptyMap(),
     /** Remote kill switch cached from StoreConfig; disabling skips same-version rebuild date checks without mutating saved receipts. */
