@@ -3399,4 +3399,11 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test
+    fun `liteApksFileName appends apk suffix when missing so installer asset check accepts it`() {
+        assertEquals("Spotify-Mod.apk", Orbit.liteApksFileName("Spotify-Mod", "https://cdn.example/download/123"))
+        assertEquals("app.xapk", Orbit.liteApksFileName("app.xapk", "https://cdn.example/file"))
+        assertEquals("download", Orbit.liteApksFileName("download", "https://cdn.example/app.apk?token=1"))
+    }
 }

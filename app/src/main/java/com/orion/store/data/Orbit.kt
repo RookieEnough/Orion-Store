@@ -1111,12 +1111,29 @@ object Orbit {
         val posts = json.parseToJsonElement(Net.text("$origin/wp-json/wp/v2/posts?slug=$slug", head, c = Net.browser)) as? JsonArray ?: return emptyList()
         val id = ((posts.firstOrNull() as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() } ?: return emptyList()
         val root = json.parseToJsonElement(Net.text("$origin/wp-json/v2/posts/$id", head, c = Net.browser)) as? JsonObject ?: return emptyList()
-        val first = ((root["data"] as? JsonObject)?.get("versions") as? JsonArray)?.firstOrNull() as? JsonObject ?: return emptyList()
+        val versions = (root["data"] as? JsonObject)?.get("versions") as? JsonArray ?: return emptyList()
+        val picked = versions.mapNotNull { el ->
+            val v = el as? JsonObject ?: return@mapNotNull null
+            val dls = (v["version_downloads"] as? JsonArray).orEmpty().mapNotNull { dEl ->
+                val obj = dEl as? JsonObject ?: return@mapNotNull null
+                val link = obj.str("version_download_link").ifEmpty { return@mapNotNull null }
+                val rawName = obj.str("version_download_name").ifEmpty {
+                    runCatching { URLDecoder.decode(link.substringBefore('?').trimEnd('/').substringAfterLast('/').replace("+", "%2B"), "UTF-8") }.getOrDefault(link)
+                }
+                val fileName = liteApksFileName(rawName, link)
+                Triple(fileName, "$link#$page", null as Long?)
+            }
+            if (dls.isEmpty()) null else v to dls
+        }.firstOrNull() ?: return emptyList()
+        val (first, files) = picked
         val ver = first.str("version").ifEmpty { return emptyList() }
-        val files = (first["version_downloads"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.str("version_download_link")?.takeIf(String::isNotEmpty) }
-            .map { link -> Triple(runCatching { URLDecoder.decode(link.substringBefore('?').trimEnd('/').substringAfterLast('/').replace("+", "%2B"), "UTF-8") }.getOrDefault(link), "$link#$page", null as Long?) }
-        if (files.isEmpty()) return emptyList()
         return listOf(CatalogProcessor.Release(CatalogProcessor.extractVersion(ver) ?: ver, ver, false, "", files))
+    }
+
+    internal fun liteApksFileName(rawName: String, link: String): String {
+        val base = rawName.trim().ifEmpty { "app.apk" }
+        val lower = base.lowercase()
+        return if (lower.endsWith(".apk") || lower.endsWith(".apks") || lower.endsWith(".xapk") || lower.endsWith(".apkm") || ".apk" in link.lowercase()) base else "$base.apk"
     }
 
     private fun base64(input: String): String {
