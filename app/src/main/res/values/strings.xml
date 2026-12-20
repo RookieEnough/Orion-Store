@@ -509,6 +509,8 @@
     <string name="games_this_run">This Run</string>
     <string name="gate_copy_api_key">Copy API key</string>
     <string name="gate_developer_bypass">Developer bypass</string>
+    <string name="gate_remind_me_later">Remind me in 7 days</string>
+    <string name="gate_postponed_toast">Store update postponed for %1$d days</string>
     <string name="gate_enter_your_virustotal_api_key">Enter your VirusTotal API key</string>
     <string name="gate_forced_update_preview">Forced update preview</string>
     <string name="gate_hide_api_key">Hide API key</string>

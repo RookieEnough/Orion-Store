@@ -3399,4 +3399,14 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test
+    fun `isStoreUpdatePostponed snoozes optional updates until expiry and never bypasses mandatory ones`() {
+        val now = 1_700_000_000_000L
+        val future = now + 7 * 86_400_000L
+        assertTrue(isStoreUpdatePostponed("3.5.9", "3.5.0", future, now))
+        assertTrue(isStoreUpdatePostponed("3.5.9", null, future, now))
+        assertFalse(isStoreUpdatePostponed("3.5.9", "3.5.0", now - 1L, now))
+        assertFalse(isStoreUpdatePostponed("3.5.9", "3.6.0", future, now))
+    }
 }

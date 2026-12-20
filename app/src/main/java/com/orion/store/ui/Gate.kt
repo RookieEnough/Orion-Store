@@ -117,6 +117,7 @@ fun ForcedGate(vm: MainViewModel) {
                     } else Text(stringResource(R.string.gate_if_the_installer_keeps_failing_save), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            if (test == null && canDismiss) TextButton({ vm.postponeStoreUpdate() }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.gate_remind_me_later)) }
             if (test == null && s.devConfigEnabled) TextButton(vm::forcedBypass, Modifier.padding(top = 12.dp)) { Text(stringResource(R.string.gate_developer_bypass)) }
             Spacer(Modifier.height(if (test != null) 200.dp else 24.dp))
         }

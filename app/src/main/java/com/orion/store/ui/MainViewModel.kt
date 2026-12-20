@@ -1458,6 +1458,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         storeUpdateAvailable = true
         forcedUrl = if (onBeta) betaBlock?.downloadUrl.orEmpty() else c.storeDownloadUrl.orEmpty()
         if (forcedUrl.isEmpty()) { fStatus = "inactive"; clearSnap(); return }
+        if (isStoreUpdatePostponed(STORE_VERSION, c.minStoreVersion, s.postponedStoreUpdateUntil, now())) {
+            fStatus = "inactive"; fText = ""; return
+        }
         val cur = s.forcedStoreUpdate
         if (canResumeForcedUpdate(cur, STORE_VERSION, latest, c.minStoreVersion) && cur != null) {
             if (cur.downloadCompleted && Downloads.file(cur.downloadFileName)?.exists() != true) {
@@ -1582,6 +1585,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun forcedByok() = openSettings("network")
     fun forcedReport() = (fResult ?: forcedVt.result)?.permalink?.let(tracker::open)
     fun forcedBypass() { fBypassed = true; fStatus = "inactive"; fText = ""; fResult = null }
+    fun postponeStoreUpdate(days: Int = 7) {
+        set { it.copy(postponedStoreUpdateUntil = now() + days * Xp.DAY_MS) }
+        fBypassed = true; fStatus = "inactive"; fText = ""; fResult = null
+        toast(ctx.getString(R.string.gate_postponed_toast, days))
+    }
 
     val forcedBlocking get() = (fStatus != "inactive" || fResult != null || forcedVt.view == VtView.RESULTS || s.forcedStoreUpdate?.status == "scan_complete") && !fBypassed
     // endregion

@@ -523,7 +523,7 @@ fun Header(vm: MainViewModel) {
             } else SearchPill(vm, subtitle)
         }
         AnimatedVisibility(vm.storeUpdateAvailable) {
-            FilledTonalIconButton({ vm.fBypassed = false; vm.loadApps(true) }, shapes = IconButtonDefaults.shapes()) { Icon(Sym.SystemUpdate, stringResource(R.string.root_store_update)) }
+            FilledTonalIconButton({ vm.fBypassed = false; vm.set { it.copy(postponedStoreUpdateUntil = 0L) }; vm.loadApps(true) }, shapes = IconButtonDefaults.shapes()) { Icon(Sym.SystemUpdate, stringResource(R.string.root_store_update)) }
         }
         if (Device.isTv) TvBetaPill(vm)
         if (vm.tab == Tab.ABOUT) IconButton({ vm.haptic(H.LIGHT); vm.open(Overlay.GUIDE) }) { Icon(Sym.MenuBook, stringResource(R.string.guide_know_orion)) }
