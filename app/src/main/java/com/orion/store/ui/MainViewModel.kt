@@ -88,7 +88,7 @@ private val HAPTICS = mapOf(
     H.SUCCESS to (longArrayOf(0, 35, 65, 21) to intArrayOf(0, 250, 0, 180)), H.WARNING to (longArrayOf(0, 30, 40, 30) to intArrayOf(0, 255, 0, 255)),
     H.ERROR to (longArrayOf(0, 27, 45, 50) to intArrayOf(0, 120, 0, 250)),
 )
-enum class Overlay { SETTINGS, RELEASE_NOTES, FAQ, SUBMISSION, AD_DONATION, CUSTOM_BUNDLE, PROFILE_STATS, NOTICE, TUTORIAL, GUIDE, AI, DOWNLOADS, WRAPPED }
+enum class Overlay { SETTINGS, RELEASE_NOTES, FAQ, SUBMISSION, AD_DONATION, CUSTOM_BUNDLE, PROFILE_STATS, NOTICE, TUTORIAL, GUIDE, AI, DOWNLOADS, WRAPPED, CONTEST }
 
 val FORCED_GUARD = setOf("mobile_data_confirm", "scanning", "scan_complete", "installing", "install_failed", "export_ready", "byok_required", "ready_to_scan_or_install")
 val FORCED_TEST_PROGRESS = mapOf("checking" to 8, "downloading" to 64, "download_failed" to 32, "scanning" to 72, "installing" to 96)
@@ -1582,6 +1582,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun forcedByok() = openSettings("network")
     fun forcedReport() = (fResult ?: forcedVt.result)?.permalink?.let(tracker::open)
     fun forcedBypass() { fBypassed = true; fStatus = "inactive"; fText = ""; fResult = null }
+
+    fun submitContestIdea(title: String, summary: String, category: String) {
+        val cleanTitle = title.trim()
+        val cleanSummary = summary.trim()
+        if (cleanTitle.isEmpty() || cleanSummary.isEmpty()) return
+        val id = "contest-${now()}-${kotlin.random.Random.nextInt(1000, 9999)}"
+        val author = s.userProfile?.name?.ifBlank { null } ?: "Pilot"
+        val idea = ContestIdea(
+            id = id,
+            title = cleanTitle,
+            summary = cleanSummary,
+            category = category.ifBlank { "Utility" },
+            author = author,
+            votes = 1,
+            status = "open",
+            createdAt = now(),
+        )
+        set { it.copy(contestIdeas = listOf(idea) + it.contestIdeas, contestVotes = it.contestVotes + id) }
+        haptic(H.SUCCESS)
+        toast(ctx.getString(R.string.contest_submitted_toast))
+    }
+
+    fun toggleContestVote(ideaId: String) {
+        set {
+            val (ideas, votes) = toggleContestVoteState(it.contestIdeas, it.contestVotes, ideaId)
+            it.copy(contestIdeas = ideas, contestVotes = votes)
+        }
+        haptic(H.SELECTION)
+    }
+
+    fun claimContestIdea(ideaId: String, developerName: String) {
+        set { it.copy(contestIdeas = claimContestIdeaState(it.contestIdeas, ideaId, developerName)) }
+        haptic(H.SUCCESS)
+        toast(ctx.getString(R.string.contest_claimed_toast))
+    }
+
+    fun setContestIdeaStatus(ideaId: String, status: String) {
+        set { it.copy(contestIdeas = updateContestIdeaStatusState(it.contestIdeas, ideaId, status)) }
+        haptic(H.SELECTION)
+    }
 
     val forcedBlocking get() = (fStatus != "inactive" || fResult != null || forcedVt.view == VtView.RESULTS || s.forcedStoreUpdate?.status == "scan_complete") && !fBypassed
     // endregion
