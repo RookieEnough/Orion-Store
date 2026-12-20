@@ -830,6 +830,9 @@
     <string name="settings_choose_installer">Choose Installer</string>
     <string name="settings_classic_rows_preview_each_app_s">Classic rows preview each app\'s description, tap See more to read it all</string>
     <string name="settings_clean_now">Clean now</string>
+    <string name="settings_export_installed_list">Copy installed apps list</string>
+    <string name="settings_export_installed_list_desc">Copy %1$d tracked apps and versions as plain text</string>
+    <string name="settings_installed_list_copied">Installed apps list copied</string>
     <string name="settings_clear_system_cache">Clear system cache</string>
     <string name="settings_close_developer_options_from_the_bottom">Close developer options from the bottom of this page when you are done.</string>
     <string name="settings_cloud_backup">Cloud backup</string>
