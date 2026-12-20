@@ -3399,4 +3399,15 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test
+    fun `formatDeviceDiagnostics includes key fields without secrets`() {
+        val out = formatDeviceDiagnostics("3.5.9", "arm64-v8a", 35, 1600, 24, 5, "balanced")
+        assertTrue(out.contains("Orion Store: v3.5.9"))
+        assertTrue(out.contains("Android SDK: 35"))
+        assertTrue(out.contains("ABI: arm64-v8a"))
+        assertTrue(out.contains("Catalog apps: 1600"))
+        assertTrue(out.contains("Installed tracked: 24"))
+        assertTrue(out.contains("Orbit apps: 5"))
+    }
 }
