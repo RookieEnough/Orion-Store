@@ -2698,6 +2698,8 @@
     <string name="settings_include_pre_releases">Include pre-releases</string>
     <string name="settings_include_pre_releases_desc">Prefer newer Beta, Alpha and Nightly builds across the catalog</string>
     <string name="settings_lock_preferred_variant">Lock preferred variant</string>
+    <string name="settings_skip_vt_warnings">Disable VirusTotal scan warnings</string>
+    <string name="settings_skip_vt_warnings_desc">Skip the mod disclaimer pop-ups before scanning an app with VirusTotal</string>
     <string name="settings_lock_variant_active">Locked to %1$s · skips the picker when available. Turn off to reset.</string>
     <string name="settings_lock_variant_idle">Remember your first variant choice and skip the picker unless it\'s unavailable</string>
     <string name="settings_loud">Loud</string>

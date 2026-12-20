@@ -478,6 +478,11 @@ fun scanTargetFor(app: AppItem, s: Settings, d: DataState): ScanTarget? {
     return if (url.startsWith("http") && url != "#" && direct) ScanTarget(ScanTargetType.REMOTE_APK, "APK File", url) else null
 }
 
+internal fun initialVtWarningPage(app: AppItem, skipWarnings: Boolean, totalPages: Int): Int {
+    val modded = listOf(app.name, app.author, app.id).any { it.contains("revanced", true) || it.contains("morphe", true) }
+    return if (skipWarnings || !modded) totalPages else 0
+}
+
 @Composable
 fun VirusTotalSheet(vm: MainViewModel, app: AppItem, onDismiss: () -> Unit) = OrionSheet(onDismiss) {
     val s = LocalS.current; val d = LocalD.current; val close = LocalSheetClose.current
@@ -485,8 +490,7 @@ fun VirusTotalSheet(vm: MainViewModel, app: AppItem, onDismiss: () -> Unit) = Or
     val shaCopiedMsg = stringResource(R.string.sheets_sha_256_copied)
     val vt = remember { VtScan(vm.tracker, app.id, app.name, app.packageName, s.virusTotalApiKey) }
     val target = scanTargetFor(app, s, d)
-    val modded = remember { listOf(app.name, app.author, app.id).any { it.contains("revanced", true) || it.contains("morphe", true) } }
-    var page by rememberSaveable { mutableIntStateOf(if (modded) 0 else MOD_PAGES.size) }
+    var page by rememberSaveable(app.id, s.skipVtModWarnings) { mutableIntStateOf(initialVtWarningPage(app, s.skipVtModWarnings, MOD_PAGES.size)) }
     val fx = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     fun revoke() { vm.set { it.copy(virusTotalApiKey = "") }; vt.reset(); vt.view = VtView.KEY; vm.haptic(H.SUCCESS) }
     fun scan() { scope.launch { vt.start(target, s.virusTotalApiKey, vm::hapticStr) } }

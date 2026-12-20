@@ -3399,4 +3399,13 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test
+    fun `initialVtWarningPage respects skipVtModWarnings toggle`() {
+        val modded = AppItem(id = "yt-revanced", name = "YouTube ReVanced", author = "ReVanced")
+        val normal = AppItem(id = "normal-app", name = "Normal App", author = "Dev")
+        assertEquals(0, com.orion.store.ui.initialVtWarningPage(modded, skipWarnings = false, totalPages = 3))
+        assertEquals(3, com.orion.store.ui.initialVtWarningPage(modded, skipWarnings = true, totalPages = 3))
+        assertEquals(3, com.orion.store.ui.initialVtWarningPage(normal, skipWarnings = false, totalPages = 3))
+    }
 }

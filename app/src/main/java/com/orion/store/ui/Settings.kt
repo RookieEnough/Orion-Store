@@ -580,6 +580,9 @@ fun SettingsScreen(vm: MainViewModel) {
                         Toggle(Sym.Lock, stringResource(R.string.settings_lock_preferred_variant), lockDesc, s.lockVariant) {
                             vm.set { it.copy(lockVariant = !it.lockVariant, preferredVariant = if (it.lockVariant) "" else it.preferredVariant) }
                         }
+                        Toggle(Sym.Security, stringResource(R.string.settings_skip_vt_warnings), stringResource(R.string.settings_skip_vt_warnings_desc), s.skipVtModWarnings) {
+                            vm.set { it.copy(skipVtModWarnings = !it.skipVtModWarnings) }
+                        }
                         Toggle(Sym.FilterList, stringResource(R.string.new_skip_apps_from_other_stores), stringResource(R.string.new_apps_installed_by_play_store_or_another), s.skipOtherStores) {
                             vm.set { it.copy(skipOtherStores = !it.skipOtherStores) }
                         }
