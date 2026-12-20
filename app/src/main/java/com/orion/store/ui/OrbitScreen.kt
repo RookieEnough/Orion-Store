@@ -169,7 +169,15 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
                 )
             }
             if (orbit.isEmpty()) item("empty", span = full) { OrbitEmpty() }
-            else if (shown.isEmpty()) item("none", span = full) { EmptyState(Sym.SearchOff, stringResource(R.string.orbit_nothing_in_this_view), stringResource(R.string.orbit_try_another_tag_or_clear_search)) }
+            else {
+                item("orbit-status-summary", span = full) {
+                    val pausedCount = orbit.count { it.paused }
+                    val errorCount = orbit.count { !it.error.isNullOrBlank() }
+                    val summary = formatOrbitStatusSummary(orbit.size, updates.size, pausedCount, errorCount)
+                    Text(summary, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                }
+                if (shown.isEmpty()) item("none", span = full) { EmptyState(Sym.SearchOff, stringResource(R.string.orbit_nothing_in_this_view), stringResource(R.string.orbit_try_another_tag_or_clear_search)) }
+            }
             groups.forEach { (title, apps) ->
                 if (title.isNotEmpty() && groups.size > 1) item("h-$title", span = full) { SectionTitle(title, Modifier.padding(start = 16.dp, top = 6.dp)) }
                 items(apps, key = { it.id }, contentType = { "orbit-app" }) { o ->

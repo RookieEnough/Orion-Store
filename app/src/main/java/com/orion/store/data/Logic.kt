@@ -1544,6 +1544,14 @@ private fun naturalCompare(a: String, b: String): Int {
 fun isStoreUpdateAvailable(cur: String, latest: String?) = !latest.isNullOrEmpty() && compareStoreVersion(cur, latest) < 0
 fun shouldForceStoreUpdate(cur: String, min: String?) = !min.isNullOrEmpty() && compareStoreVersion(cur, min) < 0
 
+/** Builds a concise summary line for Orbit (e.g. `12 tracked · 2 updates · 1 paused · 1 error`). */
+fun formatOrbitStatusSummary(total: Int, updates: Int, paused: Int, errors: Int): String = buildList {
+    add("$total tracked")
+    if (updates > 0) add(if (updates == 1) "1 update" else "$updates updates")
+    if (paused > 0) add("$paused paused")
+    if (errors > 0) add(if (errors == 1) "1 error" else "$errors errors")
+}.joinToString(" · ")
+
 /** Version comparison for Orion's own channel, pre-release aware: `3.6.0-beta.2` ranks below `3.6.0`, `beta.10` above
  *  `beta.9`, and `rc.1` above `beta.2`. The catalog's [compareSemver] ignores suffixes on purpose (app versions are compared
  *  by their numbers there), but the store's own beta channel cannot: with the plain comparison a user on `3.6.0-beta.1`
