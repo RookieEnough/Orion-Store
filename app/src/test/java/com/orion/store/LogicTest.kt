@@ -3399,4 +3399,11 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test
+    fun `formatOrbitStatusSummary omits zero counts and pluralizes properly`() {
+        assertEquals("5 tracked", formatOrbitStatusSummary(5, 0, 0, 0))
+        assertEquals("12 tracked · 1 update · 2 paused · 1 error", formatOrbitStatusSummary(12, 1, 2, 1))
+        assertEquals("8 tracked · 3 updates · 2 errors", formatOrbitStatusSummary(8, 3, 0, 2))
+    }
 }
