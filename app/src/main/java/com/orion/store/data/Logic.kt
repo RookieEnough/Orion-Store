@@ -1544,6 +1544,12 @@ private fun naturalCompare(a: String, b: String): Int {
 fun isStoreUpdateAvailable(cur: String, latest: String?) = !latest.isNullOrEmpty() && compareStoreVersion(cur, latest) < 0
 fun shouldForceStoreUpdate(cur: String, min: String?) = !min.isNullOrEmpty() && compareStoreVersion(cur, min) < 0
 
+/** Formats an app's version string (`Name vVersion`) for clipboard copy on the detail page. */
+fun formatAppCopyVersion(appName: String, installed: String?, offered: String?): String {
+    val ver = (installed?.takeIf { it.isNotBlank() } ?: offered?.takeIf { it.isNotBlank() } ?: "").removePrefix("v")
+    return if (ver.isNotEmpty()) "$appName v$ver" else appName
+}
+
 /** Version comparison for Orion's own channel, pre-release aware: `3.6.0-beta.2` ranks below `3.6.0`, `beta.10` above
  *  `beta.9`, and `rc.1` above `beta.2`. The catalog's [compareSemver] ignores suffixes on purpose (app versions are compared
  *  by their numbers there), but the store's own beta channel cannot: with the plain comparison a user on `3.6.0-beta.1`

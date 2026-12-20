@@ -3399,4 +3399,11 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test
+    fun `formatAppCopyVersion prefers installed version and strips duplicate v prefix`() {
+        assertEquals("Demo v1.2.3", formatAppCopyVersion("Demo", "v1.2.3", "2.0.0"))
+        assertEquals("Demo v2.0.0", formatAppCopyVersion("Demo", null, "v2.0.0"))
+        assertEquals("Demo", formatAppCopyVersion("Demo", "", ""))
+    }
 }
