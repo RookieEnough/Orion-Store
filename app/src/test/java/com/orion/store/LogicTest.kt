@@ -3399,4 +3399,14 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test
+    fun `formatInstalledAppsExport sorts entries and formats version and package`() {
+        val apps = listOf(
+            AppItem(id = "z", name = "Zebra", packageName = "com.example.zebra"),
+            AppItem(id = "a", name = "Alpha", packageName = "com.example.alpha"),
+        )
+        val out = formatInstalledAppsExport(apps, mapOf("z" to "v2.0.0", "a" to "1.5.0", "blank" to ""))
+        assertEquals("Alpha (com.example.alpha) - v1.5.0\nZebra (com.example.zebra) - v2.0.0", out)
+    }
 }

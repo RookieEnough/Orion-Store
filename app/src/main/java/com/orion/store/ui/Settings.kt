@@ -719,6 +719,20 @@ fun SettingsScreen(vm: MainViewModel) {
                         Section(stringResource(R.string.guide_janitor)) {
                             Toggle(Sym.CleaningServices, stringResource(R.string.settings_auto_cleanup_installer), stringResource(R.string.settings_remove_apks_after_they_install), s.deleteApk) { vm.set { it.copy(deleteApk = !it.deleteApk) } }
                             InfoCard(stringResource(R.string.settings_janitor_mode_clears_installed_apk_files))
+                            val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+                            val copiedListMsg = stringResource(R.string.settings_installed_list_copied)
+                            SRow(
+                                Sym.ContentCopy,
+                                stringResource(R.string.settings_export_installed_list),
+                                stringResource(R.string.settings_export_installed_list_desc, s.installedVersions.size),
+                                onClick = {
+                                    val text = formatInstalledAppsExport(vm.allApps(), s.installedVersions)
+                                    if (text.isNotEmpty()) {
+                                        clip.setText(androidx.compose.ui.text.AnnotatedString(text))
+                                        vm.haptic(H.SUCCESS); vm.toast(copiedListMsg)
+                                    }
+                                },
+                            ) { Chevron() }
                         }
                     }
                     "visuals" -> {
