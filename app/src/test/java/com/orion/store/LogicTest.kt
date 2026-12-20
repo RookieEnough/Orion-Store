@@ -3399,4 +3399,11 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test
+    fun `assetLeaf decodes and trims trailing encoded spaces so apk assets match`() {
+        assertEquals("My App.apk", CatalogProcessor.assetLeaf("https://example.com/My%20App.apk%20"))
+        assertTrue(CatalogProcessor.isInstallerAsset("https://example.com/My%20App.apk%20"))
+        assertFalse(CatalogProcessor.isInstallerAsset("https://example.com/My%20App.apk.sha256%20"))
+    }
 }

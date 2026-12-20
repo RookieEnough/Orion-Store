@@ -169,10 +169,12 @@ object CatalogProcessor {
     private val INSTALLER_EXT = Regex("""\.(?:apk|apks|xapk|apkm)$""", RegexOption.IGNORE_CASE)
     private val NON_INSTALLER_EXT = Regex("""\.(?=[^.]*[a-z])[a-z0-9]{1,8}$""", RegexOption.IGNORE_CASE)
 
-    /** The file-name part of an asset name or URL, without query/fragment and without a GitHub-style trailing `/download`. */
+    /** The file-name part of an asset name or URL, without query/fragment, trailing whitespace/encoded spaces, or a GitHub-style trailing `/download`. */
     fun assetLeaf(raw: String): String = raw.substringBefore('?').substringBefore('#').trimEnd('/')
         .let { if (it.lowercase().endsWith("/download")) it.dropLast(9) else it }
-        .substringAfterLast('/').trim()
+        .substringAfterLast('/')
+        .let { runCatching { java.net.URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") }.getOrDefault(it) }
+        .trim()
 
     /**
      * True when an asset name or URL is something that can be installed.
