@@ -153,6 +153,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
     var target by remember(app.id) { mutableStateOf<VersionOption?>(null) }
     val activeTarget = target?.takeIf { t -> app.availableVersions.any { it.tag == t.tag && it.version == t.version && it.type == t.type } }
     var versions by remember { mutableStateOf(false) }; var variants by remember { mutableStateOf(false) }
+    var reportSheet by remember { mutableStateOf(false) }
     var microG by remember { mutableStateOf(false) }; var shareSheet by remember { mutableStateOf(false) }
     var ignoreMenu by remember { mutableStateOf(false) }; var lightbox by remember { mutableStateOf<Int?>(null) }
     var cleanupPrompt by remember(app.id) { mutableStateOf(cleanup != null) }; var handled by remember(app.id) { mutableStateOf(false) }
@@ -211,13 +212,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
             cleanupPrompt = false; cleaning = false
         }
     }
-    fun report() {
-        val mail = vm.config?.supportEmail ?: Defaults.SUPPORT_EMAIL
-        if (!vm.tracker.open("mailto:$mail?subject=${Uri.encode("Report Issue: ${app.name}")}")) {
-            clip.setText(AnnotatedString(mail))
-            vm.toast(emailFallbackMsg)
-        }
-    }
+    fun report() { reportSheet = true }
 
     val shown = activeTarget ?: preferredVersionOption(app, activeStream) ?: app.availableVersions.firstOrNull()
     val directNotes = shown?.notes?.takeIf { it.isNotBlank() } ?: app.releaseNotes?.takeIf { it.isNotBlank() }
@@ -883,10 +878,90 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
 
     if (shareSheet) ShareLinksSheet(vm, app) { shareSheet = false }
     if (inspecting) InspectSheet(vm, app) { inspecting = false }
+    if (reportSheet) AppIssueReportSheet(vm, app, local, shown?.displayVersion() ?: app.latestVersion, activeStream, emailFallbackMsg) { reportSheet = false }
     lightbox?.let { Lightbox(app.screenshots, it) { lightbox = null } }
 }
 
 private const val NOTES_FAILED = "\u0000"
+
+/** In-app issue reporting sheet for a specific app with category chips, auto-attached diagnostics, copy/GitHub/email actions. */
+@Composable
+private fun AppIssueReportSheet(
+    vm: MainViewModel,
+    app: AppItem,
+    installedVersion: String?,
+    offeredVersion: String?,
+    stream: String,
+    emailFallbackMsg: String,
+    onDismiss: () -> Unit,
+) = OrionSheet(onDismiss) {
+    val cs = MaterialTheme.colorScheme
+    val clip = LocalClipboardManager.current
+    var category by remember { mutableStateOf(APP_ISSUE_CATEGORIES.first()) }
+    var note by remember { mutableStateOf("") }
+    val abi = remember { android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty().ifEmpty { "unknown" } }
+    val sdk = android.os.Build.VERSION.SDK_INT
+    val body = formatAppIssueReport(app, category, note, installedVersion, offeredVersion, stream, abi, sdk)
+    val copiedMsg = stringResource(R.string.detail_issue_copied)
+
+    SheetTitle(stringResource(R.string.detail_report_an_issue), Sym.Flag, app.name)
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(stringResource(R.string.detail_issue_category), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            APP_ISSUE_CATEGORIES.forEach { c ->
+                FilterChip(selected = category == c, onClick = { category = c; vm.haptic(H.SELECTION) }, label = { Text(c) })
+            }
+        }
+        OutlinedTextField(
+            value = note,
+            onValueChange = { note = it },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 3,
+            maxLines = 5,
+            label = { Text(stringResource(R.string.detail_issue_note_label)) },
+            placeholder = { Text(stringResource(R.string.detail_issue_note_hint)) },
+        )
+        Surface(shape = RoundedCornerShape(16.dp), color = cs.surfaceContainer) {
+            Text(body, Modifier.fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+        Button(
+            onClick = {
+                val title = Uri.encode("[$category] ${app.name}")
+                val encBody = Uri.encode(body)
+                vm.tracker.open("https://github.com/RookieEnough/Orion-Store/issues/new?title=$title&body=$encBody")
+                onDismiss()
+            },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            shapes = ButtonDefaults.shapes(),
+        ) {
+            Icon(Sym.OpenInNew, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.detail_issue_submit_github))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(
+                onClick = { clip.setText(AnnotatedString(body)); vm.haptic(H.SUCCESS); vm.toast(copiedMsg) },
+                modifier = Modifier.weight(1f),
+                shapes = ButtonDefaults.shapes(),
+            ) { Text(stringResource(R.string.detail_issue_copy)) }
+            OutlinedButton(
+                onClick = {
+                    val mail = vm.config?.supportEmail ?: Defaults.SUPPORT_EMAIL
+                    if (!vm.tracker.open("mailto:$mail?subject=${Uri.encode("Report Issue: ${app.name} ($category)")}&body=${Uri.encode(body)}")) {
+                        clip.setText(AnnotatedString(mail))
+                        vm.toast(emailFallbackMsg)
+                    }
+                    onDismiss()
+                },
+                modifier = Modifier.weight(1f),
+                shapes = ButtonDefaults.shapes(),
+            ) { Text(stringResource(R.string.detail_issue_email)) }
+        }
+    }
+}
 
 
 /** The release notes of the version Download would fetch, folded into one row that shows at once; the notes fill in when they arrive. */

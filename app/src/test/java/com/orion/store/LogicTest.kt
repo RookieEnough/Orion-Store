@@ -3399,4 +3399,26 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test
+    fun `formatAppIssueReport includes diagnostics and user note`() {
+        val app = AppItem(id = "demo-app", name = "Demo App", packageName = "com.example.demo")
+        val report = formatAppIssueReport(
+            app = app,
+            category = "Broken download",
+            note = "404 on arm64 asset",
+            installedVersion = "1.0.0",
+            offeredVersion = "1.1.0",
+            stream = "Stable",
+            deviceAbi = "arm64-v8a",
+            androidSdk = 35,
+        )
+        assertTrue(report.contains("Demo App"))
+        assertTrue(report.contains("com.example.demo"))
+        assertTrue(report.contains("Broken download"))
+        assertTrue(report.contains("1.0.0"))
+        assertTrue(report.contains("1.1.0"))
+        assertTrue(report.contains("arm64-v8a"))
+        assertTrue(report.contains("404 on arm64 asset"))
+    }
 }
