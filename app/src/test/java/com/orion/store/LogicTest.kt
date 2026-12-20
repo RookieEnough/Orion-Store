@@ -3399,4 +3399,13 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test fun newlyAddedCatalogIdsTrackDiffsAfterInitialLoad() {
+        val a = AppItem(id = "a", name = "A")
+        val b = AppItem(id = "b", name = "B")
+        val c = AppItem(id = "c", name = "C")
+        assertTrue(CatalogProcessor.newlyAddedIds(listOf(a, b), emptyList()).isEmpty())
+        assertEquals(setOf("c"), CatalogProcessor.newlyAddedIds(listOf(a, b, c), listOf(a, b)))
+        assertTrue(CatalogProcessor.newlyAddedIds(listOf(a, b), listOf(a, b)).isEmpty())
+    }
 }

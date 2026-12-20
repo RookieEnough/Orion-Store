@@ -693,6 +693,13 @@ object CatalogProcessor {
     fun shouldKeepExistingCatalog(raw: JsonElement?, existingCount: Int): Boolean =
         existingCount > 0 && (raw !is JsonArray || raw.isEmpty())
 
+    /** Returns IDs present in [fresh] that were absent in [old], or empty on an initial load when [old] is empty. */
+    fun newlyAddedIds(fresh: List<AppItem>, old: List<AppItem>): Set<String> {
+        if (old.isEmpty()) return emptySet()
+        val prev = old.mapTo(HashSet(old.size)) { it.id }
+        return fresh.mapNotNull { it.id.takeIf { id -> id !in prev } }.toSet()
+    }
+
     fun process(rawApps: JsonElement?, mirror: Map<String, List<Release>>): List<AppItem> =
         (rawApps as? JsonArray).orEmpty().mapNotNull(::sanitizeApp).map { processItem(it, mirror) }
 
