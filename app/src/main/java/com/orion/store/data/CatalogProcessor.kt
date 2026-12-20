@@ -61,17 +61,19 @@ object CatalogProcessor {
 
     private val VERSION_NOISE = listOf("armeabi-v7a", "arm64-v8a", "x86_64", "x86", "v7a", "v8a", "-all", "_all", "-universal", "_universal", "universal", ".apks", ".xapk", ".apkm", ".apk", "release", "mod", "beta", "alpha", "nightly", "debug")
     private val PRERELEASE_SUFFIX = Regex("[-._]?(?:beta|alpha|nightly|debug)(?:\\.?\\d+)?")
-    // The trailing group keeps a numeric build number ("4.3.4-4445") while rejecting hex git SHA prefixes ("-11507ac106...")
+    // The trailing group keeps a numeric build number ("4.3.4-4445") or short alphanumeric tag suffix ("1.7.5-tv8")
+    // while rejecting hex git SHA prefixes ("-11507ac106...").
     // An attached "a"/"b" prerelease ("1.2.3a1", "1.27.1a.29") stays part of the version, so it equals the installed version name
     // and parseVersionSpec ranks it as the prerelease it is
-    private val VERSION = Regex("v?(\\d+(?:\\.\\d+)+(?:[-._]\\d+(?![a-z0-9]))*(?:[ab][._]?\\d+(?:\\.\\d+)*(?![a-z0-9]))?)")
+    private val VERSION = Regex("v?(\\d+(?:\\.\\d+)+(?:[-._]\\d+(?![a-z0-9]))*(?:[ab][._]?\\d+(?:\\.\\d+)*(?![a-z0-9]))?(?:-(?![0-9a-f]{6,}(?![a-z0-9]))[a-z]{1,6}\\d+(?![a-z0-9]))?)")
     private val ATTACHED_PRE_VERSION = Regex("\\d+(?:\\.\\d+)+[ab][._]?\\d+(?:\\.\\d+)*")
+    private val NUMERIC_DASH = Regex("(?<=\\d)-(?=\\d)")
     private val REPO_HOST = Regex("^https?://(www\\.)?(github\\.com|gitlab\\.com|codeberg\\.org)/")
     fun extractVersion(s: String?): String? {
         var c = s?.lowercase()?.trim() ?: return null
         c = PRERELEASE_SUFFIX.replace(c, "")
         VERSION_NOISE.forEach { c = c.replace(it, "") }
-        return VERSION.find(c)?.groupValues?.get(1)?.replace('-', '.')
+        return VERSION.find(c)?.groupValues?.get(1)?.replace(NUMERIC_DASH, ".")
     }
 
     fun formatSize(bytes: Long?): String {

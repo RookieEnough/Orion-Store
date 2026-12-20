@@ -638,6 +638,10 @@ class LogicTest {
         assertEquals("2.0.0", CatalogProcessor.extractVersion("v2.0.0"))
         assertEquals("1.2.3", CatalogProcessor.extractVersion("app-1.2.3-arm64-v8a.apk"))
         assertEquals("1.2.3", CatalogProcessor.extractVersion("v1.2.3-beta.1"))
+        assertEquals("1.7.5-tv8", CatalogProcessor.extractVersion("v1.7.5-tv8"))
+        assertEquals("1.7.5-tv1", CatalogProcessor.extractVersion("v1.7.5-tv1"))
+        assertEquals("4.3.4.4445", CatalogProcessor.extractVersion("4.3.4-4445"))
+        assertEquals("153.0.8010.37", CatalogProcessor.extractVersion("v153.0.8010.37-11507ac1061b5ea227806f5e84db5a57df6ccf6a"))
         // The installed version name equals the version taken from the tag, so there is no update to itself, and the next one is newer
         assertEquals(0, compareVersions("1.27.1a.29", CatalogProcessor.extractVersion("v1.27.1a.29")))
         assertTrue(compareVersions("1.27.1a.30", "1.27.1a.29") > 0)
