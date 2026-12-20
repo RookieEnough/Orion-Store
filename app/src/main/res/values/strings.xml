@@ -830,6 +830,9 @@
     <string name="settings_choose_installer">Choose Installer</string>
     <string name="settings_classic_rows_preview_each_app_s">Classic rows preview each app\'s description, tap See more to read it all</string>
     <string name="settings_clean_now">Clean now</string>
+    <string name="settings_copy_diagnostics">Copy diagnostics</string>
+    <string name="settings_copy_diagnostics_desc">Copy version, ABI, SDK, and app counts for bug reports</string>
+    <string name="settings_diagnostics_copied">Diagnostics copied</string>
     <string name="settings_clear_system_cache">Clear system cache</string>
     <string name="settings_close_developer_options_from_the_bottom">Close developer options from the bottom of this page when you are done.</string>
     <string name="settings_cloud_backup">Cloud backup</string>

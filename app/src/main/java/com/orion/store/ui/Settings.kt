@@ -719,6 +719,27 @@ fun SettingsScreen(vm: MainViewModel) {
                         Section(stringResource(R.string.guide_janitor)) {
                             Toggle(Sym.CleaningServices, stringResource(R.string.settings_auto_cleanup_installer), stringResource(R.string.settings_remove_apks_after_they_install), s.deleteApk) { vm.set { it.copy(deleteApk = !it.deleteApk) } }
                             InfoCard(stringResource(R.string.settings_janitor_mode_clears_installed_apk_files))
+                            val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+                            val diagCopiedMsg = stringResource(R.string.settings_diagnostics_copied)
+                            SRow(
+                                Sym.Info,
+                                stringResource(R.string.settings_copy_diagnostics),
+                                stringResource(R.string.settings_copy_diagnostics_desc),
+                                onClick = {
+                                    val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty().ifEmpty { "unknown" }
+                                    val text = formatDeviceDiagnostics(
+                                        storeVersion = STORE_VERSION,
+                                        deviceAbi = abi,
+                                        androidSdk = android.os.Build.VERSION.SDK_INT,
+                                        catalogApps = d.apps.size,
+                                        installedTracked = s.installedVersions.size,
+                                        orbitApps = d.orbit.size,
+                                        perfMode = s.perf,
+                                    )
+                                    clip.setText(androidx.compose.ui.text.AnnotatedString(text))
+                                    vm.haptic(H.SUCCESS); vm.toast(diagCopiedMsg)
+                                },
+                            ) { Chevron() }
                         }
                     }
                     "visuals" -> {
