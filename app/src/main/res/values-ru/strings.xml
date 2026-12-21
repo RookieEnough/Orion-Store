@@ -509,6 +509,8 @@
     <string name="games_this_run">Этот забег</string>
     <string name="gate_copy_api_key">Копировать API-ключ</string>
     <string name="gate_developer_bypass">Обход разработчика</string>
+    <string name="gate_remind_me_later">Remind me in 3 days</string>
+    <string name="gate_postponed_toast">Store update postponed for %1$d days</string>
     <string name="gate_enter_your_virustotal_api_key">Введите ваш VirusTotal API ключ</string>
     <string name="gate_forced_update_preview">Просмотр принудительного обновления</string>
     <string name="gate_hide_api_key">Скрыть API ключ</string>
@@ -2032,7 +2034,7 @@
     <string name="instopt_test_label">Разрешить тестовые сборки</string>
     <string name="logic_clash_hidden_body">%1$s исчезло с главного экрана, но копия всё ещё есть на этом телефоне: в %2$s или осталась после удаления, сохранившего данные. Та копия от другого создателя, поэтому Android отказывает этой.\n\nРешение: удалите %1$s и оттуда тоже (откройте Secure Folder или другой профиль, затем Настройки, Приложения, %1$s, Удалить). Затем попробуйте снова.</string>
     <string name="logic_clash_hidden_title">Скрытая копия %1$s мешает этому</string>
-    <string name="logic_clash_installed_body">Приложение %1$s на вашем телефоне пришло откуда-то ещё, например из Play Store или другого мода. Android позволяет заменять приложение только копией от того же создателя, а эта от другого.\n\nРешение: удалите текущее %1$s, затем установите это. Сначала сохраните всё важное: при удалении данные приложения стираются.</string>
+    <string name="logic_clash_installed_body">The %1$s on your phone came from somewhere else, like Play Store or a different mod. Android only lets an app be replaced by a copy from the same maker, and this one is from a different maker.\n\nFix: uninstall your current %1$s, then install this one. Back up anything important first: uninstalling deletes the app\'s data.\n\nWant both side-by-side? Export the APK and use a package cloner (such as Beyond Install) to assign a custom package name before installing.</string>
     <string name="logic_clash_installed_title">Не установится поверх вашего %1$s</string>
     <string name="logic_clash_system_body">%1$s встроено в ваш телефон, и Android принимает обновления для него только от производителя телефона. Модифицированная копия не может его заменить, даже после удаления через Debloat.\n\nРешение: выберите версию мода, которая устанавливается как отдельное приложение (часто называется non-root), или используйте root.</string>
     <string name="logic_clash_system_title">%1$s шло вместе с телефоном</string>
@@ -2407,6 +2409,8 @@
     <string name="community_tv_source_required">Укажите URL репозитория или прямую ссылку на файл.</string>
     <string name="community_tv_where_releases_live">Репозиторий, откуда Orion берёт релизы, или прямая ссылка.</string>
     <string name="detail_add_to_orbit">Добавить в Орбиту</string>
+    <string name="detail_hand_off_to_orbit">Hand off to Orbit</string>
+    <string name="vm_handed_off_to_orbit">Handed off %1$s to Orbit</string>
     <string name="detail_auto_update_back">%1$s снова обновляется автоматически</string>
     <string name="detail_auto_update_skip">%1$s исключено из автообновлений</string>
     <string name="detail_compatible">Совместимо</string>
@@ -2571,6 +2575,7 @@
     <string name="orbit_sort_by_name">По имени</string>
     <string name="orbit_sort_date_added">По дате добавления</string>
     <string name="orbit_sort_update_date">По обновлению</string>
+    <string name="orbit_sort_updates_first">Updates First</string>
     <string name="orbit_source_btn">Источник</string>
     <string name="orbit_track_only">Только следить</string>
     <string name="orbit_track_only_active">Уведомляет о новых версиях без установки</string>
@@ -2698,6 +2703,8 @@
     <string name="settings_include_pre_releases">Включать пререлизы</string>
     <string name="settings_include_pre_releases_desc">Выбирать более свежие Beta, Alpha и Nightly сборки по всему каталогу</string>
     <string name="settings_lock_preferred_variant">Запомнить выбор сборки</string>
+    <string name="settings_skip_vt_warnings">Disable VirusTotal scan warnings</string>
+    <string name="settings_skip_vt_warnings_desc">Skip the mod disclaimer pop-ups before scanning an app with VirusTotal</string>
     <string name="settings_lock_variant_active">Выбрано %1$s · пропускает выбор при наличии. Выключите для сброса.</string>
     <string name="settings_lock_variant_idle">Запоминает ваш первый выбор варианта, если он доступен</string>
     <string name="settings_loud">Громко</string>
@@ -2811,6 +2818,7 @@
     <string name="vm_magisk_remove_failed">Не удалось удалить модуль</string>
     <string name="vm_magisk_root_required_remove">Для удаления модулей нужен Root-режим</string>
     <string name="vm_magisk_zip_missing">Файл ZIP модуля отсутствует</string>
+    <string name="vm_apk_no_longer_cached">Downloaded APK is no longer available. Please download again.</string>
     <string name="vm_no_downloadable_release">Не найдена ссылка для скачивания %1$s.</string>
     <string name="vm_orion_wait_wifi">Обновление Orion подождёт Wi-Fi</string>
     <string name="vm_queue_cleared">Очередь очищена</string>
