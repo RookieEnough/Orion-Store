@@ -509,6 +509,8 @@
     <string name="games_this_run">Ang run na ito</string>
     <string name="gate_copy_api_key">Kopyahin ang API key</string>
     <string name="gate_developer_bypass">Bypass ng developer</string>
+    <string name="gate_remind_me_later">Remind me in 3 days</string>
+    <string name="gate_postponed_toast">Store update postponed for %1$d days</string>
     <string name="gate_enter_your_virustotal_api_key">Ilagay ang VirusTotal API key mo</string>
     <string name="gate_forced_update_preview">Preview ng forced update</string>
     <string name="gate_hide_api_key">Itago ang API key</string>
@@ -2032,7 +2034,7 @@
     <string name="instopt_test_label">Payagan ang test builds</string>
     <string name="logic_clash_hidden_body">Wala na ang %1$s sa home screen mo, pero may kopya pa rin sa phone na ito: sa %2$s, o naiwan ng isang uninstall na nagpanatili ng data nito. Ibang gumawa ang kopyang iyon, kaya tinatanggihan ng Android ang isang ito.\n\nAyos: i-uninstall din ang %1$s doon (buksan ang Secure Folder o ang ibang profile, tapos Mga Setting, Mga App, %1$s, I-uninstall). Saka subukan ulit.</string>
     <string name="logic_clash_hidden_title">May nakatagong kopya ng %1$s na humaharang dito</string>
-    <string name="logic_clash_installed_body">Ang %1$s sa phone mo ay galing sa ibang lugar, tulad ng Play Store o ibang mod. Hinahayaan lang ng Android na mapalitan ang isang app ng kopya mula sa parehong gumawa, at ibang gumawa ang isang ito.\n\nAyos: i-uninstall ang kasalukuyang %1$s mo, saka i-install ang isang ito. I-back up muna ang anumang mahalaga: binubura ng pag-uninstall ang data ng app.</string>
+    <string name="logic_clash_installed_body">The %1$s on your phone came from somewhere else, like Play Store or a different mod. Android only lets an app be replaced by a copy from the same maker, and this one is from a different maker.\n\nFix: uninstall your current %1$s, then install this one. Back up anything important first: uninstalling deletes the app\'s data.\n\nWant both side-by-side? Export the APK and use a package cloner (such as Beyond Install) to assign a custom package name before installing.</string>
     <string name="logic_clash_installed_title">Hindi ito mai-install sa ibabaw ng %1$s mo</string>
     <string name="logic_clash_system_body">Built-in na sa phone mo ang %1$s, at tumatanggap lang ang Android ng mga update para dito mula sa gumawa ng phone. Hindi ito kayang palitan ng modded na kopya, kahit alisin ito gamit ang Debloat.\n\nAyos: pumili ng bersyon ng mod na nai-install bilang hiwalay na app (madalas tinatawag na non-root), o gumamit ng root.</string>
     <string name="logic_clash_system_title">Kasama na sa phone mo ang %1$s</string>
@@ -2407,6 +2409,8 @@
     <string name="community_tv_source_required">Maglagay ng repo URL o direct download link.</string>
     <string name="community_tv_where_releases_live">Ang repo na sinusubaybayan ng Orion para sa mga release, o direct link.</string>
     <string name="detail_add_to_orbit">Idagdag sa Orbita</string>
+    <string name="detail_hand_off_to_orbit">Hand off to Orbit</string>
+    <string name="vm_handed_off_to_orbit">Handed off %1$s to Orbit</string>
     <string name="detail_auto_update_back">Kasali na uli sa auto-update ang %1$s</string>
     <string name="detail_auto_update_skip">Hindi na kasama sa auto-update ang %1$s</string>
     <string name="detail_compatible">Compatible</string>
@@ -2571,6 +2575,7 @@
     <string name="orbit_sort_by_name">Pangalan</string>
     <string name="orbit_sort_date_added">Petsa ng pagdagdag</string>
     <string name="orbit_sort_update_date">Petsa ng update</string>
+    <string name="orbit_sort_updates_first">Updates First</string>
     <string name="orbit_source_btn">Pinagmulan</string>
     <string name="orbit_track_only">Subaybayan lang</string>
     <string name="orbit_track_only_active">Ibinabalita ang bagong bersyon, walang ini-install</string>
@@ -2698,6 +2703,8 @@
     <string name="settings_include_pre_releases">Isama ang pre-releases</string>
     <string name="settings_include_pre_releases_desc">Mas unahin ang mga bagong Beta, Alpha at Nightly sa buong katalogo</string>
     <string name="settings_lock_preferred_variant">I-lock ang napiling variant</string>
+    <string name="settings_skip_vt_warnings">Disable VirusTotal scan warnings</string>
+    <string name="settings_skip_vt_warnings_desc">Skip the mod disclaimer pop-ups before scanning an app with VirusTotal</string>
     <string name="settings_lock_variant_active">Naka-lock sa %1$s · lalaktawan ang pagpili kapag meron. I-off para i-reset.</string>
     <string name="settings_lock_variant_idle">Tandaan ang unang piniling variant para hindi na magtanong uli</string>
     <string name="settings_loud">Malakas</string>
@@ -2811,6 +2818,7 @@
     <string name="vm_magisk_remove_failed">Hindi matanggal ang module</string>
     <string name="vm_magisk_root_required_remove">Kailangan ng Root mode para magtanggal ng modules</string>
     <string name="vm_magisk_zip_missing">Nawawala ang ZIP file ng module</string>
+    <string name="vm_apk_no_longer_cached">Downloaded APK is no longer available. Please download again.</string>
     <string name="vm_no_downloadable_release">Walang nahanap na download link para sa %1$s.</string>
     <string name="vm_orion_wait_wifi">Maghihintay ng Wi-Fi ang update ng Orion</string>
     <string name="vm_queue_cleared">Nilinis ang pila</string>
