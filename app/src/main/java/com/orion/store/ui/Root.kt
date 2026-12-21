@@ -48,6 +48,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -523,7 +524,7 @@ fun Header(vm: MainViewModel) {
             } else SearchPill(vm, subtitle)
         }
         AnimatedVisibility(vm.storeUpdateAvailable) {
-            FilledTonalIconButton({ vm.fBypassed = false; vm.loadApps(true) }, shapes = IconButtonDefaults.shapes()) { Icon(Sym.SystemUpdate, stringResource(R.string.root_store_update)) }
+            FilledTonalIconButton({ vm.fBypassed = false; vm.set { it.copy(postponedStoreUpdateUntil = 0L) }; vm.loadApps(true) }, shapes = IconButtonDefaults.shapes()) { Icon(Sym.SystemUpdate, stringResource(R.string.root_store_update)) }
         }
         if (Device.isTv) TvBetaPill(vm)
         if (vm.tab == Tab.ABOUT) IconButton({ vm.haptic(H.LIGHT); vm.open(Overlay.GUIDE) }) { Icon(Sym.MenuBook, stringResource(R.string.guide_know_orion)) }
@@ -591,10 +592,13 @@ private fun SearchPill(vm: MainViewModel, scope: String) {
     var typed by remember { mutableStateOf(q) }
     LaunchedEffect(q) { if (q != typed) typed = q }
     LaunchedEffect(typed) { if (typed != q) { kotlinx.coroutines.delay(120); set(typed) } }
+    var searchFocused by remember { mutableStateOf(false) }
+    // The pill stays on screen under an app's page with its focus, so leaving Orion and coming back made Android raise the keyboard over the page.
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(vm.selectedApp != null) { if (vm.selectedApp != null && searchFocused) focusManager.clearFocus() }
     // Capped so the pill keeps a search bar's proportions on tablets and TVs instead of running across the whole store
     Row(Modifier.fillMaxWidth().widthIn(max = 680.dp).height(52.dp).clip(Pill).background(cs.surfaceContainerHigh).padding(start = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Logo(vm)
-        var searchFocused by remember { mutableStateOf(false) }
         BasicTextField(typed, { typed = it }, Modifier.weight(1f).onFocusChanged { st ->
             if (st.isFocused && !searchFocused) vm.sound(com.orion.store.platform.SoundEvent.SEARCH_ACTIVATE)
             searchFocused = st.isFocused
@@ -760,7 +764,18 @@ private fun Overlays(vm: MainViewModel) {
     vm.installIssue?.let { i ->
         fun close() { vm.installIssue = null }
         AlertDialog(::close, icon = { Icon(Sym.ErrorOutline, null) }, title = { Text(i.title) },
-            text = { Text(i.text, Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) },
+            text = {
+                Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(i.text)
+                    if (i.uninstall != null && i.retry != null) {
+                        TextButton({ close(); vm.exportApk(i.app, i.retry) }) {
+                            Icon(Sym.SaveAlt, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.detail_export_apk_to_downloads))
+                        }
+                    }
+                }
+            },
             confirmButton = {
                 if (i.uninstall != null) TextButton({ close(); vm.tracker.uninstall(i.uninstall) }) { Text(stringResource(R.string.root_uninstall_current)) }
                 else TextButton(::close) { Text(stringResource(R.string.root_got_it)) }

@@ -580,6 +580,9 @@ fun SettingsScreen(vm: MainViewModel) {
                         Toggle(Sym.Lock, stringResource(R.string.settings_lock_preferred_variant), lockDesc, s.lockVariant) {
                             vm.set { it.copy(lockVariant = !it.lockVariant, preferredVariant = if (it.lockVariant) "" else it.preferredVariant) }
                         }
+                        Toggle(Sym.Security, stringResource(R.string.settings_skip_vt_warnings), stringResource(R.string.settings_skip_vt_warnings_desc), s.skipVtModWarnings) {
+                            vm.set { it.copy(skipVtModWarnings = !it.skipVtModWarnings) }
+                        }
                         Toggle(Sym.FilterList, stringResource(R.string.new_skip_apps_from_other_stores), stringResource(R.string.new_apps_installed_by_play_store_or_another), s.skipOtherStores) {
                             vm.set { it.copy(skipOtherStores = !it.skipOtherStores) }
                         }
@@ -1546,10 +1549,16 @@ fun DownloadsSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDism
                 SegmentedListItem({ a?.let { open(it.id) } }, ListItemDefaults.segmentedShapes(idx, rows), colors = colors,
                     leadingContent = { a?.let { AppIcon(it, 44.dp) } ?: TonalIcon(Sym.Inventory, Safe) }, supportingContent = { Text(stringResource(R.string.logic_ready_to_install)) },
                     trailingContent = {
-                        if (vm.installingId == id) IconButton({ vm.installingId = null }) { Icon(Sym.Close, stringResource(R.string.settings_stop_waiting)) }
-                        else Button({
-                            if (a == null) vm.toast(ctx.getString(R.string.settings_download_unlinked)) else vm.installFile(a, file)
-                        }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text(stringResource(R.string.common_install)) }
+                        when {
+                            vm.installingId == id -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                LoadingIndicator(Modifier.size(28.dp))
+                                IconButton({ vm.installingId = null }) { Icon(Sym.Close, stringResource(R.string.settings_stop_waiting)) }
+                            }
+                            vm.scanningId == id -> LoadingIndicator(Modifier.size(28.dp))
+                            else -> Button({
+                                if (a == null) vm.toast(ctx.getString(R.string.settings_download_unlinked)) else vm.installFile(a, file)
+                            }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text(stringResource(R.string.common_install)) }
+                        }
                     }) { Text(a?.name ?: id, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
             itemsIndexed(activeList, key = { _, id -> "active-$id" }) { idx, id ->

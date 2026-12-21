@@ -113,7 +113,7 @@ object Downloads {
         return f.takeIf { it.parentFile == d }
     }
 
-    fun active() = jobs.keys.toList()
+    fun active(): List<String> = ArrayList(jobs.keys)
 
     /** [urgent] skips the queue: a required Orion update must not wait for other downloads. */
     @OptIn(DelicateCoroutinesApi::class)

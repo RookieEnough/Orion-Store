@@ -2020,7 +2020,7 @@
     <string name="instopt_test_label">Zezwól na kompilacje testowe</string>
     <string name="logic_clash_hidden_body">%1$s zniknęła z ekranu głównego, ale kopia wciąż jest na tym telefonie: w %2$s albo została po odinstalowaniu, które zachowało jej dane. Ta kopia jest od innego twórcy, więc Android odrzuca tę.\n\nPoprawka: odinstaluj %1$s także stamtąd (otwórz Bezpieczny folder lub inny profil, potem Ustawienia, Aplikacje, %1$s, Odinstaluj). Potem spróbuj ponownie.</string>
     <string name="logic_clash_hidden_title">Ukryta kopia %1$s to blokuje</string>
-    <string name="logic_clash_installed_body">%1$s na twoim telefonie pochodzi skądinąd, na przykład z Play Store lub innego moda. Android pozwala zastąpić aplikację tylko kopią od tego samego twórcy, a ta jest od innego twórcy.\n\nPoprawka: odinstaluj obecne %1$s, potem zainstaluj to. Najpierw zrób kopię zapasową tego, co ważne: odinstalowanie usuwa dane aplikacji.</string>
+    <string name="logic_clash_installed_body">%1$s na twoim telefonie pochodzi skądinąd, na przykład z Play Store lub innego moda. Android pozwala zastąpić aplikację tylko kopią od tego samego twórcy, a ta jest od innego twórcy.\n\nPoprawka: odinstaluj obecne %1$s, potem zainstaluj to. Najpierw zrób kopię zapasową tego, co ważne: odinstalowanie usuwa dane aplikacji.\n\nChcesz mieć obie wersje obok siebie? Wyeksportuj plik APK i użyj klonera pakietów (np. Beyond Install), aby nadać własną nazwę pakietu przed instalacją.</string>
     <string name="logic_clash_installed_title">To nie zainstaluje się na twoim %1$s</string>
     <string name="logic_clash_system_body">%1$s jest wbudowana w twój telefon, a Android przyjmuje dla niej aktualizacje tylko od producenta telefonu. Zmodowana kopia nie może jej zastąpić, nawet po usunięciu przez Debloat.\n\nPoprawka: wybierz wersję moda, która instaluje się jako osobna aplikacja (często nazywana non-root), albo użyj roota.</string>
     <string name="logic_clash_system_title">%1$s przyszła z twoim telefonem</string>
@@ -3112,4 +3112,12 @@
     <string name="settings_dock_layout_desc">Stos widać z tyłu</string>
     <string name="settings_dock_layout_stacked">Stos</string>
     <string name="settings_dock_layout_flat">Płaski</string>
+    <string name="gate_remind_me_later">Przypomnij za 3 dni</string>
+    <string name="gate_postponed_toast">Aktualizacja sklepu odłożona o %1$d dni</string>
+    <string name="detail_hand_off_to_orbit">Przekaż do Orbit</string>
+    <string name="vm_handed_off_to_orbit">Przekazano %1$s do Orbit</string>
+    <string name="orbit_sort_updates_first">Najpierw aktualizacje</string>
+    <string name="settings_skip_vt_warnings">Wyłącz ostrzeżenia VirusTotal</string>
+    <string name="settings_skip_vt_warnings_desc">Pomijaj komunikaty o modach przed skanowaniem w VirusTotal</string>
+    <string name="vm_apk_no_longer_cached">Pobrany plik APK nie jest już dostępny. Pobierz go ponownie.</string>
 </resources>

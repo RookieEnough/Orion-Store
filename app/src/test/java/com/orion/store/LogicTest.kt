@@ -3399,4 +3399,189 @@ class LogicTest {
         assertEquals("", legacy.tab("android").query)
         assertEquals("Media", legacy.tab("android").category)
     }
+
+    @Test fun tvInTheProductNameIsNotTheArchitectureLabel() {
+        assertEquals("Universal", CatalogProcessor.determineArch("OwnTV-Mobile-v1.1.3.apk", "OwnTV"))
+        assertEquals("x86_64", CatalogProcessor.determineArch("OwnTV-Mobile-x86_64-v1.1.3.apk", "OwnTV"))
+        assertEquals("TV", CatalogProcessor.determineArch("OwnTV-v5.2.3-tv.apk", "OwnTV"))
+        assertEquals("TV", CatalogProcessor.determineArch("OwnTV-Mobile-v1.1.3.apk"))
+        val own = CatalogProcessor.processItem(
+            AppItem(id = "o/own", name = "OwnTV Mobile", githubRepo = "o/own"),
+            mapOf("o/own" to listOf(CatalogProcessor.Release("v1.1.3", "v1.1.3", false, "2026-11-09T00:00:00Z", listOf(Triple("OwnTV-Mobile-v1.1.3.apk", "https://x/a.apk", 40L))))),
+        ).availableVersions.single().variants.single()
+        assertEquals("Universal", own.arch)
+        assertEquals("Universal", variantLabel(own))
+    }
+
+    @Test fun aStoredReadingOfTheSameReleaseDoesNotOutrankTheFreshOne() {
+        fun opt(v: String, tag: String, date: String) = VersionOption("Stable", v, date, listOf(AppVariant("Universal", "https://x/$tag.apk", 1L, "a.apk")), tag = tag)
+        val existing = AppItem(id = "chaka", name = "Chaka", availableVersions = listOf(
+            opt("1.27.1", "v1.27.1a.29", "2026-10-29T00:00:00Z"), opt("1.27.1", "v1.27.1a.28", "2026-10-08T00:00:00Z")))
+        val fresh = AppItem(id = "chaka", name = "Chaka", availableVersions = listOf(
+            opt("1.27.1a.29", "v1.27.1a.29", "2026-10-29T00:00:00Z"), opt("1.27.1a.28", "v1.27.1a.28", "2026-10-08T00:00:00Z")))
+        val merged = CatalogProcessor.preserveFresherStreams(fresh, existing)
+        assertEquals(listOf("1.27.1a.29", "1.27.1a.28"), merged.availableVersions.map { it.version })
+        val newer = AppItem(id = "chaka", name = "Chaka", availableVersions = listOf(opt("1.28.0", "v1.28.0", "2026-12-01T00:00:00Z")))
+        val older = AppItem(id = "chaka", name = "Chaka", availableVersions = listOf(opt("1.27.0", "v1.27.0", "2026-09-01T00:00:00Z")))
+        assertEquals("1.28.0", CatalogProcessor.preserveFresherStreams(older, newer).availableVersions.first().version)
+    }
+
+    @Test fun aDownloadLinkWithRawSpacesIsStillADownloadLink() {
+        assertEquals("https://dl.example.dev/Photomath/Photomath%20v8.48.0%20(PREMIUM).apk#https://example.com/photomath.html",
+            sanitizeDownloadUrl("https://dl.example.dev/Photomath/Photomath v8.48.0 (PREMIUM).apk#https://example.com/photomath.html"))
+        assertEquals("https://dl.example.dev/App%20%5Bmod%5D.apk", sanitizeDownloadUrl("https://dl.example.dev/App [mod].apk"))
+        assertEquals("https://dl.example.dev/a/š.apk", sanitizeDownloadUrl("https://dl.example.dev/a/š.apk"))
+        assertEquals("https://dl.example.dev/Photomath/Photomath%20v8.47.1%20%28Premium%29.apk?token=ab%3D",
+            sanitizeDownloadUrl("https://dl.example.dev/Photomath/Photomath%20v8.47.1%20%28Premium%29.apk?token=ab%3D"))
+        assertEquals("#", sanitizeDownloadUrl("not a link"))
+        assertEquals("#", sanitizeDownloadUrl("file:///sdcard/a b.apk"))
+        assertEquals("#", sanitizeDownloadUrl("  "))
+    }
+
+    @Test fun extractVersionPreservesTagSuffixesAndRejectsAbiAndHashes() {
+        assertEquals("1.7.5-tv8", CatalogProcessor.extractVersion("v1.7.5-tv8"))
+        assertEquals("1.7.5-tv1", CatalogProcessor.extractVersion("v1.7.5-tv1"))
+        assertEquals("4.3.4.4445", CatalogProcessor.extractVersion("4.3.4-4445"))
+        assertEquals("153.0.8010.37", CatalogProcessor.extractVersion("v153.0.8010.37-11507ac1061b5ea227806f5e84db5a57df6ccf6a"))
+        assertEquals("1.2.3", CatalogProcessor.extractVersion("app-1.2.3-arm64.apk"))
+        assertEquals("1.2.3", CatalogProcessor.extractVersion("app-1.2.3-armv7.apk"))
+        assertEquals("1.2.3", CatalogProcessor.extractVersion("app-1.2.3-x64.apk"))
+        assertEquals("1.2.3", CatalogProcessor.extractVersion("app-1.2.3-x86.apk"))
+        assertEquals("1.2.3", CatalogProcessor.extractVersion("app-1.2.3-v8.apk"))
+        assertEquals("1.2.3", CatalogProcessor.extractVersion("app-1.2.3-api21.apk"))
+        assertEquals(0, compareVersions("1.27.1a.29", CatalogProcessor.extractVersion("v1.27.1a.29")))
+    }
+
+    @Test fun isStoreUpdatePostponedSnoozesOptionalUpdatesOnly() {
+        val now = 1_700_000_000_000L
+        val future = now + STORE_UPDATE_SNOOZE_DAYS * 86_400_000L
+        assertEquals(3, STORE_UPDATE_SNOOZE_DAYS)
+        assertTrue(isStoreUpdatePostponed("3.5.9", "3.5.0", future, now))
+        assertTrue(isStoreUpdatePostponed("3.5.9", null, future, now))
+        assertFalse(isStoreUpdatePostponed("3.5.9", "3.5.0", now - 1L, now))
+        assertFalse(isStoreUpdatePostponed("3.5.9", "3.6.0", future, now))
+        // One-time cap: eligible before snoozing on 3.5.9, locked out after snoozing even once expired until updated off 3.5.9.
+        assertTrue(canPostponeStoreUpdate("3.5.9", "3.5.0", ""))
+        assertFalse(canPostponeStoreUpdate("3.5.9", "3.5.0", "3.5.9"))
+        assertFalse(canPostponeStoreUpdate("3.5.9", "3.6.0", ""))
+        assertTrue(canPostponeStoreUpdate("3.5.10", "3.5.0", "3.5.9"))
+    }
+
+    @Test fun initialVtWarningPageRespectsToggle() {
+        val modded = AppItem(id = "yt-revanced", name = "YouTube ReVanced", author = "ReVanced")
+        val normal = AppItem(id = "normal-app", name = "Normal App", author = "Dev")
+        assertEquals(0, com.orion.store.ui.initialVtWarningPage(modded, skipWarnings = false, totalPages = 3))
+        assertEquals(3, com.orion.store.ui.initialVtWarningPage(modded, skipWarnings = true, totalPages = 3))
+        assertEquals(3, com.orion.store.ui.initialVtWarningPage(normal, skipWarnings = false, totalPages = 3))
+    }
+
+    @Test fun transferCatalogOwnershipCopiesInstallMetadataToOrbit() {
+        val before = Settings(
+            installedVersions = mapOf("cat1" to "1.2.0"),
+            installedBuilds = mapOf("cat1" to InstalledBuild("1.2.0", "1.2.0", "2026-01-01")),
+            installSources = mapOf("cat1" to "com.orion.store"),
+            appStreams = mapOf("cat1" to "Beta"),
+        )
+        val after = transferCatalogOwnership(before, "cat1", "orbit:123")
+        assertEquals("1.2.0", after.installedVersions["orbit:123"])
+        assertEquals("1.2.0", after.installedBuilds["orbit:123"]?.versionName)
+        assertEquals("com.orion.store", after.installSources["orbit:123"])
+        assertEquals("Beta", after.appStreams["orbit:123"])
+        assertFalse(isManaged("cat1", after))
+        assertTrue(isManaged("orbit:123", after))
+    }
+
+    @Test fun x86_64DevicesMatchSplitsAndVariants() {
+        val picked = com.orion.store.platform.Bundles.choose(
+            listOf("base.apk", "split_config.arm64_v8a.apk", "split_config.x86_64.apk", "split_config.xxhdpi.apk"),
+            abis = listOf("x86_64", "x86"),
+            densityDpi = 480,
+        )
+        assertEquals(listOf("base.apk", "split_config.x86_64.apk", "split_config.xxhdpi.apk"), picked)
+        assertTrue(archCompat("x86_64", "x86_64", listOf("x86_64", "x86")).first)
+        assertFalse(archCompat("ARM64", "x86_64", listOf("x86_64", "x86")).first)
+    }
+
+    @Test fun liteApksFileNameAppendsApkSuffixWhenMissing() {
+        assertEquals("Spotify-Mod.apk", Orbit.liteApksFileName("Spotify-Mod", "https://cdn.example/download/123"))
+        assertEquals("app.xapk", Orbit.liteApksFileName("app.xapk", "https://cdn.example/file"))
+        assertEquals("download", Orbit.liteApksFileName("download", "https://cdn.example/app.apk?token=1"))
+    }
+
+    @Test fun braveBetaDoesNotMapToNightlyOrStable() {
+        val beta = AppItem(id = "brave-beta", name = "Brave Beta", packageName = "com.brave.browser")
+        val cands = packageCandidates(beta, resolved = null)
+        assertTrue(cands.contains("com.brave.browser_beta"))
+        assertFalse(cands.contains("com.brave.browser"))
+        assertFalse(cands.contains("com.brave.browser_nightly"))
+    }
+
+    @Test fun assetLeafDecodesAndTrimsEncodedWhitespace() {
+        assertEquals("My App.apk", CatalogProcessor.assetLeaf("https://example.com/My%20App.apk%20"))
+        assertTrue(CatalogProcessor.isInstallerAsset("https://example.com/My%20App.apk%20"))
+        assertFalse(CatalogProcessor.isInstallerAsset("https://example.com/My%20App.apk.sha256%20"))
+    }
+
+    @Test fun lockedVariantPickAndSplitKeepTvBuildsSeparateOnPhones() {
+        val phone = AppVariant("ARMv8a", "https://x/BitChord-v1.10.1_arm64-v8a.apk", 45L, "BitChord-v1.10.1_arm64-v8a.apk")
+        val tv = AppVariant("ARMv8a", "https://x/BitChordTV-v1.10.1_arm64-v8a.apk", 44L, "BitChordTV-v1.10.1_arm64-v8a.apk")
+        val locked = Settings(lockVariant = true, preferredVariant = "ARMv8a")
+        // Phone: TV build does not trigger the picker against the lone phone ARMv8a build and sits in hidden extras.
+        assertEquals(phone, lockedVariantPick(listOf(phone, tv), emptyList(), locked, FormFactor.PHONE))
+        val (phoneShown, phoneHidden) = lockedPickerSplit(listOf(phone, tv), emptyList(), locked, FormFactor.PHONE)
+        assertEquals(listOf(phone), phoneShown)
+        assertEquals(listOf(tv), phoneHidden)
+        // TV: TV build surfaces first in the primary list.
+        val (tvShown, tvHidden) = lockedPickerSplit(listOf(phone, tv), emptyList(), locked, FormFactor.TV)
+        assertEquals(listOf(tv), tvShown)
+        assertEquals(listOf(phone), tvHidden)
+    }
+
+    @Test fun variantLabelStripsCompoundRedundantUniversalToken() {
+        val full = AppVariant("Universal", "https://x/SimpMusic-full-universal.apk", 30L, "SimpMusic-full-universal.apk")
+        val foss = AppVariant("Universal", "https://x/SimpMusic-foss-universal.apk", 28L, "SimpMusic-foss-universal.apk")
+        val plain = AppVariant("Universal", "https://x/SimpMusic-universal.apk", 26L, "SimpMusic-universal.apk")
+        val all = listOf(full, foss, plain)
+        assertEquals("Universal · full", variantLabel(full, all))
+        assertEquals("Universal · foss", variantLabel(foss, all))
+        assertEquals("Universal · default", variantLabel(plain, all))
+    }
+
+    @Test fun gboardMorpheReleaseArm64SuffixMatchesCatalogVersion() {
+        val asset = "gboard-universal-morphe-patches-v18.8.3.1022711984-release-arm64-v8a.apk"
+        assertEquals("18.8.3.1022711984", CatalogProcessor.extractVersion(asset))
+        assertEquals(0, compareVersions("18.8.3.1022711984-release-arm64-v8a", "18.8.3.1022711984"))
+        assertEquals(0, compareVersions("v18.8.3.1022711984-release-arm64-v8a", "18.8.3.1022711984"))
+        assertEquals(0, compareVersions("1.2.3-armeabi-v7a", "1.2.3"))
+        assertEquals(0, compareVersions("app-v4.2.1-arm64-v8a", "4.2.1"))
+        assertTrue(isSameVersion("18.8.3.1022711984-release-arm64-v8a", "18.8.3.1022711984"))
+        val app = AppItem(
+            id = "google-keyboard",
+            name = "Gboard Morphe",
+            packageName = "dev.jason.com.google.android.inputmethod.latin",
+            gitlabRepo = "Grininja/community-builds",
+            releaseKeyword = "gboard",
+            version = "18.8.3.1022711984",
+            latestVersion = "18.8.3.1022711984",
+            availableVersions = listOf(
+                VersionOption(
+                    "Stable",
+                    "18.8.3.1022711984",
+                    "2026-11-28T10:23:37Z",
+                    listOf(AppVariant("ARMv8a", "https://gitlab.example/$asset", 50_000_000L, asset, "2026-11-28T10:23:37Z")),
+                    tag = "latest",
+                )
+            ),
+        )
+        assertFalse(hasAvailableUpdate(app, "18.8.3.1022711984-release-arm64-v8a"))
+        assertFalse(hasAvailableUpdate(app, "18.8.3.1022711984-release-arm64-v8a", build = InstalledBuild("18.8.3.1022711984-release-arm64-v8a", "18.8.3.1022711984", "2026-11-28T10:23:37Z")))
+    }
+
+    @Test fun orionExtraRootsBundleParsesAllCertificates() {
+        val pem = java.io.File("src/main/res/raw/orion_extra_roots.pem")
+        assertTrue("Expected ${pem.absolutePath} to exist", pem.exists())
+        val cf = java.security.cert.CertificateFactory.getInstance("X.509")
+        val certs = pem.inputStream().use { cf.generateCertificates(it) }
+        assertTrue("Expected bundled root certificates, got ${certs.size}", certs.size >= 10)
+    }
 }

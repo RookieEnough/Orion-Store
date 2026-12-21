@@ -162,9 +162,11 @@ class ApkInstallActivity : ComponentActivity() {
     }
 
     private fun install(apk: Apk, s: Settings, regular: Boolean = false): kotlinx.coroutines.Job = lifecycleScope.launch {
-        val withOpts = !regular && optsOn && optionRoute(s) != null
+        // Orion updating itself: silent routes stream from Orion's process, which Android kills on replacement.
+        val regularRoute = regular || apk.pkg == packageName
+        val withOpts = !regularRoute && optsOn && optionRoute(s) != null
         val picked = if (withOpts) pickedOptions(opts, optInstaller).also { p -> Store.settings.update { it.copy(installFlags = p) } } else null
-        val r = if (regular) null else if (withOpts) optionRoute(s) else route(s)?.first
+        val r = if (regularRoute) null else if (withOpts) optionRoute(s) else route(s)?.first
         if (r == null && !tracker.canRequestInstalls()) {
             step = ApkStep.Failed(apk, getString(R.string.apkinstall_allow_orion_install), getString(R.string.apkinstall_allow_from_source))
             runCatching { startActivity(tracker.installSettingsIntent()) }; return@launch

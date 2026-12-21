@@ -1454,10 +1454,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val beta = betaBlock?.latestVersion?.ifEmpty { null }
         val onBeta = s.storeBeta && beta != null && (stable == null || isStoreUpdateAvailable(stable, beta))
         val latest = if (onBeta) beta else stable
-        if (latest == null || !isStoreUpdateAvailable(STORE_VERSION, latest)) { fBypassed = false; forcedMobileApproved = false; fStatus = "inactive"; fText = ""; clearSnap(); return }
+        if (latest == null || !isStoreUpdateAvailable(STORE_VERSION, latest)) {
+            fBypassed = false; forcedMobileApproved = false; fStatus = "inactive"; fText = ""; clearSnap()
+            if (s.postponedStoreUpdateUntil != 0L || s.postponedStoreUpdateFromVersion.isNotEmpty()) {
+                set { it.copy(postponedStoreUpdateUntil = 0L, postponedStoreUpdateFromVersion = "") }
+            }
+            return
+        }
         storeUpdateAvailable = true
         forcedUrl = if (onBeta) betaBlock?.downloadUrl.orEmpty() else c.storeDownloadUrl.orEmpty()
         if (forcedUrl.isEmpty()) { fStatus = "inactive"; clearSnap(); return }
+        if (isStoreUpdatePostponed(STORE_VERSION, c.minStoreVersion, s.postponedStoreUpdateUntil, now())) {
+            fStatus = "inactive"; fText = ""; return
+        }
         val cur = s.forcedStoreUpdate
         if (canResumeForcedUpdate(cur, STORE_VERSION, latest, c.minStoreVersion) && cur != null) {
             if (cur.downloadCompleted && Downloads.file(cur.downloadFileName)?.exists() != true) {
@@ -1515,8 +1524,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun forcedWaitForWifi() {
-        if (shouldForceStoreUpdate(STORE_VERSION, config?.minStoreVersion)) forcedCheckWifi()
-        else { forcedBypass(); toast(ctx.getString(R.string.vm_orion_wait_wifi)) }
+        if (!canPostponeStoreUpdate(STORE_VERSION, config?.minStoreVersion, s.postponedStoreUpdateFromVersion)) forcedCheckWifi()
+        else { postponeStoreUpdate(); toast(ctx.getString(R.string.vm_orion_wait_wifi)) }
     }
 
     fun forcedRetryDownload() {
@@ -1536,11 +1545,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!tracker.canRequestInstalls()) { fError = ctx.getString(R.string.vm_grant_install_permission_then_tap_install); runCatching { ctx.startActivity(tracker.installSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; return@launch }
         fStatus = "installing"; snap { it.copy(status = "installing") }
         try {
-            // Honour root / Shizuku here too; if that route fails, fall back to the system installer as before.
-            val elevated = (s.rootMode || s.useShizuku) && tracker.elevatedReady()
-            if (elevated) runCatching { tracker.installShizuku(sn.downloadFileName, s.updateLock) }
-                .onFailure { tracker.install(sn.downloadFileName, s.installerPreference, s.installerPackage) }
-            else tracker.install(sn.downloadFileName, s.installerPreference, s.installerPackage)
+            // Never root / Shizuku for Orion's own update: those routes stream the APK from Orion's process, which
+            // Android kills when the package is replaced, so the install dies silently and no installer opens.
+            // The system installer owns the session and survives the replacement.
+            val pref = if (s.installerPreference == "package" && s.installerPackage == ctx.packageName) "system" else s.installerPreference
+            tracker.install(sn.downloadFileName, pref, if (pref == "package") s.installerPackage else "")
             runCatching { tracker.deleteFile(sn.downloadFileName) }
             snap { it.copy(status = "installed") }; fStatus = "installed"; haptic(H.SUCCESS)
         } catch (e: Exception) {
@@ -1582,6 +1591,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun forcedByok() = openSettings("network")
     fun forcedReport() = (fResult ?: forcedVt.result)?.permalink?.let(tracker::open)
     fun forcedBypass() { fBypassed = true; fStatus = "inactive"; fText = ""; fResult = null }
+    fun postponeStoreUpdate(days: Int = STORE_UPDATE_SNOOZE_DAYS) {
+        if (!canPostponeStoreUpdate(STORE_VERSION, config?.minStoreVersion, s.postponedStoreUpdateFromVersion)) return
+        set { it.copy(postponedStoreUpdateUntil = now() + days * Xp.DAY_MS, postponedStoreUpdateFromVersion = STORE_VERSION) }
+        fBypassed = true; fStatus = "inactive"; fText = ""; fResult = null
+        toast(ctx.getString(R.string.gate_postponed_toast, days))
+    }
 
     val forcedBlocking get() = (fStatus != "inactive" || fResult != null || forcedVt.view == VtView.RESULTS || s.forcedStoreUpdate?.status == "scan_complete") && !fBypassed
     // endregion
@@ -1943,115 +1958,131 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             flashMagiskZipInternal(app0, file)
             return@launch
         }
-        // An Orbit app added by link learns its package from the first APK it downloads, so installs and updates can be tracked
-        val app = if (Orbit.owns(app0.id) && app0.packageName.isNullOrBlank()) withContext(Dispatchers.IO) { runCatching { tracker.archivePackage(tracker.resolve(file)) }.getOrNull() }
-            ?.takeIf { it.isNotBlank() }?.let { p -> upd { st -> st.copy(orbit = st.orbit.map { if (it.id == app0.id) it.copy(packageName = p) else it }) }; app0.copy(packageName = p) } ?: app0 else app0
-        if (opts == null && !regular && s.installOptions) { installAsk = app to file; return@launch }
-        val k = normalizePackageName(app.packageName)
-        val meta = versionMetaFromFileName(app, file, s.streamFor(app))
-        // Direct install runs as the shell user (no 24-hour wait, no "unknown apps" permission). When adbd is unreachable the
-        // user picks the regular installer explicitly (or chose it once for "no Wi-Fi"): silently falling back lands on the very
-        // wait this setting exists to skip.
-        val dhizuku = opts == null && !regular && !s.rootMode && s.useDhizuku
-        val direct = opts == null && !regular && !dhizuku && !s.rootMode && s.directInstall && WirelessAdb.supported
-        if (direct && !WirelessAdb.connected) {
-            installingId = app.id
-            val err = runCatching { WirelessAdb.connect(ctx) }.exceptionOrNull()
-            if (err != null) {
-                installingId = null
-                val noWifi = err is WirelessAdb.NoWifiError
-                // Without Wi-Fi the user decides (or decided earlier) between Wi-Fi and Android's installer; never a silent switch by default
-                if (noWifi && s.offWifiInstall == "installer") installFile(app, file, regular = true, force = force)
-                else directFailed = DirectFail(app, file, err.message ?: ctx.getString(R.string.vm_wireless_debugging_unreachable), noWifi)
-                return@launch
-            }
+        val resolvedFile = withContext(Dispatchers.IO) { Downloads.file(file) }
+        if (resolvedFile == null || !resolvedFile.exists()) {
+            upd { it.copy(readyToInstall = it.readyToInstall - app0.id, pendingCleanup = it.pendingCleanup - app0.id).removeLibraryFile(app0.id, now()) }
+            toast(ctx.getString(R.string.vm_apk_no_longer_cached))
+            return@launch
         }
-        val shizuku = opts != null || !regular && !direct && !dhizuku && (s.useShizuku || s.rootMode)
-        if (!direct && !shizuku && !dhizuku) try {
-            if (!tracker.canRequestInstalls()) {
-                error(ctx.getString(R.string.vm_please_allow_permission_and_return_here)); pendingRetry = app to file
-                ctx.startActivity(tracker.installSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return@launch
-            }
-        } catch (e: Exception) { error(ctx.getString(R.string.vm_permission_check_failed_cannot_install)); return@launch }
-        // Every route (installer, Shizuku, root, adb) fails the same way on a signer clash, so say why before trying
-        if (!force) withContext(Dispatchers.IO) { runCatching { tracker.clash(tracker.resolve(file)) }.getOrNull() }?.let { (pkg, c) ->
-            val (t, x) = clashText(ctx, c, app.name); haptic(H.WARNING); sound(SoundEvent.INSTALL_BLOCKED)
-            installIssue = InstallIssue(app, t, x, pkg.takeIf { c == Clash.INSTALLED }, file); return@launch
-        }
-        if (!force && "downgrade" !in opts.orEmpty()) withContext(Dispatchers.IO) { runCatching { tracker.downgradeOf(tracker.resolve(file)) }.getOrNull() }?.let { (pkg, codes) ->
-            haptic(H.WARNING); sound(SoundEvent.INSTALL_BLOCKED)
-            installIssue = InstallIssue(app, ctx.getString(R.string.vm_downgrade_title, app.name),
-                ctx.getString(R.string.vm_downgrade_body, codes.first, codes.second), pkg, file); return@launch
-        }
-        // A renamed package (or a build published under another id) installs beside the app, not over it: say so first.
-        if (!force && k.isNotEmpty()) {
-            val apkPkg = withContext(Dispatchers.IO) { runCatching { tracker.archivePackage(tracker.resolve(file)) }.getOrNull() }
-            val side = withContext(Dispatchers.IO) {
-                packageInstallsSideBySide(apkPkg, listOfNotNull(k, s.resolvedPackageNames[app.id])) { pkg ->
-                    runCatching { tracker.freshPkgInfo(pkg).installed }.getOrDefault(false)
+        // Show install progress immediately while inspecting the APK archive so users never double-tap during IO checks (#393).
+        installingId = app0.id
+        var handedOff = false
+        try {
+            val archivePkg = withContext(Dispatchers.IO) { runCatching { tracker.archivePackage(resolvedFile) }.getOrNull() }?.takeIf { it.isNotBlank() }
+            // An Orbit app added by link learns its package from the first APK it downloads, so installs and updates can be tracked
+            val app = if (Orbit.owns(app0.id) && app0.packageName.isNullOrBlank()) archivePkg
+                ?.let { p -> upd { st -> st.copy(orbit = st.orbit.map { if (it.id == app0.id) it.copy(packageName = p) else it }) }; app0.copy(packageName = p) } ?: app0 else app0
+            // Orion updating itself must never take a silent route: the elevated routes stream the APK from Orion's own
+            // process, and Android kills that process when the package is replaced, so the install dies with it and no
+            // installer ever opens. The system installer owns the session and survives Orion being replaced.
+            val selfUpdate = normalizePackageName(app.packageName) == ctx.packageName ||
+                normalizePackageName(archivePkg) == ctx.packageName
+            if (opts == null && !regular && !selfUpdate && s.installOptions) { installAsk = app to file; return@launch }
+            val k = normalizePackageName(app.packageName)
+            val meta = versionMetaFromFileName(app, file, s.streamFor(app))
+            // Direct install runs as the shell user (no 24-hour wait, no "unknown apps" permission). When adbd is unreachable the
+            // user picks the regular installer explicitly (or chose it once for "no Wi-Fi"): silently falling back lands on the very
+            // wait this setting exists to skip.
+            val dhizuku = opts == null && !regular && !selfUpdate && !s.rootMode && s.useDhizuku
+            val direct = opts == null && !regular && !selfUpdate && !dhizuku && !s.rootMode && s.directInstall && WirelessAdb.supported
+            if (direct && !WirelessAdb.connected) {
+                val err = runCatching { WirelessAdb.connect(ctx) }.exceptionOrNull()
+                if (err != null) {
+                    val noWifi = err is WirelessAdb.NoWifiError
+                    // Without Wi-Fi the user decides (or decided earlier) between Wi-Fi and Android's installer; never a silent switch by default
+                    if (noWifi && s.offWifiInstall == "installer") { handedOff = true; installFile(app, file, regular = true, force = force) }
+                    else directFailed = DirectFail(app, file, err.message ?: ctx.getString(R.string.vm_wireless_debugging_unreachable), noWifi)
+                    return@launch
                 }
             }
-            if (side != null && apkPkg != null) {
-                haptic(H.WARNING); sound(SoundEvent.INSTALL_BLOCKED)
-                installIssue = InstallIssue(app, ctx.getString(R.string.vm_other_package_title, app.name),
-                    ctx.getString(R.string.vm_other_package_body, normalizePackageName(apkPkg), side), null, file); return@launch
+            val shizuku = !selfUpdate && (opts != null || !regular && !direct && !dhizuku && (s.useShizuku || s.rootMode))
+            if (!direct && !shizuku && !dhizuku) try {
+                if (!tracker.canRequestInstalls()) {
+                    error(ctx.getString(R.string.vm_please_allow_permission_and_return_here)); pendingRetry = app to file
+                    ctx.startActivity(tracker.installSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return@launch
+                }
+            } catch (e: Exception) { error(ctx.getString(R.string.vm_permission_check_failed_cannot_install)); return@launch }
+            // Every route (installer, Shizuku, root, adb) fails the same way on a signer clash, so say why before trying
+            if (!force) withContext(Dispatchers.IO) { runCatching { tracker.clash(resolvedFile) }.getOrNull() }?.let { (pkg, c) ->
+                val (t, x) = clashText(ctx, c, app.name); haptic(H.WARNING); sound(SoundEvent.INSTALL_BLOCKED)
+                installIssue = InstallIssue(app, t, x, pkg.takeIf { c == Clash.INSTALLED }, file); return@launch
             }
-        }
-        haptic(H.HEAVY); installingId = app.id
-        if (meta.second.isNotEmpty()) set { it.copy(appStreams = it.appStreams + (app.id to meta.second)) }
-        // The APK names its own package: a channel build (com.lagradost.cloudstream3.prerelease) is tracked under that name, not the catalog's
-        val archivePkg = withContext(Dispatchers.IO) { runCatching { tracker.archivePackage(tracker.resolve(file)) }.getOrNull() }?.takeIf { it.isNotBlank() }
-        if (k.isNotEmpty() && archivePkg != null && normalizePackageName(archivePkg) != k) {
-            set { it.copy(resolvedPackageNames = it.resolvedPackageNames + (app.id to archivePkg)) }
-        }
-        val effectivePkg = normalizePackageName(archivePkg ?: s.resolvedPackageNames[app.id] ?: app.packageName)
-        if (effectivePkg.isNotEmpty()) {
-            expectations[effectivePkg] = InstallExpectation(app.id, meta.first)
-            // Remember which listing this install belongs to: the Relay entry or the catalog one. Deriving it later from
-            // version matching is what let the row drift back to the catalog page minutes after a Relay install.
-            set { it.copy(installProvenance = it.installProvenance + (effectivePkg to app.id)) }
-        }
-        val isSilentInstall = direct || shizuku || dhizuku
-        val pending = withContext(Dispatchers.IO) { buildPendingForInstall(app, effectivePkg, file, isSilentInstall) }
-        upd { it.withPendingBuildInstall(pending) }
-        Store.data.save()
-        try {
-            when {
-                dhizuku -> { DhizukuBridge.install(ctx, tracker.resolve(file)); toast(ctx.getString(R.string.vm_installed_via_dhizuku)) }
-                direct -> { WirelessAdb.install(ctx, tracker.resolve(file)); toast(ctx.getString(R.string.vm_installed_instantly)) }
-                shizuku -> {
-                    val effectiveOpts = com.orion.store.data.effectiveInstallOptions(opts ?: if (s.installOptions) s.installFlags else null, s.installCurrentUserOnly)
-                    // Shizuku stopped or was never started: hand the file to the package installer instead of failing (#311).
-                    if (!s.rootMode && !runCatching { tracker.elevatedReady() }.getOrDefault(false)) {
-                        toast(ctx.getString(R.string.vm_shizuku_not_running_using_installer))
-                        tracker.install(file, s.installerPreference, if (s.installerPreference == "package") s.installerPackage else "")
-                    } else {
-                        tracker.installShizuku(file, s.updateLock, effectiveOpts)
-                        toast(if (s.rootMode) ctx.getString(R.string.vm_installed_with_root) else ctx.getString(R.string.vm_installed_via_shizuku))
+            if (!force && "downgrade" !in opts.orEmpty()) withContext(Dispatchers.IO) { runCatching { tracker.downgradeOf(resolvedFile) }.getOrNull() }?.let { (pkg, codes) ->
+                haptic(H.WARNING); sound(SoundEvent.INSTALL_BLOCKED)
+                installIssue = InstallIssue(app, ctx.getString(R.string.vm_downgrade_title, app.name),
+                    ctx.getString(R.string.vm_downgrade_body, codes.first, codes.second), pkg, file); return@launch
+            }
+            // A renamed package (or a build published under another id) installs beside the app, not over it: say so first.
+            if (!force && k.isNotEmpty()) {
+                val side = withContext(Dispatchers.IO) {
+                    packageInstallsSideBySide(archivePkg, listOfNotNull(k, s.resolvedPackageNames[app.id])) { pkg ->
+                        runCatching { tracker.freshPkgInfo(pkg).installed }.getOrDefault(false)
                     }
                 }
-                else -> { tracker.install(file, s.installerPreference, if (s.installerPreference == "package") s.installerPackage else ""); snackbar.currentSnackbarData?.dismiss() }
-            }
-            if (isSilentInstall) commitInstallImmediately(app, effectivePkg, file, pending) else beginVerify(app, pending, file)
-        } catch (e: Exception) {
-            val msg = e.message ?: e.toString()
-            if (!direct && !shizuku && !dhizuku && ("INSTALL_CANCELED" in msg || "INSTALL_FAILED" in msg) && "INSTALL_FAILED_UPDATE_INCOMPATIBLE" !in msg && "INSTALL_PARSE_FAILED" !in msg && !isActionableInstallFailure(msg)) { beginVerify(app, pending, file); return@launch }
-            installingId = null; scanningId = null; expectations -= effectivePkg
-            upd { it.copy(pendingBuildInstalls = it.pendingBuildInstalls - app.id) }
-            if ("CORRUPT" in msg || "PARSE_ERROR" in msg) deleteReadyFile(app, file)
-            val signer = listOf("UPDATE_INCOMPATIBLE", "signatures do not match").any { it in msg }
-            val dropped = msg.contains("stream closed", true) || msg.contains("broken pipe", true)
-            if (dropped && direct) {
-                val status = runCatching { com.orion.store.platform.SessionInstall.commit(ctx, listOf(tracker.resolve(file)), app.packageName, true) }.getOrNull()?.first
-                if (status == android.content.pm.PackageInstaller.STATUS_SUCCESS || status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
-                    val interactivePending = pending.copy(isSilent = false, startedAtMs = now())
-                    upd { it.withPendingBuildInstall(interactivePending) }
-                    beginVerify(app, interactivePending, file); return@launch
+                if (side != null && archivePkg != null) {
+                    haptic(H.WARNING); sound(SoundEvent.INSTALL_BLOCKED)
+                    installIssue = InstallIssue(app, ctx.getString(R.string.vm_other_package_title, app.name),
+                        ctx.getString(R.string.vm_other_package_body, normalizePackageName(archivePkg), side), null, file); return@launch
                 }
             }
-            val (t, x) = installFailureText(ctx, msg, app.name); haptic(H.ERROR); sound(SoundEvent.INSTALL_BLOCKED)
-            installIssue = InstallIssue(app, t, x, (s.resolvedPackageNames[app.id] ?: app.packageName)?.takeIf { signer && it.isNotBlank() },
-                retry = file.takeIf { dropped }, regular = dropped)
+            haptic(H.HEAVY)
+            if (meta.second.isNotEmpty()) set { it.copy(appStreams = it.appStreams + (app.id to meta.second)) }
+            // The APK names its own package: a channel build (com.lagradost.cloudstream3.prerelease) is tracked under that name, not the catalog's
+            if (k.isNotEmpty() && archivePkg != null && normalizePackageName(archivePkg) != k) {
+                set { it.copy(resolvedPackageNames = it.resolvedPackageNames + (app.id to archivePkg)) }
+            }
+            val effectivePkg = normalizePackageName(archivePkg ?: s.resolvedPackageNames[app.id] ?: app.packageName)
+            if (effectivePkg.isNotEmpty()) {
+                expectations[effectivePkg] = InstallExpectation(app.id, meta.first)
+                // Remember which listing this install belongs to: the Relay entry or the catalog one. Deriving it later from
+                // version matching is what let the row drift back to the catalog page minutes after a Relay install.
+                set { it.copy(installProvenance = it.installProvenance + (effectivePkg to app.id)) }
+            }
+            val isSilentInstall = direct || shizuku || dhizuku
+            val pending = withContext(Dispatchers.IO) { buildPendingForInstall(app, effectivePkg, file, isSilentInstall) }
+            upd { it.withPendingBuildInstall(pending) }
+            Store.data.save()
+            try {
+                when {
+                    dhizuku -> { DhizukuBridge.install(ctx, resolvedFile); toast(ctx.getString(R.string.vm_installed_via_dhizuku)) }
+                    direct -> { WirelessAdb.install(ctx, resolvedFile); toast(ctx.getString(R.string.vm_installed_instantly)) }
+                    shizuku -> {
+                        val effectiveOpts = com.orion.store.data.effectiveInstallOptions(opts ?: if (s.installOptions) s.installFlags else null, s.installCurrentUserOnly)
+                        // Shizuku stopped or was never started: hand the file to the package installer instead of failing (#311).
+                        if (!s.rootMode && !runCatching { tracker.elevatedReady() }.getOrDefault(false)) {
+                            toast(ctx.getString(R.string.vm_shizuku_not_running_using_installer))
+                            tracker.install(file, s.installerPreference, if (s.installerPreference == "package") s.installerPackage else "")
+                        } else {
+                            tracker.installShizuku(file, s.updateLock, effectiveOpts)
+                            toast(if (s.rootMode) ctx.getString(R.string.vm_installed_with_root) else ctx.getString(R.string.vm_installed_via_shizuku))
+                        }
+                    }
+                    else -> { val pref = if (s.installerPreference == "package" && s.installerPackage == ctx.packageName) "system" else s.installerPreference; tracker.install(file, pref, if (pref == "package") s.installerPackage else ""); snackbar.currentSnackbarData?.dismiss() }
+                }
+                handedOff = true
+                if (isSilentInstall) commitInstallImmediately(app, effectivePkg, file, pending) else beginVerify(app, pending, file)
+            } catch (e: Exception) {
+                val msg = e.message ?: e.toString()
+                if (!direct && !shizuku && !dhizuku && ("INSTALL_CANCELED" in msg || "INSTALL_FAILED" in msg) && "INSTALL_FAILED_UPDATE_INCOMPATIBLE" !in msg && "INSTALL_PARSE_FAILED" !in msg && !isActionableInstallFailure(msg)) { handedOff = true; beginVerify(app, pending, file); return@launch }
+                scanningId = null; expectations -= effectivePkg
+                upd { it.copy(pendingBuildInstalls = it.pendingBuildInstalls - app.id) }
+                if ("CORRUPT" in msg || "PARSE_ERROR" in msg) deleteReadyFile(app, file)
+                val signer = listOf("UPDATE_INCOMPATIBLE", "signatures do not match").any { it in msg }
+                val dropped = msg.contains("stream closed", true) || msg.contains("broken pipe", true)
+                if (dropped && direct) {
+                    val status = runCatching { com.orion.store.platform.SessionInstall.commit(ctx, listOf(resolvedFile), app.packageName, true) }.getOrNull()?.first
+                    if (status == android.content.pm.PackageInstaller.STATUS_SUCCESS || status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                        val interactivePending = pending.copy(isSilent = false, startedAtMs = now())
+                        upd { it.withPendingBuildInstall(interactivePending) }
+                        handedOff = true; beginVerify(app, interactivePending, file); return@launch
+                    }
+                }
+                val (t, x) = installFailureText(ctx, msg, app.name); haptic(H.ERROR); sound(SoundEvent.INSTALL_BLOCKED)
+                installIssue = InstallIssue(app, t, x, (s.resolvedPackageNames[app.id] ?: app.packageName)?.takeIf { signer && it.isNotBlank() },
+                    retry = file.takeIf { dropped }, regular = dropped)
+            }
+        } finally {
+            if (!handedOff && installingId == app0.id) installingId = null
         }
     }
 
@@ -2834,6 +2865,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (d.orbit.none { it.id == entry.id }) return@launch
             Orbit.refused(probed.url, probed.name, probed.packageName.orEmpty(), probed.author)?.let {
                 orbitRemove(entry.id); orbitRefuse(it); return@launch
+            }
+            upd { st -> st.copy(orbit = st.orbit.map { if (it.id == entry.id) it.copy(
+                name = it.name.ifBlank { probed.name }, author = it.author.ifBlank { probed.author }, about = it.about.ifBlank { probed.about },
+                icon = it.icon.ifBlank { probed.icon }, packageName = it.packageName ?: probed.packageName, screenshots = it.screenshots.ifEmpty { probed.screenshots },
+                versions = probed.versions.ifEmpty { it.versions }, downloads = maxOf(it.downloads, probed.downloads), checkedAt = probed.checkedAt, error = probed.error,
+            ) else it }) }
+        }
+    }
+
+    /** Creates (or reuses) an Orbit entry for an already-installed catalog app and transfers tracking ownership without reinstalling. */
+    fun handOffCatalogToOrbit(app: AppItem) {
+        val existing = Orbit.findForCatalog(d.orbit, app)
+        val entry = existing ?: run {
+            val baseEntry = Orbit.fromCatalogApp(app, now()) ?: run { toast(ctx.getString(R.string.vm_has_no_trackable_source, app.name)); return }
+            val created = if (app.id.startsWith("magisk:")) baseEntry.copy(apkFilter = "\\.zip$", assetMode = "zip") else baseEntry
+            Orbit.refused(created.url, created.name, created.packageName.orEmpty(), created.author)?.let { orbitRefuse(it); return }
+            orbitSave(created)
+            created
+        }
+        val prevManage = s.appManage[app.id]
+        set { transferCatalogOwnership(it, app.id, entry.id) }
+        haptic(H.SUCCESS)
+        toast(ctx.getString(R.string.vm_handed_off_to_orbit, entry.name.ifBlank { app.name }))
+        if (existing == null) viewModelScope.launch {
+            val probed = runCatching { orbitProbe(entry.url, entry) }.getOrNull() ?: return@launch
+            if (d.orbit.none { it.id == entry.id }) return@launch
+            Orbit.refused(probed.url, probed.name, probed.packageName.orEmpty(), probed.author)?.let {
+                orbitRemove(entry.id)
+                set { st -> st.copy(appManage = if (prevManage == null) st.appManage - app.id - entry.id else (st.appManage - entry.id) + (app.id to prevManage)) }
+                orbitRefuse(it)
+                return@launch
             }
             upd { st -> st.copy(orbit = st.orbit.map { if (it.id == entry.id) it.copy(
                 name = it.name.ifBlank { probed.name }, author = it.author.ifBlank { probed.author }, about = it.about.ifBlank { probed.about },

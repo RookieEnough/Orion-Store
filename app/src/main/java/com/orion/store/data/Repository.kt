@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.Cache
 import okhttp3.CacheControl
+import okhttp3.ConnectionSpec
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.Dns
@@ -40,8 +41,10 @@ class HttpError(val code: Int, val body: String) : IOException("Request failed w
 /** System DNS first. When it fails or answers with a sinkhole (0.0.0.0, loopback: what DNS ad blockers and some ISPs hand out for GitHub hosts),
  *  Cloudflare and then Google answer over HTTPS instead, so a poisoned resolver no longer empties the store. */
 private object FallbackDns : Dns {
+    internal val tlsSpecs = listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.COMPATIBLE_TLS)
+    internal val clientSpecs = listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.COMPATIBLE_TLS, ConnectionSpec.CLEARTEXT)
     private val doh by lazy {
-        val base = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS).build()
+        val base = OkHttpClient.Builder().connectionSpecs(tlsSpecs).connectTimeout(5, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS).build()
         fun ips(vararg a: String) = a.map(InetAddress::getByName)
         listOf(
             DnsOverHttps.Builder().client(base).url("https://cloudflare-dns.com/dns-query".toHttpUrl()).bootstrapDnsHosts(ips("1.1.1.1", "1.0.0.1", "2606:4700:4700::1111")).build(),
@@ -52,7 +55,14 @@ private object FallbackDns : Dns {
     override fun lookup(hostname: String): List<InetAddress> {
         val sys = runCatching { Dns.SYSTEM.lookup(hostname) }.getOrNull()?.filterNot { it.isAnyLocalAddress || it.isLoopbackAddress }
         if (!sys.isNullOrEmpty()) return sys
-        for (d in doh) runCatching { d.lookup(hostname) }.getOrNull()?.filterNot { it.isAnyLocalAddress || it.isLoopbackAddress }?.takeIf { it.isNotEmpty() }?.let { return it }
+        for (d in doh) {
+            val resolved = try {
+                d.lookup(hostname).filterNot { it.isAnyLocalAddress || it.isLoopbackAddress }
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            if (resolved.isNotEmpty()) return resolved
+        }
         throw UnknownHostException(hostname)
     }
 }
@@ -66,7 +76,8 @@ object Net {
      *  work `Application.onCreate` did on the main thread before the first frame. The first caller is always a fetch
      *  on Dispatchers.IO, and the image loader's call factory runs off the main thread too. */
     val client: OkHttpClient by lazy {
-        OkHttpClient.Builder().dns(FallbackDns).connectTimeout(Defaults.NETWORK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        OkHttpClient.Builder().dns(FallbackDns).connectionSpecs(FallbackDns.clientSpecs)
+            .connectTimeout(Defaults.NETWORK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .readTimeout(Defaults.NETWORK_TIMEOUT_MS, TimeUnit.MILLISECONDS).callTimeout(Defaults.NETWORK_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
     }
 

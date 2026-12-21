@@ -50,7 +50,7 @@ fun ForcedGate(vm: MainViewModel) {
     val scanPct = if (test != null) (if (status == "scanning") 42f else 0f) else vm.forcedVt.progress
     val progress = if (test != null) (FORCED_TEST_PROGRESS[status] ?: 0).toFloat() else vm.fProgress.toFloat()
     val text = if (test != null) FORCED_TEST_TEXT[status]?.let { stringResource(it) }.orEmpty() else vm.fText
-    val canDismiss = if (test != null) true else !shouldForceStoreUpdate(STORE_VERSION, vm.config?.minStoreVersion)
+    val canDismiss = if (test != null) true else canPostponeStoreUpdate(STORE_VERSION, vm.config?.minStoreVersion, s.postponedStoreUpdateFromVersion)
     val v = forcedVm(androidx.compose.ui.platform.LocalContext.current, status, if (test != null) "" else vm.fError, text, can, can, exported, exportPath, scanPct, stats, canDismiss)
     val target = if (test != null) "9.9.9" else s.forcedStoreUpdate?.targetVersion ?: vm.config?.latestStoreVersion ?: vm.config?.minStoreVersion ?: "0.0.0"
     fun act(id: String) {
@@ -117,6 +117,7 @@ fun ForcedGate(vm: MainViewModel) {
                     } else Text(stringResource(R.string.gate_if_the_installer_keeps_failing_save), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            if (test == null && canDismiss) TextButton({ vm.postponeStoreUpdate() }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.gate_remind_me_later)) }
             if (test == null && s.devConfigEnabled) TextButton(vm::forcedBypass, Modifier.padding(top = 12.dp)) { Text(stringResource(R.string.gate_developer_bypass)) }
             Spacer(Modifier.height(if (test != null) 200.dp else 24.dp))
         }

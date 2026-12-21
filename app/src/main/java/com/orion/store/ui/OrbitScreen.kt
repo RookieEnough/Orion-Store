@@ -127,6 +127,14 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
                             .thenComparator { a, b -> collator.compare(a.name, b.name) }
                     )
                 }
+                OrbitSort.UPDATE_AVAILABLE -> {
+                    val newest = list.associate { o -> o.id to o.versions.maxOfOrNull { it.date.take(10) }.orEmpty() }
+                    list.sortedWith(
+                        compareByDescending<OrbitApp> { it.id in updateIds }
+                            .thenByDescending { newest[it.id].orEmpty() }
+                            .thenComparator { a, b -> collator.compare(a.name, b.name) }
+                    )
+                }
                 OrbitSort.DATE_ADDED -> list.sortedWith(
                     compareByDescending<OrbitApp> { it.addedAt }
                         .thenComparator { a, b -> collator.compare(a.name, b.name) }

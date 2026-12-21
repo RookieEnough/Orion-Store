@@ -2024,7 +2024,7 @@
     <string name="instopt_test_label">ยอมให้ลงบิลด์ทดสอบ</string>
     <string name="logic_clash_hidden_body">ไม่เห็น %1$s บนหน้าจอหลักแล้วก็จริง แต่ยังมีตัวเก่าหลงเหลืออยู่ในเครื่อง: อาจซ่อนอยู่ใน %2$s หรือถอนการติดตั้งแล้วติ๊กเก็บข้อมูลไว้ ตัวนั้นคนละลายเซ็นกับตัวนี้ Android เลยไม่ยอมให้ลงทับ\n\nวิธีแก้: ตามไปลบ %1$s ออกจากตรงนั้นด้วย (เปิดโฟลเดอร์ที่ปลอดภัยหรือโปรไฟล์อื่น > ตั้งค่า > แอป > %1$s > ถอนการติดตั้ง) แล้วค่อยลองใหม่</string>
     <string name="logic_clash_hidden_title">มี %1$s ที่ซ่อนอยู่ขวางไว้</string>
-    <string name="logic_clash_installed_body">%1$s บนเครื่องคุณมาจากที่อื่น เช่น Play Store หรือม็อดเจ้าอื่น Android ยอมให้ลงทับได้เฉพาะตัวที่ลายเซ็นผู้สร้างเดียวกันเท่านั้น\n\nวิธีแก้: ถอนการติดตั้ง %1$s ตัวเดิมออกก่อน แล้วค่อยลงตัวนี้ (อย่าลืมสำรองข้อมูลสำคัญก่อนนะ เพราะลบแอปแล้วข้อมูลหายหมด)</string>
+    <string name="logic_clash_installed_body">%1$s บนเครื่องคุณมาจากที่อื่น เช่น Play Store หรือม็อดเจ้าอื่น Android ยอมให้ลงทับได้เฉพาะตัวที่ลายเซ็นผู้สร้างเดียวกันเท่านั้น\n\nวิธีแก้: ถอนการติดตั้ง %1$s ตัวเดิมออกก่อน แล้วค่อยลงตัวนี้ (อย่าลืมสำรองข้อมูลสำคัญก่อนนะ เพราะลบแอปแล้วข้อมูลหายหมด)\n\nต้องการเก็บไว้ทั้งสองแอปใช่ไหม? ส่งออกไฟล์ APK แล้วใช้แอปโคลนแพ็กเกจ (เช่น Beyond Install) เพื่อเปลี่ยนชื่อแพ็กเกจก่อนติดตั้ง</string>
     <string name="logic_clash_installed_title">ลงทับ %1$s ตัวเดิมของคุณไม่ได้</string>
     <string name="logic_clash_system_body">%1$s เป็นแอปฝังมากับเครื่อง Android เลยมักยอมรับอัปเดตจากผู้ผลิตมือถือเท่านั้น ตัวม็อดเลยลงทับไม่ได้ แม้จะปิดผ่าน Debloat ไปแล้วก็ตาม\n\nวิธีแก้: เลือกบิลด์ม็อดแบบลงแยกเป็นคนละแพ็กเกจ (มักเรียกว่า non-root) หรือไม่ก็ใช้ Root</string>
     <string name="logic_clash_system_title">%1$s ติดมากับเครื่องตั้งแต่ต้น</string>
@@ -3112,4 +3112,12 @@
     <string name="settings_dock_layout_desc">ซ้อนให้เห็นด้านหลัง</string>
     <string name="settings_dock_layout_stacked">ซ้อน</string>
     <string name="settings_dock_layout_flat">เรียบ</string>
+    <string name="gate_remind_me_later">เตือนฉันในอีก 3 วัน</string>
+    <string name="gate_postponed_toast">เลื่อนการอัปเดตร้านค้าออกไป %1$d วัน</string>
+    <string name="detail_hand_off_to_orbit">โอนไปให้ Orbit ดูแล</string>
+    <string name="vm_handed_off_to_orbit">โอน %1$s ไปยัง Orbit แล้ว</string>
+    <string name="orbit_sort_updates_first">รายการที่มีอัปเดตก่อน</string>
+    <string name="settings_skip_vt_warnings">ปิดคำเตือนการสแกน VirusTotal</string>
+    <string name="settings_skip_vt_warnings_desc">ข้ามหน้าต่างแจ้งเตือนเกี่ยวกับแอปดัดแปลงก่อนสแกนด้วย VirusTotal</string>
+    <string name="vm_apk_no_longer_cached">ไม่พบไฟล์ APK ที่ดาวน์โหลดแล้ว กรุณาดาวน์โหลดใหม่อีกครั้ง</string>
 </resources>

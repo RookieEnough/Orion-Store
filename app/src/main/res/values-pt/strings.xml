@@ -2024,7 +2024,7 @@
     <string name="instopt_test_label">Permitir builds de teste</string>
     <string name="logic_clash_hidden_body">%1$s sumiu da tela inicial, mas ainda tem uma cópia no celular: em %2$s, ou deixada para trás por uma desinstalação que manteve os dados. Essa cópia é de outro criador, então o Android recusa esta.\n\nComo resolver: desinstale o %1$s de lá também (abra a Pasta Segura ou o outro perfil, vá em Configurações, Apps, %1$s, Desinstalar). Depois tente de novo.</string>
     <string name="logic_clash_hidden_title">Tem uma cópia oculta de %1$s bloqueando isso</string>
-    <string name="logic_clash_installed_body">O %1$s no seu celular veio de outro lugar, tipo a Play Store ou outro mod. O Android só deixa substituir um app por uma cópia do mesmo criador, e esta é de outro.\n\nComo resolver: desinstale o %1$s atual e instale este. Faça backup do que for importante antes, porque desinstalar apaga os dados do app.</string>
+    <string name="logic_clash_installed_body">O %1$s no seu celular veio de outro lugar, tipo a Play Store ou outro mod. O Android só deixa substituir um app por uma cópia do mesmo criador, e esta é de outro.\n\nComo resolver: desinstale o %1$s atual e instale este. Faça backup do que for importante antes, porque desinstalar apaga os dados do app.\n\nQuer os dois lado a lado? Exporte o APK e use um clonador de pacotes (como o Beyond Install) para definir um nome de pacote próprio antes de instalar.</string>
     <string name="logic_clash_installed_title">Não dá para instalar por cima do seu %1$s</string>
     <string name="logic_clash_system_body">%1$s já vem no celular de fábrica, e o Android só aceita atualizações da fabricante. Uma cópia modificada não consegue substituí-lo, mesmo depois de remover com Debloat.\n\nComo resolver: escolha uma versão do mod que instale como app separado (geralmente chamada de non-root), ou use root.</string>
     <string name="logic_clash_system_title">%1$s já veio com o celular</string>
@@ -3112,4 +3112,12 @@
     <string name="settings_dock_layout_desc">Empilhada espreita atrás</string>
     <string name="settings_dock_layout_stacked">Empilhada</string>
     <string name="settings_dock_layout_flat">Plana</string>
+    <string name="gate_remind_me_later">Lembrar em 3 dias</string>
+    <string name="gate_postponed_toast">Atualização da loja adiada por %1$d dias</string>
+    <string name="detail_hand_off_to_orbit">Transferir para o Orbit</string>
+    <string name="vm_handed_off_to_orbit">%1$s transferido para o Orbit</string>
+    <string name="orbit_sort_updates_first">Atualizações primeiro</string>
+    <string name="settings_skip_vt_warnings">Desativar avisos do VirusTotal</string>
+    <string name="settings_skip_vt_warnings_desc">Pular os avisos de apps modificados antes de verificar no VirusTotal</string>
+    <string name="vm_apk_no_longer_cached">O APK baixado não está mais disponível. Baixe novamente.</string>
 </resources>

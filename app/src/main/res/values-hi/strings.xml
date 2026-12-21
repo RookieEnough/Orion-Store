@@ -2020,7 +2020,7 @@
     <string name="instopt_test_label">टेस्ट बिल्ड की इजाज़त दें</string>
     <string name="logic_clash_hidden_body">%1$s आपकी होम स्क्रीन से गायब है, लेकिन उसकी एक कॉपी अब भी इस फ़ोन पर है: %2$s में, या किसी ऐसे अनइंस्टॉल के पीछे छूटी हुई जिसने उसका डेटा रखा था. वह कॉपी किसी दूसरे बनाने वाले की है, इसलिए Android इसे मना कर देता है.\n\nफ़िक्स: %1$s को वहाँ से भी अनइंस्टॉल करें (Secure Folder या दूसरी प्रोफ़ाइल खोलें, फिर सेटिंग, ऐप्स, %1$s, अनइंस्टॉल). फिर से कोशिश करें.</string>
     <string name="logic_clash_hidden_title">%1$s की एक छिपी कॉपी इसे रोक रही है</string>
-    <string name="logic_clash_installed_body">आपके फ़ोन पर मौजूद %1$s कहीं और से आया है, जैसे Play Store या किसी दूसरे मॉड से. Android किसी ऐप को सिर्फ़ उसी बनाने वाले की कॉपी से बदलने देता है, और यह किसी दूसरे बनाने वाले की है.\n\nफ़िक्स: अपना मौजूदा %1$s अनइंस्टॉल करें, फिर इसे इंस्टॉल करें. पहले ज़रूरी चीज़ों का बैकअप ले लें: अनइंस्टॉल करने से ऐप का डेटा हट जाता है.</string>
+    <string name="logic_clash_installed_body">आपके फ़ोन पर मौजूद %1$s कहीं और से आया है, जैसे Play Store या किसी दूसरे मॉड से. Android किसी ऐप को सिर्फ़ उसी बनाने वाले की कॉपी से बदलने देता है, और यह किसी दूसरे बनाने वाले की है.\n\nफ़िक्स: अपना मौजूदा %1$s अनइंस्टॉल करें, फिर इसे इंस्टॉल करें. पहले ज़रूरी चीज़ों का बैकअप ले लें: अनइंस्टॉल करने से ऐप का डेटा हट जाता है.\n\nदोनों को साथ रखना चाहते हैं? APK एक्सपोर्ट करें और इंस्टॉल करने से पहले पैकेज क्लोनर (जैसे Beyond Install) से कस्टम पैकेज नाम दें।</string>
     <string name="logic_clash_installed_title">यह आपके %1$s के ऊपर इंस्टॉल नहीं होगा</string>
     <string name="logic_clash_system_body">%1$s आपके फ़ोन में पहले से बना हुआ आता है, और Android उसके अपडेट सिर्फ़ फ़ोन बनाने वाले से ही स्वीकार करता है. कोई मॉड की हुई कॉपी उसकी जगह नहीं ले सकती, Debloat से हटाने के बाद भी नहीं.\n\nफ़िक्स: मॉड का वह वर्शन चुनें जो अलग ऐप के तौर पर इंस्टॉल होता हो (अक्सर non-root कहा जाता है), या root इस्तेमाल करें.</string>
     <string name="logic_clash_system_title">%1$s आपके फ़ोन के साथ आया था</string>
@@ -3112,4 +3112,12 @@
     <string name="settings_dock_layout_desc">स्टैक्ड पीछे दिखता है</string>
     <string name="settings_dock_layout_stacked">स्टैक्ड</string>
     <string name="settings_dock_layout_flat">फ़्लैट</string>
+    <string name="gate_remind_me_later">3 दिनों में याद दिलाएं</string>
+    <string name="gate_postponed_toast">स्टोर अपडेट %1$d दिनों के लिए स्थगित कर दिया गया</string>
+    <string name="detail_hand_off_to_orbit">Orbit को सौंपें</string>
+    <string name="vm_handed_off_to_orbit">%1$s को Orbit को सौंप दिया गया</string>
+    <string name="orbit_sort_updates_first">अपडेट पहले</string>
+    <string name="settings_skip_vt_warnings">VirusTotal स्कैन चेतावनियाँ बंद करें</string>
+    <string name="settings_skip_vt_warnings_desc">VirusTotal से स्कैन करने से पहले मॉड चेतावनियाँ छोड़ें</string>
+    <string name="vm_apk_no_longer_cached">डाउनलोड किया गया APK अब उपलब्ध नहीं है। कृपया फिर से डाउनलोड करें।</string>
 </resources>

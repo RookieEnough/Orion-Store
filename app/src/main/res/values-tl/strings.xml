@@ -2020,7 +2020,7 @@
     <string name="instopt_test_label">Payagan ang test builds</string>
     <string name="logic_clash_hidden_body">Wala na ang %1$s sa home screen mo, pero may kopya pa rin sa phone na ito: sa %2$s, o naiwan ng isang uninstall na nagpanatili ng data nito. Ibang gumawa ang kopyang iyon, kaya tinatanggihan ng Android ang isang ito.\n\nAyos: i-uninstall din ang %1$s doon (buksan ang Secure Folder o ang ibang profile, tapos Mga Setting, Mga App, %1$s, I-uninstall). Saka subukan ulit.</string>
     <string name="logic_clash_hidden_title">May nakatagong kopya ng %1$s na humaharang dito</string>
-    <string name="logic_clash_installed_body">Ang %1$s sa phone mo ay galing sa ibang lugar, tulad ng Play Store o ibang mod. Hinahayaan lang ng Android na mapalitan ang isang app ng kopya mula sa parehong gumawa, at ibang gumawa ang isang ito.\n\nAyos: i-uninstall ang kasalukuyang %1$s mo, saka i-install ang isang ito. I-back up muna ang anumang mahalaga: binubura ng pag-uninstall ang data ng app.</string>
+    <string name="logic_clash_installed_body">Ang %1$s sa phone mo ay galing sa ibang lugar, tulad ng Play Store o ibang mod. Hinahayaan lang ng Android na mapalitan ang isang app ng kopya mula sa parehong gumawa, at ibang gumawa ang isang ito.\n\nAyos: i-uninstall ang kasalukuyang %1$s mo, saka i-install ang isang ito. I-back up muna ang anumang mahalaga: binubura ng pag-uninstall ang data ng app.\n\nGusto mo ng pareho nang sabay? I-export ang APK at gumamit ng package cloner (gaya ng Beyond Install) para maglagay ng sariling package name bago i-install.</string>
     <string name="logic_clash_installed_title">Hindi ito mai-install sa ibabaw ng %1$s mo</string>
     <string name="logic_clash_system_body">Built-in na sa phone mo ang %1$s, at tumatanggap lang ang Android ng mga update para dito mula sa gumawa ng phone. Hindi ito kayang palitan ng modded na kopya, kahit alisin ito gamit ang Debloat.\n\nAyos: pumili ng bersyon ng mod na nai-install bilang hiwalay na app (madalas tinatawag na non-root), o gumamit ng root.</string>
     <string name="logic_clash_system_title">Kasama na sa phone mo ang %1$s</string>
@@ -3112,4 +3112,12 @@
     <string name="settings_dock_layout_desc">Nakasilip sa likod</string>
     <string name="settings_dock_layout_stacked">Patong</string>
     <string name="settings_dock_layout_flat">Patag</string>
+    <string name="gate_remind_me_later">Paalalahanan ako sa 3 araw</string>
+    <string name="gate_postponed_toast">Ipinagpaliban ang update ng store nang %1$d araw</string>
+    <string name="detail_hand_off_to_orbit">Ipasa sa Orbit</string>
+    <string name="vm_handed_off_to_orbit">Naipasa ang %1$s sa Orbit</string>
+    <string name="orbit_sort_updates_first">Mga update muna</string>
+    <string name="settings_skip_vt_warnings">I-off ang mga babala sa VirusTotal scan</string>
+    <string name="settings_skip_vt_warnings_desc">Laktawan ang mga paalala tungkol sa mod bago mag-scan sa VirusTotal</string>
+    <string name="vm_apk_no_longer_cached">Wala na ang na-download na APK. Paki-download ulit.</string>
 </resources>

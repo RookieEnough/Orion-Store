@@ -33,7 +33,21 @@ class OrionApp : Application(), SingletonImageLoader.Factory {
         return ImageLoader.Builder(context).crossfade(if (perf == "lite") 0 else 150)
             .allowRgb565(perf == "lite")
             .memoryCache { MemoryCache.Builder().maxSizePercent(context, when (perf) { "lite" -> .14; "boost" -> .32; else -> .24 }).build() }
-            // Images go through Orion's DNS fallback too, without the 8 second whole-call cap that big screenshots on slow data would hit
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { Net.client.newBuilder().callTimeout(0, TimeUnit.MILLISECONDS).readTimeout(20, TimeUnit.SECONDS).build() })) }.build()
+            // Images go through Orion's DNS fallback with a browser User-Agent so CDNs do not reject default OkHttp requests
+            .components {
+                val imageClient by lazy {
+                    Net.client.newBuilder()
+                        .callTimeout(0, TimeUnit.MILLISECONDS)
+                        .readTimeout(20, TimeUnit.SECONDS)
+                        .addInterceptor { chain ->
+                            val req = if (chain.request().header("User-Agent") == null) {
+                                chain.request().newBuilder().header("User-Agent", Net.BROWSER_UA).build()
+                            } else chain.request()
+                            chain.proceed(req)
+                        }
+                        .build()
+                }
+                add(OkHttpNetworkFetcherFactory(callFactory = { imageClient }))
+            }.build()
     }
 }

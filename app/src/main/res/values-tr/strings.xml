@@ -2024,7 +2024,7 @@
     <string name="instopt_test_label">Test derlemelerine izin ver</string>
     <string name="logic_clash_hidden_body">%1$s ana ekranınızdan gitti, ancak bu telefonda hâlâ bir kopyası var: %2$s içinde veya verilerini tutan bir kaldırma işleminden geriye kalmış. Bu kopya farklı bir yapımcıdan, bu yüzden Android bunu reddediyor.\n\nÇözüm: %1$s uygulamasını oradan da kaldırın (Güvenli Klasör veya diğer profili açın, ardından Ayarlar, Uygulamalar, %1$s, Kaldır). Sonra tekrar deneyin.</string>
     <string name="logic_clash_hidden_title">%1$s uygulamasının gizli bir kopyası bunu engelliyor</string>
-    <string name="logic_clash_installed_body">Telefonunuzdaki %1$s başka bir yerden gelmiş, örneğin Play Store veya farklı bir moddan. Android bir uygulamanın yalnızca aynı yapımcıdan gelen bir kopyayla değiştirilmesine izin verir ve bu farklı bir yapımcıdan.\n\nÇözüm: Mevcut %1$s uygulamanızı kaldırın, ardından bunu yükleyin. Önce önemli olan her şeyi yedekleyin: kaldırmak uygulamanın verilerini siler.</string>
+    <string name="logic_clash_installed_body">Telefonunuzdaki %1$s başka bir yerden gelmiş, örneğin Play Store veya farklı bir moddan. Android bir uygulamanın yalnızca aynı yapımcıdan gelen bir kopyayla değiştirilmesine izin verir ve bu farklı bir yapımcıdan.\n\nÇözüm: Mevcut %1$s uygulamanızı kaldırın, ardından bunu yükleyin. Önce önemli olan her şeyi yedekleyin: kaldırmak uygulamanın verilerini siler.\n\nİkisini yan yana kullanmak ister misiniz? APK\'yi dışa aktarın ve kurmadan önce bir paket klonlayıcı (ör. Beyond Install) ile özel bir paket adı verin.</string>
     <string name="logic_clash_installed_title">Bu, mevcut %1$s uygulamanızın üzerine yüklenmeyecek</string>
     <string name="logic_clash_system_body">%1$s telefonunuzda yerleşiktir ve Android bunun için yalnızca telefon üreticisinden gelen güncellemeleri kabul eder. Modlu bir kopya, sistem temizliğiyle kaldırıldıktan sonra bile yerini alamaz.\n\nÇözüm: Modun ayrı bir uygulama olarak yüklenen bir sürümünü seçin (genellikle non-root olarak adlandırılır) veya root kullanın.</string>
     <string name="logic_clash_system_title">%1$s telefonunuzla birlikte geldi</string>
@@ -3112,4 +3112,12 @@
     <string name="settings_dock_layout_desc">Yığınlı arkada görünür</string>
     <string name="settings_dock_layout_stacked">Yığınlı</string>
     <string name="settings_dock_layout_flat">Düz</string>
+    <string name="gate_remind_me_later">3 gün sonra hatırlat</string>
+    <string name="gate_postponed_toast">Mağaza güncellemesi %1$d gün ertelendi</string>
+    <string name="detail_hand_off_to_orbit">Orbit\'e devret</string>
+    <string name="vm_handed_off_to_orbit">%1$s Orbit\'e devredildi</string>
+    <string name="orbit_sort_updates_first">Önce güncellemeler</string>
+    <string name="settings_skip_vt_warnings">VirusTotal tarama uyarılarını kapat</string>
+    <string name="settings_skip_vt_warnings_desc">VirusTotal ile taramadan önce mod uyarılarını atla</string>
+    <string name="vm_apk_no_longer_cached">İndirilen APK artık mevcut değil. Lütfen tekrar indirin.</string>
 </resources>

@@ -106,6 +106,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         else if (heldByOther) null
         else normalizePackageName(app.packageName).takeIf { it.isNotEmpty() }?.let { vm.installedPackagesMap[it]?.version }
     val (devArch, devAbis) = remember { vm.tracker.deviceArch() }
+    val deviceFormFactor = with(LocalContext.current) { remember { if (Device.isTv) FormFactor.TV else if (packageManager.hasSystemFeature("android.hardware.type.watch")) FormFactor.WATCH else FormFactor.PHONE } }
     val pkgInfo = if (heldByOther) null else vm.pkgInfoFor(app)
     val build = s.installedBuilds[app.id]
     val installerPkg = s.installSources[app.id].orEmpty()
@@ -164,11 +165,13 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         if (app.id in Defaults.MICROG_DEPENDENT_APPS && ready == null && MICROG_PKGS.none { runCatching { vm.tracker.appInfo(it).installed }.getOrDefault(false) }) { microG = true; return }
         vm.download(app, u)
     }
-    fun proceed(v: VersionOption) {
+    fun proceed(v: VersionOption, allowLockedSkip: Boolean = true) {
         val picks = v.variants.filter(::isInstallableVariant).ifEmpty { v.variants }
         if (picks.size > 1) {
-            // Lock variant: skip the picker only when the locked arch has exactly one flavor
-            lockedVariantPick(picks, v.secondaryVariants, s)?.let { microGThen(it.url); return }
+            // Lock variant: skip the picker only when the locked arch has exactly one phone/TV flavor,
+            // and never when the user explicitly picked a version from the version list so cross-ABI
+            // flavors (e.g. mpv-android allstorage-universal) stay reachable (#337).
+            if (allowLockedSkip) lockedVariantPick(picks, v.secondaryVariants, s, deviceFormFactor)?.let { microGThen(it.url); return }
             target = v; variants = true
         } else microGThen(picks.firstOrNull()?.url ?: app.downloadUrl)
     }
@@ -186,7 +189,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                 if (v != null) proceed(v) else {
                     val picks = app.variants.filter(::isInstallableVariant).ifEmpty { app.variants }
                     if (picks.size > 1) {
-                        lockedVariantPick(picks, app.availableVersions.firstOrNull()?.secondaryVariants.orEmpty(), s)
+                        lockedVariantPick(picks, app.availableVersions.firstOrNull()?.secondaryVariants.orEmpty(), s, deviceFormFactor)
                             ?.let { microGThen(it.url); return }
                         variants = true
                     } else microGThen(picks.firstOrNull()?.url ?: app.downloadUrl)
@@ -267,6 +270,9 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                                     }, leadingIcon = { Icon(Sym.CheckCircle, null, tint = cs.primary) })
                                 } else if (catalogSourceUrl(app) != null) {
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_add_to_orbit)) }, { more = false; vm.addCatalogToOrbit(app) }, leadingIcon = { Icon(Sym.Orbit, null) })
+                                }
+                                if (installed && catalogSourceUrl(app) != null && isManaged(app.id, s)) {
+                                    DropdownMenuItem({ Text(stringResource(R.string.detail_hand_off_to_orbit)) }, { more = false; vm.handOffCatalogToOrbit(app) }, leadingIcon = { Icon(Sym.SwapHoriz, null) })
                                 }
                                 if (!isExternalCatalog) {
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_request_app_change)) }, { more = false; vm.haptic(H.LIGHT); vm.changeRequest = true }, leadingIcon = { Icon(Sym.EditNote, null) })
@@ -677,7 +683,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
             items(app.availableVersions.size, key = { app.availableVersions[it].let { v -> "${v.tag}|${v.version}|$it" } }) { i ->
                 val v = app.availableVersions[i]
                 val isCurrent = v.type == (activeTarget?.type ?: activeStream) && v.displayVersion() == (shown?.displayVersion() ?: "")
-                SegmentedListItem({ versions = false; target = v; proceed(v) }, ListItemDefaults.segmentedShapes(i, app.availableVersions.size),
+                SegmentedListItem({ versions = false; target = v; proceed(v, allowLockedSkip = false) }, ListItemDefaults.segmentedShapes(i, app.availableVersions.size),
                     colors = ListItemDefaults.segmentedColors(containerColor = if (isCurrent) cs.secondaryContainer else cs.surfaceContainerHigh),
                     leadingContent = { IconBox(Sym.Layers, streamColor(v.type)) },
                     trailingContent = { Icon(if (isCurrent) Sym.Check else Sym.ChevronRight, null) },
@@ -695,14 +701,13 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         val rawPrimary = remember(activeTarget, shown, app.variants) {
             (activeTarget?.variants ?: shown?.variants ?: app.variants).filter(::isInstallableVariant).distinctBy { it.url }
         }
-        val deviceFormFactor = with(LocalContext.current) { remember { if (Device.isTv) FormFactor.TV else if (packageManager.hasSystemFeature("android.hardware.type.watch")) FormFactor.WATCH else FormFactor.PHONE } }
         val rawSecondary = remember(baseOpt) {
             baseOpt?.secondaryVariants.orEmpty().filter(::isInstallableVariant)
         }
-        // With a locked variant the sheet shows only that arch by default; other-arch builds move into the
+        // With a locked variant the sheet shows only that arch by default; other-arch and wrong-form-factor builds move into the
         // hidden section below so they stay reachable. Labels still resolve against the full set.
-        val (shownPrimary, hiddenRaw) = remember(rawPrimary, rawSecondary, s.lockVariant, s.preferredVariant) {
-            lockedPickerSplit(rawPrimary, rawSecondary, s)
+        val (shownPrimary, hiddenRaw) = remember(rawPrimary, rawSecondary, s.lockVariant, s.preferredVariant, deviceFormFactor) {
+            lockedPickerSplit(rawPrimary, rawSecondary, s, deviceFormFactor)
         }
         val list2 = remember(shownPrimary, raw, abis, deviceFormFactor, s.lockVariant, s.preferredVariant) {
             shownPrimary.map { it to archCompat(it.arch, raw, abis) }
@@ -987,9 +992,13 @@ fun Lightbox(shots: List<String>, start: Int, onClose: () -> Unit) = Dialog(onCl
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = zoom == 1f, beyondViewportPageCount = 1) { i ->
             val cur = i == pager.currentPage
-            AsyncImage(optimizedImageUrl(shots[i], null, 1600), stringResource(R.string.community_screenshot_2, i + 1), Modifier.fillMaxSize()
+            val rawShot = shots[i]
+            val proxiedShot = remember(rawShot) { optimizedImageUrl(rawShot, null, 1600) }
+            var useRawShot by remember(rawShot) { mutableStateOf(false) }
+            AsyncImage(if (useRawShot || proxiedShot == rawShot) rawShot else proxiedShot, stringResource(R.string.community_screenshot_2, i + 1), Modifier.fillMaxSize()
                 .then(if (cur) Modifier.pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (zoom > 1f) { zoom = 1f; pan = Offset.Zero } else zoom = 2.5f }) }.transformable(tf, canPan = { zoom > 1f }) else Modifier)
-                .graphicsLayer { if (cur) { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y } }, contentScale = ContentScale.Fit)
+                .graphicsLayer { if (cur) { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y } },
+                contentScale = ContentScale.Fit, onError = { if (!useRawShot && proxiedShot != rawShot) useRawShot = true })
         }
         val chrome = IconButtonDefaults.filledTonalIconButtonColors(Color.White.copy(.14f), Color.White)
         if (n > 1 && zoom == 1f) {

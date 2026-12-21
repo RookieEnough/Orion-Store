@@ -2020,7 +2020,7 @@
     <string name="instopt_test_label">السماح بإصدارات الاختبار</string>
     <string name="logic_clash_hidden_body">اختفى %1$s من شاشتك الرئيسية، لكن نسخة ما زالت على هذا الهاتف: في %2$s، أو بقيت بعد إلغاء تثبيت احتفظ ببياناته. تلك النسخة من صانع مختلف، فيرفض Android هذه.\n\nالحل: ألغِ تثبيت %1$s من هناك أيضًا (افتح Secure Folder أو الملف الآخر، ثم الإعدادات، التطبيقات، %1$s، إلغاء التثبيت). ثم حاول مرة أخرى.</string>
     <string name="logic_clash_hidden_title">نسخة مخفية من %1$s تحجب هذا</string>
-    <string name="logic_clash_installed_body">%1$s على هاتفك جاء من مكان آخر، مثل Play Store أو تعديل مختلف. يسمح Android فقط باستبدال التطبيق بنسخة من نفس الصانع، وهذه من صانع مختلف.\n\nالحل: ألغِ تثبيت %1$s الحالي، ثم ثبّت هذا. انسخ أي شيء مهم احتياطيًا أولًا: إلغاء التثبيت يحذف بيانات التطبيق.</string>
+    <string name="logic_clash_installed_body">%1$s على هاتفك جاء من مكان آخر، مثل Play Store أو تعديل مختلف. يسمح Android فقط باستبدال التطبيق بنسخة من نفس الصانع، وهذه من صانع مختلف.\n\nالحل: ألغِ تثبيت %1$s الحالي، ثم ثبّت هذا. انسخ أي شيء مهم احتياطيًا أولًا: إلغاء التثبيت يحذف بيانات التطبيق.\n\nتريد الاحتفاظ بالتطبيقين معاً؟ صدّر ملف APK واستخدم أداة استنساخ حزم (مثل Beyond Install) لتعيين اسم حزمة مخصص قبل التثبيت.</string>
     <string name="logic_clash_installed_title">لن يُثبت هذا فوق %1$s</string>
     <string name="logic_clash_system_body">%1$s مدمج في هاتفك، ويقبل Android تحديثاته من صانع الهاتف فقط. نسخة معدلة لا يمكنها استبداله، حتى بعد إزالته بـ Debloat.\n\nالحل: اختر إصدارًا من التعديل يُثبت كتطبيق منفصل (يُسمى غالبًا non-root)، أو استخدم root.</string>
     <string name="logic_clash_system_title">جاء %1$s مع هاتفك</string>
@@ -3112,4 +3112,12 @@
     <string name="settings_dock_layout_desc">المكدّس يُظهر الشريط خلفه</string>
     <string name="settings_dock_layout_stacked">مكدّس</string>
     <string name="settings_dock_layout_flat">مسطّح</string>
+    <string name="gate_remind_me_later">ذكّرني بعد 3 أيام</string>
+    <string name="gate_postponed_toast">تم تأجيل تحديث المتجر لمدة %1$d أيام</string>
+    <string name="detail_hand_off_to_orbit">نقل المتابعة إلى Orbit</string>
+    <string name="vm_handed_off_to_orbit">تم نقل %1$s إلى Orbit</string>
+    <string name="orbit_sort_updates_first">التحديثات أولاً</string>
+    <string name="settings_skip_vt_warnings">تعطيل تحذيرات فحص VirusTotal</string>
+    <string name="settings_skip_vt_warnings_desc">تخطي نوافذ إخلاء مسؤولية التعديلات قبل فحص التطبيق عبر VirusTotal</string>
+    <string name="vm_apk_no_longer_cached">لم يعد ملف APK الذي تم تنزيله متوفراً. يُرجى التنزيل مرة أخرى.</string>
 </resources>

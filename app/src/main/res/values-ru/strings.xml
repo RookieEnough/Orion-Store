@@ -2020,7 +2020,7 @@
     <string name="instopt_test_label">Разрешить тестовые сборки</string>
     <string name="logic_clash_hidden_body">%1$s исчезло с главного экрана, но копия всё ещё есть на этом телефоне: в %2$s или осталась после удаления, сохранившего данные. Та копия от другого создателя, поэтому Android отказывает этой.\n\nРешение: удалите %1$s и оттуда тоже (откройте Secure Folder или другой профиль, затем Настройки, Приложения, %1$s, Удалить). Затем попробуйте снова.</string>
     <string name="logic_clash_hidden_title">Скрытая копия %1$s мешает этому</string>
-    <string name="logic_clash_installed_body">Приложение %1$s на вашем телефоне пришло откуда-то ещё, например из Play Store или другого мода. Android позволяет заменять приложение только копией от того же создателя, а эта от другого.\n\nРешение: удалите текущее %1$s, затем установите это. Сначала сохраните всё важное: при удалении данные приложения стираются.</string>
+    <string name="logic_clash_installed_body">Приложение %1$s на вашем телефоне пришло откуда-то ещё, например из Play Store или другого мода. Android позволяет заменять приложение только копией от того же создателя, а эта от другого.\n\nРешение: удалите текущее %1$s, затем установите это. Сначала сохраните всё важное: при удалении данные приложения стираются.\n\nНужны обе версии одновременно? Экспортируйте APK и используйте клонер пакетов (например, Beyond Install), чтобы задать другое имя пакета перед установкой.</string>
     <string name="logic_clash_installed_title">Не установится поверх вашего %1$s</string>
     <string name="logic_clash_system_body">%1$s встроено в ваш телефон, и Android принимает обновления для него только от производителя телефона. Модифицированная копия не может его заменить, даже после удаления через Debloat.\n\nРешение: выберите версию мода, которая устанавливается как отдельное приложение (часто называется non-root), или используйте root.</string>
     <string name="logic_clash_system_title">%1$s шло вместе с телефоном</string>
@@ -3112,4 +3112,12 @@
     <string name="settings_dock_layout_desc">Стопкой видно сзади</string>
     <string name="settings_dock_layout_stacked">Стопкой</string>
     <string name="settings_dock_layout_flat">Плоский</string>
+    <string name="gate_remind_me_later">Напомнить через 3 дня</string>
+    <string name="gate_postponed_toast">Обновление магазина отложено на %1$d дн.</string>
+    <string name="detail_hand_off_to_orbit">Передать в Orbit</string>
+    <string name="vm_handed_off_to_orbit">%1$s передано в Orbit</string>
+    <string name="orbit_sort_updates_first">Сначала обновления</string>
+    <string name="settings_skip_vt_warnings">Отключить предупреждения VirusTotal</string>
+    <string name="settings_skip_vt_warnings_desc">Пропускать предупреждения о модах перед проверкой в VirusTotal</string>
+    <string name="vm_apk_no_longer_cached">Скачанный APK больше недоступен. Загрузите его снова.</string>
 </resources>

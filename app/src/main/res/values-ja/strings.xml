@@ -2020,7 +2020,7 @@
     <string name="instopt_test_label">テストビルドを許可</string>
     <string name="logic_clash_hidden_body">%1$s はホーム画面から消えていますが、コピーがまだこの端末に残っています。%2$s の中か、データを保持したアンインストールで残されたものです。そのコピーは別の制作者のものなので、Android がこちらを拒否します。\n\n対処法: そちらからも %1$s をアンインストールしてください（Secure Folder や他のプロファイルを開き、設定、アプリ、%1$s、アンインストール）。その後もう一度お試しください。</string>
     <string name="logic_clash_hidden_title">隠れた %1$s のコピーがブロックしています</string>
-    <string name="logic_clash_installed_body">お使いの端末の %1$s は、Play Store や別の MOD など、別の場所から来たものです。Android ではアプリを同じ制作者のコピーでしか置き換えられませんが、こちらは別の制作者のものです。\n\n対処法: 現在の %1$s をアンインストールしてから、こちらをインストールしてください。大切なものは先にバックアップしてください。アンインストールするとアプリのデータが消えます。</string>
+    <string name="logic_clash_installed_body">お使いの端末の %1$s は、Play Store や別の MOD など、別の場所から来たものです。Android ではアプリを同じ制作者のコピーでしか置き換えられませんが、こちらは別の制作者のものです。\n\n対処法: 現在の %1$s をアンインストールしてから、こちらをインストールしてください。大切なものは先にバックアップしてください。アンインストールするとアプリのデータが消えます。\n\n両方を共存させたい場合は、APKをエクスポートし、パッケージクローナー（Beyond Installなど）で別のパッケージ名を割り当ててからインストールしてください。</string>
     <string name="logic_clash_installed_title">お使いの %1$s の上にはインストールできません</string>
     <string name="logic_clash_system_body">%1$s は端末に組み込まれており、Android は端末メーカーからのアップデートしか受け付けません。Debloat で削除した後でも、MOD 版で置き換えることはできません。\n\n対処法: 別アプリとしてインストールできるバージョンの MOD（non-root と呼ばれることが多いです）を選ぶか、root を使ってください。</string>
     <string name="logic_clash_system_title">%1$s は端末にプリインストールされています</string>
@@ -3112,4 +3112,12 @@
     <string name="settings_dock_layout_desc">重ね表示は背後に表示</string>
     <string name="settings_dock_layout_stacked">重ね</string>
     <string name="settings_dock_layout_flat">フラット</string>
+    <string name="gate_remind_me_later">3日後に通知</string>
+    <string name="gate_postponed_toast">ストアの更新を%1$d日間延期しました</string>
+    <string name="detail_hand_off_to_orbit">Orbitへ引き継ぐ</string>
+    <string name="vm_handed_off_to_orbit">%1$s を Orbit に引き継ぎました</string>
+    <string name="orbit_sort_updates_first">更新ありを先頭に</string>
+    <string name="settings_skip_vt_warnings">VirusTotalスキャンの警告を無効化</string>
+    <string name="settings_skip_vt_warnings_desc">VirusTotalでスキャンする前にModアプリの注意表示をスキップします</string>
+    <string name="vm_apk_no_longer_cached">ダウンロード済みのAPKが見つかりません。もう一度ダウンロードしてください。</string>
 </resources>

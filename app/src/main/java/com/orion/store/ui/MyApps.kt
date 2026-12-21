@@ -282,10 +282,12 @@ private fun LibraryRow(vm: MainViewModel, r: MyAppRow, modifier: Modifier, picke
                 }
             }
             val action = r.primaryAction
-            if (r.hasSavedApk && action in setOf("install", "update", "download")) IconButton({ vm.deleteLibraryApk(r.app) }) { Icon(Sym.DeleteOutline, stringResource(R.string.detail_delete_apk)) }
+            val busy = vm.installingId == r.app.id || vm.scanningId == r.app.id
+            if (r.hasSavedApk && !busy && action in setOf("install", "update", "download")) IconButton({ vm.deleteLibraryApk(r.app) }) { Icon(Sym.DeleteOutline, stringResource(R.string.detail_delete_apk)) }
             @Composable fun Primary(label: String, onClick: () -> Unit) =
                 FilledTonalButton(onClick, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text(label) }
             when {
+                busy -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(32.dp)) }
                 r.status == "downloading" -> FilledTonalIconButton({ vm.cancelDownload(r.app.id) }, shapes = IconButtonDefaults.shapes()) { Icon(Sym.Close, stringResource(R.string.detail_cancel_download)) }
                 action == "install" -> Primary("Install") { r.savedFile?.let { vm.installFile(r.app, it) } }
                 action == "update" -> Primary("Update") { vm.download(r.app) }
@@ -293,7 +295,7 @@ private fun LibraryRow(vm: MainViewModel, r: MyAppRow, modifier: Modifier, picke
                 action == "delete" -> IconButton({ vm.deleteLibraryApk(r.app) }) { Icon(Sym.DeleteOutline, stringResource(R.string.detail_delete_apk)) }
                 !r.isInstalledNow || !r.app.installsHere() -> Icon(Sym.ChevronRight, stringResource(R.string.myapps_open_details), tint = cs.onSurfaceVariant)
             }
-            if (picked == null && r.isInstalledNow && r.app.installsHere() && r.status != "downloading") Box {
+            if (picked == null && !busy && r.isInstalledNow && r.app.installsHere() && r.status != "downloading") Box {
                 var menu by remember { mutableStateOf(false) }
                 val launchErr = stringResource(R.string.myapps_could_not_launch)
                 IconButton({ menu = true; vm.haptic(H.LIGHT) }) { Icon(Sym.MoreVert, stringResource(R.string.myapps_more_options_for, r.app.name)) }
@@ -308,6 +310,9 @@ private fun LibraryRow(vm: MainViewModel, r: MyAppRow, modifier: Modifier, picke
                     }, leadingIcon = { Icon(Sym.Autorenew, null) })
                     if (!Orbit.owns(r.app.id) && Orbit.findForCatalog(LocalD.current.orbit, r.app) == null && catalogSourceUrl(r.app) != null) {
                         DropdownMenuItem({ Text(stringResource(R.string.detail_add_to_orbit)) }, { menu = false; vm.addCatalogToOrbit(r.app) }, leadingIcon = { Icon(Sym.Orbit, null) })
+                    }
+                    if (!Orbit.owns(r.app.id) && catalogSourceUrl(r.app) != null && isManaged(r.app.id, LocalS.current)) {
+                        DropdownMenuItem({ Text(stringResource(R.string.detail_hand_off_to_orbit)) }, { menu = false; vm.handOffCatalogToOrbit(r.app) }, leadingIcon = { Icon(Sym.SwapHoriz, null) })
                     }
                 }
             }

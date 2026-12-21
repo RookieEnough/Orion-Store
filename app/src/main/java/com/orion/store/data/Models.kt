@@ -22,7 +22,10 @@ enum class SortOption(val label: String, @StringRes val labelRes: Int) {
 }
 
 enum class OrbitSort(val label: String, @StringRes val labelRes: Int) {
-    UPDATE_DATE("Update Date", R.string.orbit_sort_update_date), DATE_ADDED("Date Added", R.string.orbit_sort_date_added), NAME("By Name", R.string.orbit_sort_by_name)
+    UPDATE_DATE("Update Date", R.string.orbit_sort_update_date),
+    UPDATE_AVAILABLE("Updates First", R.string.orbit_sort_updates_first),
+    DATE_ADDED("Date Added", R.string.orbit_sort_date_added),
+    NAME("By Name", R.string.orbit_sort_by_name)
 }
 
 enum class Tab(val platform: String?) { ANDROID(Platform.ANDROID), PC(Platform.PC), TV(Platform.TV), ORBIT(null), SHIZU(null), MAGISK(null), MYAPPS(null), ABOUT(null), UPDATES(null) }

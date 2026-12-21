@@ -2025,7 +2025,7 @@
     <string name="instopt_test_label">Autoriser les versions de test</string>
     <string name="logic_clash_hidden_body">%1$s a disparu de votre écran d’accueil, mais une copie est toujours sur ce téléphone : dans %2$s, ou laissée par une désinstallation qui a gardé ses données. Cette copie vient d’un autre créateur, Android refuse donc celle-ci.\n\nSolution : désinstallez aussi %1$s depuis cet espace (ouvrez le Dossier sécurisé ou l’autre profil, puis Paramètres, Applications, %1$s, Désinstaller). Réessayez ensuite.</string>
     <string name="logic_clash_hidden_title">Une copie cachée de %1$s bloque l’installation</string>
-    <string name="logic_clash_installed_body">Le %1$s sur votre téléphone vient d’ailleurs, comme le Play Store ou un autre mod. Android ne laisse une application être remplacée que par une copie du même créateur, et celle-ci vient d’un autre créateur.\n\nSolution : désinstallez votre %1$s actuel, puis installez celui-ci. Sauvegardez d’abord tout ce qui compte : la désinstallation supprime les données de l’application.</string>
+    <string name="logic_clash_installed_body">Le %1$s sur votre téléphone vient d’ailleurs, comme le Play Store ou un autre mod. Android ne laisse une application être remplacée que par une copie du même créateur, et celle-ci vient d’un autre créateur.\n\nSolution : désinstallez votre %1$s actuel, puis installez celui-ci. Sauvegardez d’abord tout ce qui compte : la désinstallation supprime les données de l’application.\n\nVous voulez les deux côte à côte ? Exportez l\'APK et utilisez un cloneur de paquets (comme Beyond Install) pour attribuer un nom de paquet personnalisé avant l\'installation.</string>
     <string name="logic_clash_installed_title">Ceci ne s’installera pas par-dessus votre %1$s</string>
     <string name="logic_clash_system_body">%1$s est intégré à votre téléphone, et Android n’accepte ses mises à jour que du fabricant du téléphone. Une copie modifiée ne peut pas le remplacer, même après un retrait avec Debloat.\n\nSolution : choisissez une version du mod qui s’installe comme une application séparée (souvent appelée non-root), ou utilisez le root.</string>
     <string name="logic_clash_system_title">%1$s était fourni avec votre téléphone</string>
@@ -3112,4 +3112,12 @@
     <string name="settings_dock_layout_desc">Empilé dépasse derrière</string>
     <string name="settings_dock_layout_stacked">Empilé</string>
     <string name="settings_dock_layout_flat">Plat</string>
+    <string name="gate_remind_me_later">Me le rappeler dans 3 jours</string>
+    <string name="gate_postponed_toast">Mise à jour de la boutique reportée de %1$d jours</string>
+    <string name="detail_hand_off_to_orbit">Transférer vers Orbit</string>
+    <string name="vm_handed_off_to_orbit">%1$s transféré vers Orbit</string>
+    <string name="orbit_sort_updates_first">Mises à jour d\'abord</string>
+    <string name="settings_skip_vt_warnings">Désactiver les avertissements VirusTotal</string>
+    <string name="settings_skip_vt_warnings_desc">Ignorer les avertissements sur les applis modifiées avant l\'analyse VirusTotal</string>
+    <string name="vm_apk_no_longer_cached">L\'APK téléchargé n\'est plus disponible. Veuillez le retélécharger.</string>
 </resources>

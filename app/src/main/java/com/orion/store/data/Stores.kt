@@ -111,6 +111,9 @@ val MAX_DOWNLOADS = 1..10
     val materialYouEnabled: Boolean = false,
     val hiddenTabs: List<String> = emptyList(),
     val virusTotalApiKey: String = "",
+    val skipVtModWarnings: Boolean = false,
+    val postponedStoreUpdateUntil: Long = 0L,
+    val postponedStoreUpdateFromVersion: String = "",
     val autoUpdateEnabled: Boolean = false,
     /** With auto-update on, the background job also installs what it downloads, even while Orion is closed. */
     val autoInstall: Boolean = false,
