@@ -509,6 +509,8 @@
     <string name="games_this_run">Cette partie</string>
     <string name="gate_copy_api_key">Copier la clé API</string>
     <string name="gate_developer_bypass">Contournement développeur</string>
+    <string name="gate_remind_me_later">Remind me in 3 days</string>
+    <string name="gate_postponed_toast">Store update postponed for %1$d days</string>
     <string name="gate_enter_your_virustotal_api_key">Saisissez votre clé API VirusTotal</string>
     <string name="gate_forced_update_preview">Aperçu de la mise à jour forcée</string>
     <string name="gate_hide_api_key">Masquer la clé API</string>
@@ -2032,7 +2034,7 @@
     <string name="instopt_test_label">Autoriser les versions de test</string>
     <string name="logic_clash_hidden_body">%1$s a disparu de votre écran d’accueil, mais une copie est toujours sur ce téléphone : dans %2$s, ou laissée par une désinstallation qui a gardé ses données. Cette copie vient d’un autre créateur, Android refuse donc celle-ci.\n\nSolution : désinstallez aussi %1$s depuis cet espace (ouvrez le Dossier sécurisé ou l’autre profil, puis Paramètres, Applications, %1$s, Désinstaller). Réessayez ensuite.</string>
     <string name="logic_clash_hidden_title">Une copie cachée de %1$s bloque l’installation</string>
-    <string name="logic_clash_installed_body">Le %1$s sur votre téléphone vient d’ailleurs, comme le Play Store ou un autre mod. Android ne laisse une application être remplacée que par une copie du même créateur, et celle-ci vient d’un autre créateur.\n\nSolution : désinstallez votre %1$s actuel, puis installez celui-ci. Sauvegardez d’abord tout ce qui compte : la désinstallation supprime les données de l’application.</string>
+    <string name="logic_clash_installed_body">The %1$s on your phone came from somewhere else, like Play Store or a different mod. Android only lets an app be replaced by a copy from the same maker, and this one is from a different maker.\n\nFix: uninstall your current %1$s, then install this one. Back up anything important first: uninstalling deletes the app\'s data.\n\nWant both side-by-side? Export the APK and use a package cloner (such as Beyond Install) to assign a custom package name before installing.</string>
     <string name="logic_clash_installed_title">Ceci ne s’installera pas par-dessus votre %1$s</string>
     <string name="logic_clash_system_body">%1$s est intégré à votre téléphone, et Android n’accepte ses mises à jour que du fabricant du téléphone. Une copie modifiée ne peut pas le remplacer, même après un retrait avec Debloat.\n\nSolution : choisissez une version du mod qui s’installe comme une application séparée (souvent appelée non-root), ou utilisez le root.</string>
     <string name="logic_clash_system_title">%1$s était fourni avec votre téléphone</string>
@@ -2407,6 +2409,8 @@
     <string name="community_tv_source_required">Ajoutez l\'URL d\'un dépôt ou un lien de téléchargement direct.</string>
     <string name="community_tv_where_releases_live">Le dépôt Orion à consulter pour les nouvelles versions, ou un lien de téléchargement direct.</string>
     <string name="detail_add_to_orbit">Ajouter à Orbite</string>
+    <string name="detail_hand_off_to_orbit">Hand off to Orbit</string>
+    <string name="vm_handed_off_to_orbit">Handed off %1$s to Orbit</string>
     <string name="detail_auto_update_back">%1$s repasse en mise à jour auto</string>
     <string name="detail_auto_update_skip">%1$s est exclue des mises à jour auto</string>
     <string name="detail_compatible">Compatible</string>
@@ -2571,6 +2575,7 @@
     <string name="orbit_sort_by_name">Nom</string>
     <string name="orbit_sort_date_added">Date d\'ajout</string>
     <string name="orbit_sort_update_date">Mise à jour</string>
+    <string name="orbit_sort_updates_first">Updates First</string>
     <string name="orbit_source_btn">Source</string>
     <string name="orbit_track_only">Suivi uniquement</string>
     <string name="orbit_track_only_active">Nouvelles versions signalées, rien d\'installé</string>
@@ -2698,6 +2703,8 @@
     <string name="settings_include_pre_releases">Inclure les préversions</string>
     <string name="settings_include_pre_releases_desc">Préférer les builds Beta, Alpha et Nightly plus récentes</string>
     <string name="settings_lock_preferred_variant">Mémoriser la variante</string>
+    <string name="settings_skip_vt_warnings">Disable VirusTotal scan warnings</string>
+    <string name="settings_skip_vt_warnings_desc">Skip the mod disclaimer pop-ups before scanning an app with VirusTotal</string>
     <string name="settings_lock_variant_active">Verrouillée sur %1$s · passe le choix si présente. Désactivez pour réinitialiser.</string>
     <string name="settings_lock_variant_idle">Retient votre premier choix de variante sauf si indisponible</string>
     <string name="settings_loud">Fort</string>
@@ -2811,6 +2818,7 @@
     <string name="vm_magisk_remove_failed">Impossible de supprimer le module</string>
     <string name="vm_magisk_root_required_remove">Le mode Root est requis pour retirer des modules</string>
     <string name="vm_magisk_zip_missing">Fichier ZIP du module manquant</string>
+    <string name="vm_apk_no_longer_cached">Downloaded APK is no longer available. Please download again.</string>
     <string name="vm_no_downloadable_release">Aucun lien de téléchargement trouvé pour %1$s.</string>
     <string name="vm_orion_wait_wifi">La mise à jour Orion attendra le Wi-Fi</string>
     <string name="vm_queue_cleared">File vidée</string>
