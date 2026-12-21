@@ -509,6 +509,8 @@
     <string name="games_this_run">本局得分</string>
     <string name="gate_copy_api_key">复制 API 密钥</string>
     <string name="gate_developer_bypass">开发者绕过</string>
+    <string name="gate_remind_me_later">Remind me in 3 days</string>
+    <string name="gate_postponed_toast">Store update postponed for %1$d days</string>
     <string name="gate_enter_your_virustotal_api_key">输入你的 VirusTotal API 密钥</string>
     <string name="gate_forced_update_preview">强制更新预览</string>
     <string name="gate_hide_api_key">隐藏 API 密钥</string>
@@ -2032,7 +2034,7 @@
     <string name="instopt_test_label">允许测试构建</string>
     <string name="logic_clash_hidden_body">%1$s 已经不在你的主屏幕上了，但这台手机上还有一份副本：在 %2$s 里，或是被一次保留数据的卸载留下的。那份副本来自不同的作者，所以 Android 拒绝这一份。\n\n解决办法：在那边也卸载 %1$s（打开安全文件夹或其他用户空间，然后到设置、应用、%1$s、卸载）。然后再试一次。</string>
     <string name="logic_clash_hidden_title">有一份隐藏的 %1$s 副本在挡路</string>
-    <string name="logic_clash_installed_body">你手机上的 %1$s 来自别处，比如 Play Store 或另一个修改版。Android 只允许用同一作者的副本替换应用，而这一份来自不同的作者。\n\n解决办法：卸载你当前的 %1$s，然后安装这一份。先备份重要的东西：卸载会删掉这个应用的数据。</string>
+    <string name="logic_clash_installed_body">The %1$s on your phone came from somewhere else, like Play Store or a different mod. Android only lets an app be replaced by a copy from the same maker, and this one is from a different maker.\n\nFix: uninstall your current %1$s, then install this one. Back up anything important first: uninstalling deletes the app\'s data.\n\nWant both side-by-side? Export the APK and use a package cloner (such as Beyond Install) to assign a custom package name before installing.</string>
     <string name="logic_clash_installed_title">这个装不到你的 %1$s 上面</string>
     <string name="logic_clash_system_body">%1$s 是手机自带的，Android 只接受手机厂商给它的更新。修改版副本替换不了它，就算用系统精简移除过也不行。\n\n解决办法：选一个能作为独立应用安装的修改版（通常叫非 Root 版），或者使用 Root。</string>
     <string name="logic_clash_system_title">%1$s 是手机自带的</string>
@@ -2407,6 +2409,8 @@
     <string name="community_tv_source_required">请填写仓库地址或直链下载地址。</string>
     <string name="community_tv_where_releases_live">Orion 获取新版本的仓库地址，或直接下载链接。</string>
     <string name="detail_add_to_orbit">添加到轨道</string>
+    <string name="detail_hand_off_to_orbit">Hand off to Orbit</string>
+    <string name="vm_handed_off_to_orbit">Handed off %1$s to Orbit</string>
     <string name="detail_auto_update_back">%1$s 已重新开启自动更新</string>
     <string name="detail_auto_update_skip">%1$s 已从自动更新中排除</string>
     <string name="detail_compatible">兼容</string>
@@ -2571,6 +2575,7 @@
     <string name="orbit_sort_by_name">按名称</string>
     <string name="orbit_sort_date_added">添加时间</string>
     <string name="orbit_sort_update_date">更新时间</string>
+    <string name="orbit_sort_updates_first">Updates First</string>
     <string name="orbit_source_btn">源码源</string>
     <string name="orbit_track_only">仅追踪版本</string>
     <string name="orbit_track_only_active">仅提醒新版本，不触发安装</string>
@@ -2698,6 +2703,8 @@
     <string name="settings_include_pre_releases">包含预发布版</string>
     <string name="settings_include_pre_releases_desc">全库优先选用更新的 Beta、Alpha 与 Nightly 构建</string>
     <string name="settings_lock_preferred_variant">锁定偏好架构版本</string>
+    <string name="settings_skip_vt_warnings">Disable VirusTotal scan warnings</string>
+    <string name="settings_skip_vt_warnings_desc">Skip the mod disclaimer pop-ups before scanning an app with VirusTotal</string>
     <string name="settings_lock_variant_active">已锁定为 %1$s · 有对应包时跳过弹窗。关闭可重置。</string>
     <string name="settings_lock_variant_idle">记住首次选择的架构变体，下次有货自动跳过选择</string>
     <string name="settings_loud">最大</string>
@@ -2811,6 +2818,7 @@
     <string name="vm_magisk_remove_failed">无法移除模块</string>
     <string name="vm_magisk_root_required_remove">移除模块需要先开启 Root 模式</string>
     <string name="vm_magisk_zip_missing">找不到模块的 ZIP 文件</string>
+    <string name="vm_apk_no_longer_cached">Downloaded APK is no longer available. Please download again.</string>
     <string name="vm_no_downloadable_release">没有找到 %1$s 的可下载版本链接。</string>
     <string name="vm_orion_wait_wifi">Orion 更新将等待 Wi-Fi 连接</string>
     <string name="vm_queue_cleared">下载队列已清空</string>
