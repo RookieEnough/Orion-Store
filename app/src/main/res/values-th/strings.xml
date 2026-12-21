@@ -509,6 +509,8 @@
     <string name="games_this_run">This Run</string>
     <string name="gate_copy_api_key">Copy API key</string>
     <string name="gate_developer_bypass">Developer bypass</string>
+    <string name="gate_remind_me_later">Remind me in 3 days</string>
+    <string name="gate_postponed_toast">Store update postponed for %1$d days</string>
     <string name="gate_enter_your_virustotal_api_key">Enter your VirusTotal API key</string>
     <string name="gate_forced_update_preview">Forced update preview</string>
     <string name="gate_hide_api_key">Hide API key</string>
@@ -2032,7 +2034,7 @@
     <string name="instopt_test_label">Allow test builds</string>
     <string name="logic_clash_hidden_body">%1$s is gone from your home screen, but a copy is still on this phone: in %2$s, or left behind by an uninstall that kept its data. That copy is from a different maker, so Android refuses this one.\n\nFix: uninstall %1$s from there too (open Secure Folder or the other profile, then Settings, Apps, %1$s, Uninstall). Then try again.</string>
     <string name="logic_clash_hidden_title">A hidden copy of %1$s is blocking this</string>
-    <string name="logic_clash_installed_body">The %1$s on your phone came from somewhere else, like Play Store or a different mod. Android only lets an app be replaced by a copy from the same maker, and this one is from a different maker.\n\nFix: uninstall your current %1$s, then install this one. Back up anything important first: uninstalling deletes the app\'s data.</string>
+    <string name="logic_clash_installed_body">The %1$s on your phone came from somewhere else, like Play Store or a different mod. Android only lets an app be replaced by a copy from the same maker, and this one is from a different maker.\n\nFix: uninstall your current %1$s, then install this one. Back up anything important first: uninstalling deletes the app\'s data.\n\nWant both side-by-side? Export the APK and use a package cloner (such as Beyond Install) to assign a custom package name before installing.</string>
     <string name="logic_clash_installed_title">This won\'t install over your %1$s</string>
     <string name="logic_clash_system_body">%1$s is built into your phone, and Android only accepts updates for it from the phone maker. A modded copy can\'t replace it, even after removing it with Debloat.\n\nFix: pick a version of the mod that installs as a separate app (often called non-root), or use root.</string>
     <string name="logic_clash_system_title">%1$s came with your phone</string>
@@ -2407,6 +2409,8 @@
     <string name="community_tv_source_required">Add a repo URL or a direct download link.</string>
     <string name="community_tv_where_releases_live">The repo Orion follows for releases, or a direct download link.</string>
     <string name="detail_add_to_orbit">Add to Orbit</string>
+    <string name="detail_hand_off_to_orbit">Hand off to Orbit</string>
+    <string name="vm_handed_off_to_orbit">Handed off %1$s to Orbit</string>
     <string name="detail_auto_update_back">%1$s is back on auto-update</string>
     <string name="detail_auto_update_skip">%1$s is left out of auto-update</string>
     <string name="detail_compatible">Compatible</string>
@@ -2571,6 +2575,7 @@
     <string name="orbit_sort_by_name">By Name</string>
     <string name="orbit_sort_date_added">Date Added</string>
     <string name="orbit_sort_update_date">Update Date</string>
+    <string name="orbit_sort_updates_first">Updates First</string>
     <string name="orbit_source_btn">Source</string>
     <string name="orbit_track_only">Track only</string>
     <string name="orbit_track_only_active">New versions are reported, nothing is installed</string>
@@ -2698,6 +2703,8 @@
     <string name="settings_include_pre_releases">Include pre-releases</string>
     <string name="settings_include_pre_releases_desc">Prefer newer Beta, Alpha and Nightly builds across the catalog</string>
     <string name="settings_lock_preferred_variant">Lock preferred variant</string>
+    <string name="settings_skip_vt_warnings">Disable VirusTotal scan warnings</string>
+    <string name="settings_skip_vt_warnings_desc">Skip the mod disclaimer pop-ups before scanning an app with VirusTotal</string>
     <string name="settings_lock_variant_active">Locked to %1$s · skips the picker when available. Turn off to reset.</string>
     <string name="settings_lock_variant_idle">Remember your first variant choice and skip the picker unless it\'s unavailable</string>
     <string name="settings_loud">Loud</string>
@@ -2811,6 +2818,7 @@
     <string name="vm_magisk_remove_failed">Could not remove module</string>
     <string name="vm_magisk_root_required_remove">Root mode is required to remove modules</string>
     <string name="vm_magisk_zip_missing">Module ZIP file missing</string>
+    <string name="vm_apk_no_longer_cached">Downloaded APK is no longer available. Please download again.</string>
     <string name="vm_no_downloadable_release">No downloadable release link found for %1$s.</string>
     <string name="vm_orion_wait_wifi">Orion update will wait for Wi-Fi</string>
     <string name="vm_queue_cleared">Queue cleared</string>
