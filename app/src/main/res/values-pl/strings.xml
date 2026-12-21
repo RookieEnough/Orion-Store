@@ -509,6 +509,8 @@
     <string name="games_this_run">Ten Bieg</string>
     <string name="gate_copy_api_key">Kopiuj klucz API</string>
     <string name="gate_developer_bypass">Obejście dewelopera</string>
+    <string name="gate_remind_me_later">Remind me in 3 days</string>
+    <string name="gate_postponed_toast">Store update postponed for %1$d days</string>
     <string name="gate_enter_your_virustotal_api_key">Wpisz swój klucz API VirusTotal</string>
     <string name="gate_forced_update_preview">Podgląd wymuszonej aktualizacji</string>
     <string name="gate_hide_api_key">Ukryj klucz API</string>
@@ -2032,7 +2034,7 @@
     <string name="instopt_test_label">Zezwól na kompilacje testowe</string>
     <string name="logic_clash_hidden_body">%1$s zniknęła z ekranu głównego, ale kopia wciąż jest na tym telefonie: w %2$s albo została po odinstalowaniu, które zachowało jej dane. Ta kopia jest od innego twórcy, więc Android odrzuca tę.\n\nPoprawka: odinstaluj %1$s także stamtąd (otwórz Bezpieczny folder lub inny profil, potem Ustawienia, Aplikacje, %1$s, Odinstaluj). Potem spróbuj ponownie.</string>
     <string name="logic_clash_hidden_title">Ukryta kopia %1$s to blokuje</string>
-    <string name="logic_clash_installed_body">%1$s na twoim telefonie pochodzi skądinąd, na przykład z Play Store lub innego moda. Android pozwala zastąpić aplikację tylko kopią od tego samego twórcy, a ta jest od innego twórcy.\n\nPoprawka: odinstaluj obecne %1$s, potem zainstaluj to. Najpierw zrób kopię zapasową tego, co ważne: odinstalowanie usuwa dane aplikacji.</string>
+    <string name="logic_clash_installed_body">The %1$s on your phone came from somewhere else, like Play Store or a different mod. Android only lets an app be replaced by a copy from the same maker, and this one is from a different maker.\n\nFix: uninstall your current %1$s, then install this one. Back up anything important first: uninstalling deletes the app\'s data.\n\nWant both side-by-side? Export the APK and use a package cloner (such as Beyond Install) to assign a custom package name before installing.</string>
     <string name="logic_clash_installed_title">To nie zainstaluje się na twoim %1$s</string>
     <string name="logic_clash_system_body">%1$s jest wbudowana w twój telefon, a Android przyjmuje dla niej aktualizacje tylko od producenta telefonu. Zmodowana kopia nie może jej zastąpić, nawet po usunięciu przez Debloat.\n\nPoprawka: wybierz wersję moda, która instaluje się jako osobna aplikacja (często nazywana non-root), albo użyj roota.</string>
     <string name="logic_clash_system_title">%1$s przyszła z twoim telefonem</string>
@@ -2407,6 +2409,8 @@
     <string name="community_tv_source_required">Podaj adres repozytorium albo bezpośredni link do pliku.</string>
     <string name="community_tv_where_releases_live">Repozytorium, z którego Orion pobiera wydania, albo bezpośredni link.</string>
     <string name="detail_add_to_orbit">Dodaj do Orbity</string>
+    <string name="detail_hand_off_to_orbit">Hand off to Orbit</string>
+    <string name="vm_handed_off_to_orbit">Handed off %1$s to Orbit</string>
     <string name="detail_auto_update_back">%1$s znów aktualizuje się automatycznie</string>
     <string name="detail_auto_update_skip">%1$s została pominięta w autoaktualizacjach</string>
     <string name="detail_compatible">Zgodna</string>
@@ -2571,6 +2575,7 @@
     <string name="orbit_sort_by_name">Po nazwie</string>
     <string name="orbit_sort_date_added">Data dodania</string>
     <string name="orbit_sort_update_date">Data aktualizacji</string>
+    <string name="orbit_sort_updates_first">Updates First</string>
     <string name="orbit_source_btn">Źródło</string>
     <string name="orbit_track_only">Tylko śledź</string>
     <string name="orbit_track_only_active">Powiadamia o nowościach, nic nie instaluje</string>
@@ -2698,6 +2703,8 @@
     <string name="settings_include_pre_releases">Uwzględniaj wersje próbne</string>
     <string name="settings_include_pre_releases_desc">Wybieraj nowsze wydania Beta, Alpha i Nightly w katalogu</string>
     <string name="settings_lock_preferred_variant">Zapamiętaj wybrany wariant</string>
+    <string name="settings_skip_vt_warnings">Disable VirusTotal scan warnings</string>
+    <string name="settings_skip_vt_warnings_desc">Skip the mod disclaimer pop-ups before scanning an app with VirusTotal</string>
     <string name="settings_lock_variant_active">Przypięto do %1$s · pomija wybór, gdy dostępny. Wyłącz, by zresetować.</string>
     <string name="settings_lock_variant_idle">Zapamięta Twój pierwszy wybór wariantu i pominie okno wyboru</string>
     <string name="settings_loud">Głośno</string>
@@ -2811,6 +2818,7 @@
     <string name="vm_magisk_remove_failed">Nie udało się usunąć modułu</string>
     <string name="vm_magisk_root_required_remove">Do usuwania modułów wymagany jest tryb Root</string>
     <string name="vm_magisk_zip_missing">Brak pliku ZIP modułu</string>
+    <string name="vm_apk_no_longer_cached">Downloaded APK is no longer available. Please download again.</string>
     <string name="vm_no_downloadable_release">Brak linku do pobrania dla %1$s.</string>
     <string name="vm_orion_wait_wifi">Aktualizacja Oriona poczeka na Wi-Fi</string>
     <string name="vm_queue_cleared">Kolejka wyczyszczona</string>
