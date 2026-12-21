@@ -509,6 +509,8 @@
     <string name="games_this_run">यह रन</string>
     <string name="gate_copy_api_key">API key कॉपी करें</string>
     <string name="gate_developer_bypass">डेवलपर बायपास</string>
+    <string name="gate_remind_me_later">Remind me in 3 days</string>
+    <string name="gate_postponed_toast">Store update postponed for %1$d days</string>
     <string name="gate_enter_your_virustotal_api_key">अपनी VirusTotal API key डालें</string>
     <string name="gate_forced_update_preview">फ़ोर्स्ड अपडेट प्रीव्यू</string>
     <string name="gate_hide_api_key">API key छिपाएँ</string>
@@ -2032,7 +2034,7 @@
     <string name="instopt_test_label">टेस्ट बिल्ड की इजाज़त दें</string>
     <string name="logic_clash_hidden_body">%1$s आपकी होम स्क्रीन से गायब है, लेकिन उसकी एक कॉपी अब भी इस फ़ोन पर है: %2$s में, या किसी ऐसे अनइंस्टॉल के पीछे छूटी हुई जिसने उसका डेटा रखा था. वह कॉपी किसी दूसरे बनाने वाले की है, इसलिए Android इसे मना कर देता है.\n\nफ़िक्स: %1$s को वहाँ से भी अनइंस्टॉल करें (Secure Folder या दूसरी प्रोफ़ाइल खोलें, फिर सेटिंग, ऐप्स, %1$s, अनइंस्टॉल). फिर से कोशिश करें.</string>
     <string name="logic_clash_hidden_title">%1$s की एक छिपी कॉपी इसे रोक रही है</string>
-    <string name="logic_clash_installed_body">आपके फ़ोन पर मौजूद %1$s कहीं और से आया है, जैसे Play Store या किसी दूसरे मॉड से. Android किसी ऐप को सिर्फ़ उसी बनाने वाले की कॉपी से बदलने देता है, और यह किसी दूसरे बनाने वाले की है.\n\nफ़िक्स: अपना मौजूदा %1$s अनइंस्टॉल करें, फिर इसे इंस्टॉल करें. पहले ज़रूरी चीज़ों का बैकअप ले लें: अनइंस्टॉल करने से ऐप का डेटा हट जाता है.</string>
+    <string name="logic_clash_installed_body">The %1$s on your phone came from somewhere else, like Play Store or a different mod. Android only lets an app be replaced by a copy from the same maker, and this one is from a different maker.\n\nFix: uninstall your current %1$s, then install this one. Back up anything important first: uninstalling deletes the app\'s data.\n\nWant both side-by-side? Export the APK and use a package cloner (such as Beyond Install) to assign a custom package name before installing.</string>
     <string name="logic_clash_installed_title">यह आपके %1$s के ऊपर इंस्टॉल नहीं होगा</string>
     <string name="logic_clash_system_body">%1$s आपके फ़ोन में पहले से बना हुआ आता है, और Android उसके अपडेट सिर्फ़ फ़ोन बनाने वाले से ही स्वीकार करता है. कोई मॉड की हुई कॉपी उसकी जगह नहीं ले सकती, Debloat से हटाने के बाद भी नहीं.\n\nफ़िक्स: मॉड का वह वर्शन चुनें जो अलग ऐप के तौर पर इंस्टॉल होता हो (अक्सर non-root कहा जाता है), या root इस्तेमाल करें.</string>
     <string name="logic_clash_system_title">%1$s आपके फ़ोन के साथ आया था</string>
@@ -2407,6 +2409,8 @@
     <string name="community_tv_source_required">रेपो URL या सीधा डाउनलोड लिंक डालें.</string>
     <string name="community_tv_where_releases_live">वह रेपो जहाँ से Orion नई रिलीज़ लेता है, या सीधा डाउनलोड लिंक.</string>
     <string name="detail_add_to_orbit">ऑर्बिट में जोड़ें</string>
+    <string name="detail_hand_off_to_orbit">Hand off to Orbit</string>
+    <string name="vm_handed_off_to_orbit">Handed off %1$s to Orbit</string>
     <string name="detail_auto_update_back">%1$s फिर से ऑटो-अपडेट पर है</string>
     <string name="detail_auto_update_skip">%1$s को ऑटो-अपडेट से हटा दिया गया</string>
     <string name="detail_compatible">कम्पैटिबल</string>
@@ -2571,6 +2575,7 @@
     <string name="orbit_sort_by_name">नाम के अनुसार</string>
     <string name="orbit_sort_date_added">जोड़ने की तारीख</string>
     <string name="orbit_sort_update_date">अपडेट की तारीख</string>
+    <string name="orbit_sort_updates_first">Updates First</string>
     <string name="orbit_source_btn">सोर्स</string>
     <string name="orbit_track_only">सिर्फ़ ट्रैक करें</string>
     <string name="orbit_track_only_active">नए वर्ज़न की सूचना मिलेगी, इंस्टॉल नहीं होगा</string>
@@ -2698,6 +2703,8 @@
     <string name="settings_include_pre_releases">प्री-रिलीज़ शामिल करें</string>
     <string name="settings_include_pre_releases_desc">कैटलॉग में नए Beta, Alpha और Nightly बिल्ड को प्राथमिकता दें</string>
     <string name="settings_lock_preferred_variant">पसंदीदा बिल्ड लॉक करें</string>
+    <string name="settings_skip_vt_warnings">Disable VirusTotal scan warnings</string>
+    <string name="settings_skip_vt_warnings_desc">Skip the mod disclaimer pop-ups before scanning an app with VirusTotal</string>
     <string name="settings_lock_variant_active">%1$s पर लॉक है · उपलब्ध होने पर पिकर नहीं दिखेगा. रीसेट के लिए बंद करें.</string>
     <string name="settings_lock_variant_idle">आपकी पहली पसंद याद रखता है और अगली बार पिकर स्किप करता है</string>
     <string name="settings_loud">तेज़</string>
@@ -2811,6 +2818,7 @@
     <string name="vm_magisk_remove_failed">मॉड्यूल हटाया नहीं जा सका</string>
     <string name="vm_magisk_root_required_remove">मॉड्यूल हटाने के लिए Root मोड ज़रूरी है</string>
     <string name="vm_magisk_zip_missing">मॉड्यूल ZIP फ़ाइल गायब है</string>
+    <string name="vm_apk_no_longer_cached">Downloaded APK is no longer available. Please download again.</string>
     <string name="vm_no_downloadable_release">%1$s के लिए कोई डाउनलोड लिंक नहीं मिला.</string>
     <string name="vm_orion_wait_wifi">Orion अपडेट Wi-Fi का इंतज़ार करेगा</string>
     <string name="vm_queue_cleared">कतार साफ़ हो गई</string>
