@@ -509,6 +509,8 @@
     <string name="games_this_run">今回のラン</string>
     <string name="gate_copy_api_key">API キーをコピー</string>
     <string name="gate_developer_bypass">開発者バイパス</string>
+    <string name="gate_remind_me_later">Remind me in 3 days</string>
+    <string name="gate_postponed_toast">Store update postponed for %1$d days</string>
     <string name="gate_enter_your_virustotal_api_key">VirusTotal API キーを入力</string>
     <string name="gate_forced_update_preview">強制アップデートのプレビュー</string>
     <string name="gate_hide_api_key">API キーを隠す</string>
@@ -2032,7 +2034,7 @@
     <string name="instopt_test_label">テストビルドを許可</string>
     <string name="logic_clash_hidden_body">%1$s はホーム画面から消えていますが、コピーがまだこの端末に残っています。%2$s の中か、データを保持したアンインストールで残されたものです。そのコピーは別の制作者のものなので、Android がこちらを拒否します。\n\n対処法: そちらからも %1$s をアンインストールしてください（Secure Folder や他のプロファイルを開き、設定、アプリ、%1$s、アンインストール）。その後もう一度お試しください。</string>
     <string name="logic_clash_hidden_title">隠れた %1$s のコピーがブロックしています</string>
-    <string name="logic_clash_installed_body">お使いの端末の %1$s は、Play Store や別の MOD など、別の場所から来たものです。Android ではアプリを同じ制作者のコピーでしか置き換えられませんが、こちらは別の制作者のものです。\n\n対処法: 現在の %1$s をアンインストールしてから、こちらをインストールしてください。大切なものは先にバックアップしてください。アンインストールするとアプリのデータが消えます。</string>
+    <string name="logic_clash_installed_body">The %1$s on your phone came from somewhere else, like Play Store or a different mod. Android only lets an app be replaced by a copy from the same maker, and this one is from a different maker.\n\nFix: uninstall your current %1$s, then install this one. Back up anything important first: uninstalling deletes the app\'s data.\n\nWant both side-by-side? Export the APK and use a package cloner (such as Beyond Install) to assign a custom package name before installing.</string>
     <string name="logic_clash_installed_title">お使いの %1$s の上にはインストールできません</string>
     <string name="logic_clash_system_body">%1$s は端末に組み込まれており、Android は端末メーカーからのアップデートしか受け付けません。Debloat で削除した後でも、MOD 版で置き換えることはできません。\n\n対処法: 別アプリとしてインストールできるバージョンの MOD（non-root と呼ばれることが多いです）を選ぶか、root を使ってください。</string>
     <string name="logic_clash_system_title">%1$s は端末にプリインストールされています</string>
@@ -2407,6 +2409,8 @@
     <string name="community_tv_source_required">リポジトリ URL または直リンクを入力してください。</string>
     <string name="community_tv_where_releases_live">リリース元となるリポジトリ、またはダイレクトダウンロード URL。</string>
     <string name="detail_add_to_orbit">オービットに追加</string>
+    <string name="detail_hand_off_to_orbit">Hand off to Orbit</string>
+    <string name="vm_handed_off_to_orbit">Handed off %1$s to Orbit</string>
     <string name="detail_auto_update_back">%1$s の自動更新を再開しました</string>
     <string name="detail_auto_update_skip">%1$s を自動更新から外しました</string>
     <string name="detail_compatible">対応</string>
@@ -2571,6 +2575,7 @@
     <string name="orbit_sort_by_name">名前順</string>
     <string name="orbit_sort_date_added">追加日時順</string>
     <string name="orbit_sort_update_date">更新日時順</string>
+    <string name="orbit_sort_updates_first">Updates First</string>
     <string name="orbit_source_btn">配布元</string>
     <string name="orbit_track_only">追跡のみ</string>
     <string name="orbit_track_only_active">更新通知のみ行い、インストールはしません</string>
@@ -2698,6 +2703,8 @@
     <string name="settings_include_pre_releases">プレリリースを含める</string>
     <string name="settings_include_pre_releases_desc">カタログ全体で新しい Beta・Alpha・Nightly を優先する</string>
     <string name="settings_lock_preferred_variant">選択したビルドを記憶</string>
+    <string name="settings_skip_vt_warnings">Disable VirusTotal scan warnings</string>
+    <string name="settings_skip_vt_warnings_desc">Skip the mod disclaimer pop-ups before scanning an app with VirusTotal</string>
     <string name="settings_lock_variant_active">%1$s に固定中 · 利用可能なら選択画面をスキップします</string>
     <string name="settings_lock_variant_idle">最初に選んだバリアントを記憶し、次回から選択をスキップします</string>
     <string name="settings_loud">大</string>
@@ -2811,6 +2818,7 @@
     <string name="vm_magisk_remove_failed">モジュールを削除できませんでした</string>
     <string name="vm_magisk_root_required_remove">モジュール削除には Root モードが必要です</string>
     <string name="vm_magisk_zip_missing">モジュールの ZIP ファイルが見つかりません</string>
+    <string name="vm_apk_no_longer_cached">Downloaded APK is no longer available. Please download again.</string>
     <string name="vm_no_downloadable_release">%1$s のダウンロードリンクが見つかりません。</string>
     <string name="vm_orion_wait_wifi">Orion のアップデートは Wi-Fi 接続後に開始します</string>
     <string name="vm_queue_cleared">キューをクリアしました</string>
