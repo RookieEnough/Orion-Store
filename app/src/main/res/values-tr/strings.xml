@@ -509,6 +509,8 @@
     <string name="games_this_run">Bu Koşu</string>
     <string name="gate_copy_api_key">API anahtarını kopyala</string>
     <string name="gate_developer_bypass">Geliştirici atlaması</string>
+    <string name="gate_remind_me_later">Remind me in 3 days</string>
+    <string name="gate_postponed_toast">Store update postponed for %1$d days</string>
     <string name="gate_enter_your_virustotal_api_key">VirusTotal API anahtarınızı girin</string>
     <string name="gate_forced_update_preview">Zorunlu güncelleme önizlemesi</string>
     <string name="gate_hide_api_key">API anahtarını gizle</string>
@@ -2032,7 +2034,7 @@
     <string name="instopt_test_label">Test derlemelerine izin ver</string>
     <string name="logic_clash_hidden_body">%1$s ana ekranınızdan gitti, ancak bu telefonda hâlâ bir kopyası var: %2$s içinde veya verilerini tutan bir kaldırma işleminden geriye kalmış. Bu kopya farklı bir yapımcıdan, bu yüzden Android bunu reddediyor.\n\nÇözüm: %1$s uygulamasını oradan da kaldırın (Güvenli Klasör veya diğer profili açın, ardından Ayarlar, Uygulamalar, %1$s, Kaldır). Sonra tekrar deneyin.</string>
     <string name="logic_clash_hidden_title">%1$s uygulamasının gizli bir kopyası bunu engelliyor</string>
-    <string name="logic_clash_installed_body">Telefonunuzdaki %1$s başka bir yerden gelmiş, örneğin Play Store veya farklı bir moddan. Android bir uygulamanın yalnızca aynı yapımcıdan gelen bir kopyayla değiştirilmesine izin verir ve bu farklı bir yapımcıdan.\n\nÇözüm: Mevcut %1$s uygulamanızı kaldırın, ardından bunu yükleyin. Önce önemli olan her şeyi yedekleyin: kaldırmak uygulamanın verilerini siler.</string>
+    <string name="logic_clash_installed_body">The %1$s on your phone came from somewhere else, like Play Store or a different mod. Android only lets an app be replaced by a copy from the same maker, and this one is from a different maker.\n\nFix: uninstall your current %1$s, then install this one. Back up anything important first: uninstalling deletes the app\'s data.\n\nWant both side-by-side? Export the APK and use a package cloner (such as Beyond Install) to assign a custom package name before installing.</string>
     <string name="logic_clash_installed_title">Bu, mevcut %1$s uygulamanızın üzerine yüklenmeyecek</string>
     <string name="logic_clash_system_body">%1$s telefonunuzda yerleşiktir ve Android bunun için yalnızca telefon üreticisinden gelen güncellemeleri kabul eder. Modlu bir kopya, sistem temizliğiyle kaldırıldıktan sonra bile yerini alamaz.\n\nÇözüm: Modun ayrı bir uygulama olarak yüklenen bir sürümünü seçin (genellikle non-root olarak adlandırılır) veya root kullanın.</string>
     <string name="logic_clash_system_title">%1$s telefonunuzla birlikte geldi</string>
@@ -2407,6 +2409,8 @@
     <string name="community_tv_source_required">Bir depo URL\'si veya doğrudan indirme bağlantısı ekleyin.</string>
     <string name="community_tv_where_releases_live">Orion\'un sürümler için takip ettiği depo veya doğrudan indirme bağlantısı.</string>
     <string name="detail_add_to_orbit">Orbit\'e Ekle</string>
+    <string name="detail_hand_off_to_orbit">Hand off to Orbit</string>
+    <string name="vm_handed_off_to_orbit">Handed off %1$s to Orbit</string>
     <string name="detail_auto_update_back">%1$s tekrar otomatik güncellemede</string>
     <string name="detail_auto_update_skip">%1$s otomatik güncelleme dışında bırakıldı</string>
     <string name="detail_compatible">Uyumlu</string>
@@ -2571,6 +2575,7 @@
     <string name="orbit_sort_by_name">Ada Göre</string>
     <string name="orbit_sort_date_added">Eklenme Tarihi</string>
     <string name="orbit_sort_update_date">Güncelleme Tarihi</string>
+    <string name="orbit_sort_updates_first">Updates First</string>
     <string name="orbit_source_btn">Kaynak</string>
     <string name="orbit_track_only">Yalnızca takip et</string>
     <string name="orbit_track_only_active">Yeni sürümler bildirilir, hiçbir şey yüklenmez</string>
@@ -2698,6 +2703,8 @@
     <string name="settings_include_pre_releases">Ön sürümleri dahil et</string>
     <string name="settings_include_pre_releases_desc">Katalog genelinde daha yeni Beta, Alfa ve Gecelik derlemeleri tercih et</string>
     <string name="settings_lock_preferred_variant">Tercih edilen varyantı kilitle</string>
+    <string name="settings_skip_vt_warnings">Disable VirusTotal scan warnings</string>
+    <string name="settings_skip_vt_warnings_desc">Skip the mod disclaimer pop-ups before scanning an app with VirusTotal</string>
     <string name="settings_lock_variant_active">%1$s değerine kilitlendi · mevcut olduğunda seçiciyi atlar. Sıfırlamak için kapatın.</string>
     <string name="settings_lock_variant_idle">İlk varyant seçiminizi hatırla ve kullanılamadığı sürece seçiciyi atla</string>
     <string name="settings_loud">Yüksek</string>
@@ -2811,6 +2818,7 @@
     <string name="vm_magisk_remove_failed">Modül kaldırılamadı</string>
     <string name="vm_magisk_root_required_remove">Modülleri kaldırmak için Root modu gereklidir</string>
     <string name="vm_magisk_zip_missing">Modül ZIP dosyası eksik</string>
+    <string name="vm_apk_no_longer_cached">Downloaded APK is no longer available. Please download again.</string>
     <string name="vm_no_downloadable_release">%1$s için indirilebilir sürüm bağlantısı bulunamadı.</string>
     <string name="vm_orion_wait_wifi">Orion güncellemesi Wi-Fi\'yi bekleyecek</string>
     <string name="vm_queue_cleared">Kuyruk temizlendi</string>
