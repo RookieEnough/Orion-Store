@@ -509,6 +509,8 @@
     <string name="games_this_run">هذه الجولة</string>
     <string name="gate_copy_api_key">نسخ مفتاح API</string>
     <string name="gate_developer_bypass">تجاوز المطور</string>
+    <string name="gate_remind_me_later">Remind me in 3 days</string>
+    <string name="gate_postponed_toast">Store update postponed for %1$d days</string>
     <string name="gate_enter_your_virustotal_api_key">أدخل مفتاح API الخاص بـ VirusTotal</string>
     <string name="gate_forced_update_preview">معاينة التحديث الإجباري</string>
     <string name="gate_hide_api_key">إخفاء مفتاح API</string>
@@ -2032,7 +2034,7 @@
     <string name="instopt_test_label">السماح بإصدارات الاختبار</string>
     <string name="logic_clash_hidden_body">اختفى %1$s من شاشتك الرئيسية، لكن نسخة ما زالت على هذا الهاتف: في %2$s، أو بقيت بعد إلغاء تثبيت احتفظ ببياناته. تلك النسخة من صانع مختلف، فيرفض Android هذه.\n\nالحل: ألغِ تثبيت %1$s من هناك أيضًا (افتح Secure Folder أو الملف الآخر، ثم الإعدادات، التطبيقات، %1$s، إلغاء التثبيت). ثم حاول مرة أخرى.</string>
     <string name="logic_clash_hidden_title">نسخة مخفية من %1$s تحجب هذا</string>
-    <string name="logic_clash_installed_body">%1$s على هاتفك جاء من مكان آخر، مثل Play Store أو تعديل مختلف. يسمح Android فقط باستبدال التطبيق بنسخة من نفس الصانع، وهذه من صانع مختلف.\n\nالحل: ألغِ تثبيت %1$s الحالي، ثم ثبّت هذا. انسخ أي شيء مهم احتياطيًا أولًا: إلغاء التثبيت يحذف بيانات التطبيق.</string>
+    <string name="logic_clash_installed_body">The %1$s on your phone came from somewhere else, like Play Store or a different mod. Android only lets an app be replaced by a copy from the same maker, and this one is from a different maker.\n\nFix: uninstall your current %1$s, then install this one. Back up anything important first: uninstalling deletes the app\'s data.\n\nWant both side-by-side? Export the APK and use a package cloner (such as Beyond Install) to assign a custom package name before installing.</string>
     <string name="logic_clash_installed_title">لن يُثبت هذا فوق %1$s</string>
     <string name="logic_clash_system_body">%1$s مدمج في هاتفك، ويقبل Android تحديثاته من صانع الهاتف فقط. نسخة معدلة لا يمكنها استبداله، حتى بعد إزالته بـ Debloat.\n\nالحل: اختر إصدارًا من التعديل يُثبت كتطبيق منفصل (يُسمى غالبًا non-root)، أو استخدم root.</string>
     <string name="logic_clash_system_title">جاء %1$s مع هاتفك</string>
@@ -2407,6 +2409,8 @@
     <string name="community_tv_source_required">أضف رابط مستودع أو رابط تنزيل مباشر.</string>
     <string name="community_tv_where_releases_live">المستودع الذي يتابعه Orion للإصدارات أو رابط التنزيل المباشر.</string>
     <string name="detail_add_to_orbit">إضافة إلى المدار</string>
+    <string name="detail_hand_off_to_orbit">Hand off to Orbit</string>
+    <string name="vm_handed_off_to_orbit">Handed off %1$s to Orbit</string>
     <string name="detail_auto_update_back">عاد %1$s إلى التحديث التلقائي</string>
     <string name="detail_auto_update_skip">تم استثناء %1$s من التحديث التلقائي</string>
     <string name="detail_compatible">متوافق</string>
@@ -2571,6 +2575,7 @@
     <string name="orbit_sort_by_name">الاسم</string>
     <string name="orbit_sort_date_added">تاريخ الإضافة</string>
     <string name="orbit_sort_update_date">تاريخ التحديث</string>
+    <string name="orbit_sort_updates_first">Updates First</string>
     <string name="orbit_source_btn">المصدر</string>
     <string name="orbit_track_only">متابعة فقط</string>
     <string name="orbit_track_only_active">يتم التنبيه بالإصدارات الجديدة دون تثبيت</string>
@@ -2698,6 +2703,8 @@
     <string name="settings_include_pre_releases">تضمين النسخ التجريبية</string>
     <string name="settings_include_pre_releases_desc">تفضيل نسخ Beta و Alpha و Nightly الأحدث عبر الكتالوج</string>
     <string name="settings_lock_preferred_variant">تثبيت النسخة المفضلة</string>
+    <string name="settings_skip_vt_warnings">Disable VirusTotal scan warnings</string>
+    <string name="settings_skip_vt_warnings_desc">Skip the mod disclaimer pop-ups before scanning an app with VirusTotal</string>
     <string name="settings_lock_variant_active">مثبّت على %1$s · يتخطى نافذة الاختيار عند توفرها.</string>
     <string name="settings_lock_variant_idle">يتذكّر اختيارك الأول للنسخة ويتخطى القائمة مستقبلًا</string>
     <string name="settings_loud">مرتفع</string>
@@ -2811,6 +2818,7 @@
     <string name="vm_magisk_remove_failed">تعذّرت إزالة الوحدة</string>
     <string name="vm_magisk_root_required_remove">يلزم تفعيل وضع الرووت لإزالة الوحدات</string>
     <string name="vm_magisk_zip_missing">ملف ZIP للوحدة مفقود</string>
+    <string name="vm_apk_no_longer_cached">Downloaded APK is no longer available. Please download again.</string>
     <string name="vm_no_downloadable_release">لم يتم العثور على رابط تنزيل مباشر لـ %1$s.</string>
     <string name="vm_orion_wait_wifi">سينتظر تحديث Orion اتصال Wi-Fi</string>
     <string name="vm_queue_cleared">تم تفريغ القائمة</string>
