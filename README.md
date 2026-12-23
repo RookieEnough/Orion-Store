@@ -228,7 +228,7 @@ That design carries through the app. Orion tracks installed packages, surfaces u
 - **Material 3 Expressive design:** expressive springs, shape morphs, wavy progress, icon hand-off animations, and Material You colors.
 - **A real level system:** every ad, download, submission and Dino Run earns XP. Pilot cards turn Bronze, Silver and Gold, and you can flip yours to sign it.
 - **Fuel the Code:** a story-driven support quest, now in Chapter 2 · The Forkening, with bosses and badges to earn.
-- **Community:** submit Android or Android TV apps straight from a GitHub, GitLab or Codeberg repo with animated GIF preview support, build custom bundles, and climb the leaderboard.
+- **Community:** submit Android or Android TV apps straight from a GitHub, GitLab or Codeberg repo with animated GIF preview support (by Zcross091), build custom bundles, and climb the leaderboard.
 - **Personalization:** light, dark, dusk and OLED themes, custom fonts, pixel pull-to-refresh characters, layouts and visible tabs.
 
 <p align="center">
