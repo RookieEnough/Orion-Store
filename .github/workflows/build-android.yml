@@ -87,13 +87,15 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           retention-days: 30
 
-      - name: Create GitHub Release (On Signed Tag or Manual Signed Release)
-        if: env.IS_SIGNED == 'true' && (startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_release == 'true'))
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_release == 'true')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
+          tag_name: ${{ github.event.inputs.tag_name != '' && github.event.inputs.tag_name || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || format('v3.6.0-build.{0}', github.run_number) }}
+          name: ${{ github.event.inputs.tag_name != '' && github.event.inputs.tag_name || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || format('Orion Store Build #{0}', github.run_number) }}
           target_commitish: ${{ github.sha }}
           files: |
+            app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
           generate_release_notes: true
           draft: false
