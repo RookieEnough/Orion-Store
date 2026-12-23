@@ -224,7 +224,7 @@ That design carries through the app. Orion tracks installed packages, surfaces u
 </table>
 
 ### And a lot more
-
+- Introducing Rust, making the app faster for all devices especially low to medium capability devices. Worked on (Zcross091) 24th December 2026
 - **Material 3 Expressive design:** expressive springs, shape morphs, wavy progress, icon hand-off animations, and Material You colors.
 - **A real level system:** every ad, download, submission and Dino Run earns XP. Pilot cards turn Bronze, Silver and Gold, and you can flip yours to sign it.
 - **Fuel the Code:** a story-driven support quest, now in Chapter 2 · The Forkening, with bosses and badges to earn.
