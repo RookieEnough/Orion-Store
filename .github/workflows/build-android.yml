@@ -88,10 +88,10 @@ jobs:
           retention-days: 30
 
       - name: Create GitHub Release (On Signed Tag or Manual Signed Release)
-        if: (startsWith(github.ref, 'refs/tags/') || (inputs.create_release == true && inputs.tag_name != '')) && env.IS_SIGNED == 'true'
+        if: env.IS_SIGNED == 'true' && (startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_release == 'true'))
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag_name || github.ref_name }}
+          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
           target_commitish: ${{ github.sha }}
           files: |
             app/build/outputs/apk/release/*.apk
