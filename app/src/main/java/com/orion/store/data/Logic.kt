@@ -1460,13 +1460,13 @@ fun isLocalMediaUri(url: String?): Boolean = url?.trim()?.let { it.startsWith("f
 
 private fun isDomainMatch(host: String, domain: String): Boolean = host == domain || host.endsWith(".$domain")
 
-fun explainRejectedImageLink(url: String?): String? {
-    val t = url?.trim().orEmpty()
-    if (t.isEmpty()) return null
-    if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(t)) return "Link must start with http:// or https://"
-    val u = runCatching { URI(t) }.getOrNull()?.takeIf { !it.host.isNullOrEmpty() } ?: return "Link is not a valid URL."
+fun explainRejectedImageLink(url: String?): String? = NativeCore.validateImageLink(url) { inputUrl ->
+    val t = inputUrl?.trim().orEmpty()
+    if (t.isEmpty()) return@validateImageLink null
+    if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(t)) return@validateImageLink "Link must start with http:// or https://"
+    val u = runCatching { URI(t) }.getOrNull()?.takeIf { !it.host.isNullOrEmpty() } ?: return@validateImageLink "Link is not a valid URL."
     val host = u.host.lowercase(); val path = u.rawPath.orEmpty()
-    if (host.startsWith("private-user")) return "Private-user links are not accepted. Use a public image link."
+    if (host.startsWith("private-user")) return@validateImageLink "Private-user links are not accepted. Use a public image link."
     val isDirectMediaHost = isDomainMatch(host, "i.giphy.com") || isDomainMatch(host, "media.giphy.com") ||
         isDomainMatch(host, "media.tenor.com") || isDomainMatch(host, "c.tenor.com") ||
         isDomainMatch(host, "i.imgur.com") || isDomainMatch(host, "cdn.discordapp.com") || isDomainMatch(host, "media.discordapp.net")
@@ -1476,7 +1476,7 @@ fun explainRejectedImageLink(url: String?): String? {
         (isDomainMatch(host, "github.com") && path.startsWith("/user-attachments/assets/")) ||
         ((isDomainMatch(host, "gitlab.com") || isDomainMatch(host, "gitlab.io")) && "/-/raw/" in path) ||
         (host == "codeberg.org" && "/raw/branch/" in path)
-    return if (ok) null else "Only direct image/GIF links are accepted (png/jpg/webp/gif/bmp/avif/svg, direct Giphy/Tenor/Imgur/Discord media links, or GitHub/GitLab/Codeberg image links)."
+    if (ok) null else "Only direct image/GIF links are accepted (png/jpg/webp/gif/bmp/avif/svg, direct Giphy/Tenor/Imgur/Discord media links, or GitHub/GitLab/Codeberg image links)."
 }
 
 private val PLAY_SIZE = Regex("=[swh]\\d+"); private val PLAY_SIZE_TAIL = Regex("=[swh]\\d+[^/]*$")
