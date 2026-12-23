@@ -3491,6 +3491,73 @@ class LogicTest {
         assertTrue(isManaged("orbit:123", after))
     }
 
+    @Test fun handOffLeavesTheSameStateAsAnOrbitInstall() {
+        // Issue #396: the catalog entry was parked under Not managed and still read as installed.
+        val before = Settings(
+            installedVersions = mapOf("cat1" to "8.1.1"),
+            installedBuilds = mapOf("cat1" to InstalledBuild("8.1.1", "8.1.1", "2026-12-01", sourceAppId = "cat1", variantKey = "Universal · github")),
+            installSources = mapOf("cat1" to "com.orion.store"),
+            resolvedPackageNames = mapOf("cat1" to "com.demo.app"),
+            packageOwners = mapOf("com.demo.app" to "cat1"),
+            installProvenance = mapOf("com.demo.app" to "cat1"),
+        )
+        val after = transferCatalogOwnership(before, "cat1", "orbit:1", "com.demo.app")
+        assertEquals(mapOf("orbit:1" to "8.1.1"), after.installedVersions)
+        assertEquals("orbit:1", after.installedBuilds["orbit:1"]?.sourceAppId)
+        assertFalse("cat1" in after.installedBuilds)
+        assertEquals("orbit:1", after.installProvenance["com.demo.app"])
+        assertEquals("orbit:1", after.packageOwners["com.demo.app"])
+        assertTrue(after.appManage.isEmpty())
+        // Removing the Orbit entry puts everything back.
+        assertEquals(before, restoreCatalogOwnership(after, "cat1", "orbit:1", "com.demo.app"))
+    }
+
+    @Test fun removingAnOlderHandOffClearsItsNotManagedMark() {
+        val old = Settings(
+            installedVersions = mapOf("cat1" to "1.0", "orbit:1" to "1.0"),
+            appManage = mapOf("cat1" to false, "orbit:1" to true, "other" to false),
+        )
+        val after = restoreCatalogOwnership(old, "cat1", "orbit:1", "com.demo.app")
+        assertEquals(mapOf("cat1" to "1.0"), after.installedVersions)
+        assertEquals(mapOf("other" to false), after.appManage)
+    }
+
+    @Test fun flavorFilterKeepsOnlyThePickedFlavor() {
+        fun files(vararg n: String) = n.map { AppVariant(CatalogProcessor.determineArch(it), "https://x/$it", 1L, it) }
+        // Issue #397
+        val shell = files("aShellYou-v8.1.1-fdroid-release.apk", "aShellYou-v8.1.1-github-release.apk")
+        assertEquals("aShellYou.*github", flavorFilter("aShellYou", shell[1], shell))
+        assertEquals("aShellYou.*fdroid", flavorFilter("aShellYou", shell[0], shell))
+        assertEquals("github", flavorFilter("", shell[1], shell))
+        // The plain build has no word of its own.
+        val plain = files("demo-2.0.apk", "demo-2.0-foss.apk")
+        val rx = Regex(flavorFilter("demo", plain[0], plain), RegexOption.IGNORE_CASE)
+        assertTrue(rx.containsMatchIn("demo-3.0.apk"))
+        assertFalse(rx.containsMatchIn("demo-3.0-foss.apk"))
+        // Architectures are not flavors, and a word with digits would stop matching the next release.
+        val abis = files("demo-arm64-v8a.apk", "demo-armeabi-v7a.apk")
+        assertEquals("demo", flavorFilter("demo", abis[0], abis))
+        val versions = files("demo-build12.apk", "demo-build13.apk")
+        assertEquals("demo", flavorFilter("demo", versions[0], versions))
+    }
+
+    @Test fun handOffKeepsTheInstalledFlavor() {
+        val fdroid = AppVariant("Universal", "https://x/f.apk", 23L, "aShellYou-v8.1.1-fdroid-release.apk")
+        val github = AppVariant("Universal", "https://x/g.apk", 25L, "aShellYou-v8.1.1-github-release.apk")
+        val app = AppItem(id = "ashell", name = "aShell You", githubRepo = "DP-Hridayan/aShellYou", releaseKeyword = "aShellYou", packageName = "in.hridayan.ashell",
+            availableVersions = listOf(VersionOption("Stable", "8.1.1", "2026-12-01", listOf(github, fdroid), "v8.1.1")))
+        val entry = Orbit.fromCatalogApp(app, 1L)!!
+        fun keep(build: InstalledBuild?, size: Long) = Orbit.keepFlavor(entry, app, "Stable", build, size, Settings(), "arm64-v8a", listOf("arm64-v8a"))
+        assertEquals("aShellYou.*github", keep(null, 0L).apkFilter)
+        assertEquals(listOf(github), keep(null, 0L).versions.single().variants)
+        assertEquals("aShellYou.*fdroid", keep(null, 23L).apkFilter)
+        assertEquals("aShellYou.*fdroid", keep(InstalledBuild("8.1.1", variantKey = "Universal · fdroid"), 0L).apkFilter)
+        // The same filter applied to a real release list, as the next refresh does.
+        val rel = CatalogProcessor.Release(tag = "v8.1.2", name = "v8.1.2", prerelease = false, date = "2026-12-20T00:00:00Z",
+            assets = listOf(Triple("aShellYou-v8.1.2-fdroid-release.apk", "https://x/f2.apk", 23L), Triple("aShellYou-v8.1.2-github-release.apk", "https://x/g2.apk", 25L)))
+        assertEquals(listOf("https://x/g2.apk"), Orbit.versionsOf(keep(null, 0L), listOf(rel)).single().variants.map { it.url })
+    }
+
     @Test fun x86_64DevicesMatchSplitsAndVariants() {
         val picked = com.orion.store.platform.Bundles.choose(
             listOf("base.apk", "split_config.arm64_v8a.apk", "split_config.x86_64.apk", "split_config.xxhdpi.apk"),

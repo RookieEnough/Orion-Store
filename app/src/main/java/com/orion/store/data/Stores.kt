@@ -228,6 +228,9 @@ val MAX_DOWNLOADS = 1..10
     /** Which listing an app was installed from, keyed by normalized package: `shizu:…` for a Relay install, the catalog id
      *  otherwise. Stored so the decision never has to be re-derived (and re-guessed) after the fact. */
     val installProvenance: Map<String, String> = emptyMap(),
+    /** Catalog apps handed off to Orbit: Orbit entry id to catalog id. The sync leaves the install with the Orbit entry, and
+     *  removing that entry gives it back to the catalog one. */
+    val orbitHandOffs: Map<String, String> = emptyMap(),
     /** Which release wrote the on-disk caches; a mismatch drops them once (see CacheJanitor). */
     val cacheFormat: Int = 0,
     val storedRebuildTrackingVersion: Int = 0,

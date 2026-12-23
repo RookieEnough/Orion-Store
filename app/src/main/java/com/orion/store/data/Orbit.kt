@@ -2003,6 +2003,22 @@ object Orbit {
             downloads = app.downloadCount ?: 0L,
         )
     }
+
+    /** [entry], made from the catalog's [app], narrowed to the flavor that is on the phone: the file whose size matches the
+     *  installed one, else the one the catalog itself would install. */
+    fun keepFlavor(entry: OrbitApp, app: AppItem, stream: String, build: InstalledBuild?, installedSize: Long, s: Settings, deviceArch: String, abis: List<String>): OrbitApp {
+        val size = build?.apkSize?.takeIf { it > 0L } ?: installedSize
+        val bySize = if (size <= 0L || !build?.variantKey.isNullOrEmpty()) null else app.availableVersions.firstNotNullOfOrNull { o -> o.variants.firstOrNull { it.size == size }?.let { o to it } }
+        val (option, picked) = bySize ?: resolveTargetVariant(app, stream, build?.variantKey, s, deviceArch, abis).let { (it.option ?: return entry) to (it.variant ?: return entry) }
+        val filter = flavorFilter(entry.apkFilter, picked, option.variants.filter(::isInstallableVariant))
+        if (filter == entry.apkFilter) return entry
+        val rx = Regex(filter, RegexOption.IGNORE_CASE)
+        // The versions carried over from the catalog follow the new filter right away, not only after the first check
+        return entry.copy(apkFilter = filter, versions = entry.versions.mapNotNull { v ->
+            val (keep, rest) = v.variants.partition { rx.containsMatchIn(it.name) }
+            if (keep.isEmpty()) null else v.copy(variants = keep, secondaryVariants = rest + v.secondaryVariants)
+        })
+    }
 }
 
 /** Whole days since a release date of the form yyyy-MM-dd. Null when the source gave no date. */

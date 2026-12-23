@@ -2096,6 +2096,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 packageOwners = if (pkgKey.isNotEmpty()) st.packageOwners + (pkgKey to app.id) else st.packageOwners,
                 installProvenance = if (pkgKey.isNotEmpty()) st.installProvenance + (pkgKey to app.id) else st.installProvenance,
                 installSources = st.installSources + (app.id to tracker.installerOf(pkgKey)),
+                // Installing from the catalog page again takes the app back from Orbit
+                orbitHandOffs = st.orbitHandOffs.filterValues { it != app.id },
                 resolvedPackageNames = if (pkgKey.isNotEmpty()) st.resolvedPackageNames + (app.id to pkgKey) else st.resolvedPackageNames,
             )
         }
@@ -2259,6 +2261,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             sources to detailed
         }
         if (detailedInfo.isNotEmpty()) installedPackagesMap = installedPackagesMap + detailedInfo
+        val orbitIds = Store.data.value.orbit.mapTo(HashSet()) { it.id }
+        val handedOff = st.orbitHandOffs.filterKeys { it in orbitIds }.values.toSet()
         val resolvedInfo = info.mapValues { (k, v) -> detailedInfo[k] ?: v }
         val ver = st.installedVersions.toMutableMap(); val res = st.resolvedPackageNames.toMutableMap(); val own = st.packageOwners.toMutableMap()
         val from = st.installSources.toMutableMap()
@@ -2278,7 +2282,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val kept = owner ?: own[k]?.takeIf { id -> g.any { it.id == id } }
                 if (kept != null) own[k] = kept else own -= k
                 g.forEach { app ->
-                    val show = app.id == kept || Orbit.owns(app.id) || (kept == null && app.id in st.installedVersions)
+                    // An app handed off to Orbit stays with its Orbit entry, even when the two name different packages
+                    val show = app.id !in handedOff && (app.id == kept || Orbit.owns(app.id) || (kept == null && app.id in st.installedVersions))
                     if (show) { ver[app.id] = v; res[app.id] = hit; from[app.id] = src[hit].orEmpty(); out[app.id] = true to v }
                     else { ver -= app.id; from -= app.id; if (expectations[k]?.appId != app.id) res -= app.id; out[app.id] = false to "" }
                 }
@@ -2879,13 +2884,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val existing = Orbit.findForCatalog(d.orbit, app)
         val entry = existing ?: run {
             val baseEntry = Orbit.fromCatalogApp(app, now()) ?: run { toast(ctx.getString(R.string.vm_has_no_trackable_source, app.name)); return }
-            val created = if (app.id.startsWith("magisk:")) baseEntry.copy(apkFilter = "\\.zip$", assetMode = "zip") else baseEntry
+            val created = if (app.id.startsWith("magisk:")) baseEntry.copy(apkFilter = "\\.zip$", assetMode = "zip") else {
+                val (arch, abis) = tracker.deviceArch()
+                Orbit.keepFlavor(baseEntry, app, s.streamFor(app), s.installedBuilds[app.id], pkgInfoFor(app)?.baseApkSize ?: 0L, s, arch, abis)
+            }
             Orbit.refused(created.url, created.name, created.packageName.orEmpty(), created.author)?.let { orbitRefuse(it); return }
             orbitSave(created)
             created
         }
-        val prevManage = s.appManage[app.id]
-        set { transferCatalogOwnership(it, app.id, entry.id) }
+        // An entry added by link may not know its package yet, and without one it could not take the install over
+        if (entry.packageName.isNullOrBlank() && !app.packageName.isNullOrBlank())
+            upd { st -> st.copy(orbit = st.orbit.map { if (it.id == entry.id) it.copy(packageName = app.packageName) else it }) }
+        set { transferCatalogOwnership(it, app.id, entry.id, app.packageName) }
+        scheduleInstalledSync()
         haptic(H.SUCCESS)
         toast(ctx.getString(R.string.vm_handed_off_to_orbit, entry.name.ifBlank { app.name }))
         if (existing == null) viewModelScope.launch {
@@ -2893,7 +2904,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (d.orbit.none { it.id == entry.id }) return@launch
             Orbit.refused(probed.url, probed.name, probed.packageName.orEmpty(), probed.author)?.let {
                 orbitRemove(entry.id)
-                set { st -> st.copy(appManage = if (prevManage == null) st.appManage - app.id - entry.id else (st.appManage - entry.id) + (app.id to prevManage)) }
                 orbitRefuse(it)
                 return@launch
             }
@@ -2945,12 +2955,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun orbitRemove(id: String) = orbitRemoveMany(listOf(id))
 
+    /** The catalog app behind each of these Orbit entries that was handed off, to give the install back to. Hand offs made before
+     *  they were recorded are known by the marks they left: the Orbit entry managed by choice, the catalog one not (#396). */
+    private fun handOffsOf(ids: Set<String>): List<Pair<String, AppItem>> {
+        val st = s
+        val marked = ids.filter { it in st.orbitHandOffs || st.appManage[it] == true }
+        if (marked.isEmpty()) return emptyList()
+        val apps = installedUniverse().filter { !Orbit.owns(it.id) }
+        return marked.mapNotNull { id ->
+            val app = st.orbitHandOffs[id]?.let { cat -> apps.firstOrNull { it.id == cat } ?: AppItem(id = cat) }
+                ?: d.orbit.firstOrNull { it.id == id }?.let { o -> apps.firstOrNull { st.appManage[it.id] == false && Orbit.sameCatalog(o, it) } }
+            app?.let { id to it }
+        }
+    }
+
     /** Removes several Orbit entries in one state change (#327): picking a few hundred and deleting them one by one was the
      *  only option, and each removal rewrote the whole list and pruned icons again. */
     fun orbitRemoveMany(ids: Collection<String>) {
         if (ids.isEmpty()) return
         val drop = ids.toSet()
+        val handedBack = handOffsOf(drop)
         upd { st -> st.copy(orbit = st.orbit.filter { it.id !in drop }) }
+        if (handedBack.isNotEmpty()) {
+            set { st -> handedBack.fold(st) { acc, (orbitId, a) -> restoreCatalogOwnership(acc, a.id, orbitId, a.packageName) } }
+            scheduleInstalledSync()
+        }
         viewModelScope.launch(Dispatchers.IO) { pruneOrbitIcons() }
         haptic(H.MEDIUM)
     }
