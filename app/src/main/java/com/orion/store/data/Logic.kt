@@ -1465,13 +1465,14 @@ fun explainRejectedImageLink(url: String?): String? {
     val u = runCatching { URI(t) }.getOrNull()?.takeIf { !it.host.isNullOrEmpty() } ?: return "Link is not a valid URL."
     val host = u.host.lowercase(); val path = u.rawPath.orEmpty()
     if (host.startsWith("private-user")) return "Private-user links are not accepted. Use a public image link."
-    val ok = IMAGE_EXT.any { path.lowercase().endsWith(it) } ||
+    val isGifHost = host == "giphy.com" || host.endsWith(".giphy.com") || host == "tenor.com" || host.endsWith(".tenor.com") || host == "imgur.com" || host.endsWith(".imgur.com") || host.endsWith("discordapp.com") || host.endsWith("discordapp.net")
+    val ok = IMAGE_EXT.any { path.lowercase().endsWith(it) } || isGifHost ||
         (host.endsWith("googleusercontent.com") && path.startsWith("/play-lh")) ||
         host == "raw.githubusercontent.com" || host == "camo.githubusercontent.com" || host == "user-images.githubusercontent.com" ||
         ((host == "github.com" || host.endsWith(".github.com")) && path.startsWith("/user-attachments/assets/")) ||
         ((host.endsWith("gitlab.com") || host.endsWith("gitlab.io")) && "/-/raw/" in path) ||
         (host == "codeberg.org" && "/raw/branch/" in path)
-    return if (ok) null else "Only image links are accepted (jpg/png/webp/gif/bmp/avif/svg, Play Store scraped links, or GitHub/GitLab/Codeberg image links)."
+    return if (ok) null else "Only image/GIF links are accepted (png/jpg/webp/gif/bmp/avif/svg, GIF hosts like Giphy/Tenor/Imgur, Play Store scraped links, or GitHub/GitLab/Codeberg image links)."
 }
 
 private val PLAY_SIZE = Regex("=[swh]\\d+"); private val PLAY_SIZE_TAIL = Regex("=[swh]\\d+[^/]*$")

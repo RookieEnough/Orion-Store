@@ -173,7 +173,7 @@
     <string name="community_approaching_boss">Approaching Boss</string>
     <string name="community_apps_in_your_bundle">%1$s apps in your bundle</string>
     <string name="community_at_least_3_characters">At least 3 characters</string>
-    <string name="community_at_least_3_direct_image_links">At least 3 direct image links, from the README, Play Store or F-Droid.</string>
+    <string name="community_at_least_3_direct_image_links">At least 3 direct image or animated GIF links (PNG, JPG, GIF, WebP), from the README, Play Store or F-Droid.</string>
     <string name="community_at_least_3_screenshots_are_required">At least 3 screenshots are required.</string>
     <string name="community_author">Author *</string>
     <string name="community_auto_first_apk_in_the_release">Auto: first APK in the release</string>

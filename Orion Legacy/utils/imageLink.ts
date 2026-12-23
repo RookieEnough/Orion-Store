@@ -58,6 +58,14 @@ function isPrivateUserHost(host: string): boolean {
     return host.startsWith('private-user');
 }
 
+function isGifHost(host: string): boolean {
+    const h = host.toLowerCase();
+    return h === 'giphy.com' || h.endsWith('.giphy.com') ||
+        h === 'tenor.com' || h.endsWith('.tenor.com') ||
+        h === 'imgur.com' || h.endsWith('.imgur.com') ||
+        h.endsWith('discordapp.com') || h.endsWith('discordapp.net');
+}
+
 /**
  * Returns a user-friendly error message for a rejected URL, or null if
  * the URL is accepted.
@@ -75,12 +83,13 @@ export function explainRejectedImageLink(url: string): string | null {
             return 'Private-user links are not accepted. Use a public image link.';
         }
         if (endsWithImageExtension(u.pathname)) return null;
+        if (isGifHost(u.hostname)) return null;
         if (isGooglePlayScrapedImage(u.hostname, u.pathname)) return null;
         if (isGithubRaw(u.hostname)) return null;
         if (isCamoProxy(u.hostname)) return null;
         if (isGitlabRaw(u.hostname, u.pathname)) return null;
         if (isCodebergRaw(u.hostname, u.pathname)) return null;
-        return 'Only image links are accepted (jpg/png/webp/gif/bmp/avif/svg, Play Store scraped links, or raw GitHub/GitLab/Codeberg/Camo links).';
+        return 'Only image/GIF links are accepted (png/jpg/webp/gif/bmp/avif/svg, GIF hosts like Giphy/Tenor/Imgur, Play Store scraped links, or raw GitHub/GitLab/Codeberg/Camo links).';
     } catch {
         return 'Link is not a valid URL.';
     }
