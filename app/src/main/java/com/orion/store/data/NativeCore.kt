@@ -1,24 +1,14 @@
 package com.orion.store.data
 
-import android.util.Log
-
 /** High-speed Rust NDK native bindings (`liborion_core.so`) for heavy computation routines.
- *  Includes automatic fallback to Kotlin if native loading is unavailable on an exotic target device. */
+ *  Includes automatic fallback to Kotlin if native loading is unavailable on an exotic target device or JVM test runner. */
 object NativeCore {
-    private const val TAG = "OrionNativeCore"
-
-    @Volatile
-    var isNativeLoaded: Boolean = false
-        private set
-
-    init {
+    val isNativeLoaded: Boolean by lazy {
         try {
             System.loadLibrary("orion_core")
-            isNativeLoaded = isNativeAvailable()
-            Log.i(TAG, "Native Rust core (liborion_core.so) successfully loaded. Native active: $isNativeLoaded")
-        } catch (t: Throwable) {
-            isNativeLoaded = false
-            Log.w(TAG, "Native Rust library (liborion_core.so) unavailable on this device. Using Kotlin fallback.", t)
+            isNativeAvailable()
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -36,8 +26,7 @@ object NativeCore {
         if (!isNativeLoaded) return fallback(url)
         return try {
             explainRejectedImageLink(url)
-        } catch (t: Throwable) {
-            Log.w(TAG, "Native explainRejectedImageLink failed, falling back to Kotlin", t)
+        } catch (_: Throwable) {
             fallback(url)
         }
     }
@@ -47,8 +36,7 @@ object NativeCore {
         if (!isNativeLoaded) return fallback(v1, v2)
         return try {
             compareVersions(v1, v2)
-        } catch (t: Throwable) {
-            Log.w(TAG, "Native compareVersions failed, falling back to Kotlin", t)
+        } catch (_: Throwable) {
             fallback(v1, v2)
         }
     }
