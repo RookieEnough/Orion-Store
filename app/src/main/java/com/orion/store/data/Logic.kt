@@ -842,14 +842,47 @@ fun otherStore(id: String, s: Settings): String? = s.installSources[id]?.takeIf 
 /** Orbit apps are ones the user added on purpose, so the other-stores filter never drops them. */
 fun isManaged(id: String, s: Settings) = s.appManage[id] ?: (Orbit.owns(id) || !(s.skipOtherStores && otherStore(id, s) != null))
 
-/** Transfers installed tracking metadata from a catalog [catalogId] to [orbitId] and marks the catalog entry unmanaged so Orbit owns updates without reinstalling. */
-fun transferCatalogOwnership(s: Settings, catalogId: String, orbitId: String): Settings = s.copy(
-    installedVersions = s.installedVersions[catalogId]?.let { s.installedVersions + (orbitId to it) } ?: s.installedVersions,
-    installedBuilds = s.installedBuilds[catalogId]?.let { s.installedBuilds + (orbitId to it) } ?: s.installedBuilds,
-    installSources = s.installSources[catalogId]?.let { s.installSources + (orbitId to it) } ?: s.installSources,
-    appStreams = s.appStreams[catalogId]?.let { s.appStreams + (orbitId to it) } ?: s.appStreams,
-    appManage = s.appManage + (catalogId to false) + (orbitId to true),
-)
+/** Hands the install of [catalogId] over to [orbitId] without reinstalling. The result is the state a fresh install from Orbit
+ *  leaves behind: the Orbit entry owns the package and the catalog entry holds no install record, so it is neither listed twice
+ *  nor parked under Not managed (#396). An entry without a [packageName] (a Magisk module) has no package to own, so there the
+ *  catalog entry is marked unmanaged instead. */
+fun transferCatalogOwnership(s: Settings, catalogId: String, orbitId: String, packageName: String? = null): Settings {
+    val streams = s.appStreams[catalogId]?.let { s.appStreams + (orbitId to it) } ?: s.appStreams
+    val handOffs = s.orbitHandOffs + (orbitId to catalogId)
+    if (normalizePackageName(packageName).isEmpty()) return s.copy(
+        installedVersions = s.installedVersions[catalogId]?.let { s.installedVersions + (orbitId to it) } ?: s.installedVersions,
+        installedBuilds = s.installedBuilds[catalogId]?.let { s.installedBuilds + (orbitId to it) } ?: s.installedBuilds,
+        installSources = s.installSources[catalogId]?.let { s.installSources + (orbitId to it) } ?: s.installSources,
+        appStreams = streams,
+        appManage = s.appManage + (catalogId to false) + (orbitId to true),
+        orbitHandOffs = handOffs,
+    )
+    return moveInstallRecord(s, catalogId, orbitId, packageName).copy(appStreams = streams, appManage = s.appManage - orbitId, orbitHandOffs = handOffs)
+}
+
+/** Undoes [transferCatalogOwnership] when the Orbit entry is removed, so the app goes back to being tracked by the catalog. Also
+ *  clears the Not managed mark that hand offs made before #396 left on the catalog entry. */
+fun restoreCatalogOwnership(s: Settings, catalogId: String, orbitId: String, packageName: String?): Settings =
+    moveInstallRecord(s, orbitId, catalogId, packageName).let {
+        it.copy(appManage = (if (it.appManage[catalogId] == false) it.appManage - catalogId else it.appManage) - orbitId, orbitHandOffs = it.orbitHandOffs - orbitId)
+    }
+
+/** Moves everything recorded about an install from one entry to another, including who owns the package. */
+private fun moveInstallRecord(s: Settings, from: String, to: String, packageName: String?): Settings {
+    fun <T> Map<String, T>.moved(): Map<String, T> = this[from]?.let { this - from + (to to it) } ?: this
+    val build = s.installedBuilds[from]?.let { if (it.sourceAppId == from) it.copy(sourceAppId = to) else it }
+    // Ownership is looked up by the package an entry declares, installs are filed under the one found on the phone
+    val owned = setOf(normalizePackageName(packageName), normalizePackageName(s.resolvedPackageNames[from])).filter { it.isNotEmpty() }.associateWith { to }
+    return s.copy(
+        installedVersions = s.installedVersions.moved(),
+        lastRemoteVersions = s.lastRemoteVersions.moved(),
+        installedBuilds = if (build != null) s.installedBuilds - from + (to to build) else s.installedBuilds,
+        installSources = s.installSources.moved(),
+        resolvedPackageNames = s.resolvedPackageNames.moved(),
+        packageOwners = s.packageOwners + owned,
+        installProvenance = s.installProvenance + owned,
+    )
+}
 
 val PC_OS_FILTERS = listOf("All", "Windows", "macOS", "Linux")
 
@@ -1355,6 +1388,35 @@ fun variantLabel(v: AppVariant, all: List<AppVariant> = emptyList()): String {
 }
 
 private val REDUNDANT_UNIVERSAL_TOKEN = Regex("""(?:^|[-_. ])universal(?=$|[-_. ])""", RegexOption.IGNORE_CASE)
+
+/** An APK filter for [keyword] that also keeps the flavor of [picked]: "aShellYou" matches the fdroid and the github file of one
+ *  release, "aShellYou.*github" only the latter (#397). [siblings] are the files [picked] was chosen from. Returns [keyword] as it
+ *  is when the files differ by architecture only, or when no lasting word tells them apart (a word with digits is likely a version). */
+fun flavorFilter(keyword: String, picked: AppVariant, siblings: List<AppVariant>): String {
+    val arch = baseVariantArchLabel(picked)
+    val same = siblings.filter { it.name.isNotBlank() && baseVariantArchLabel(it) == arch }
+    if (same.size <= 1 || picked !in same) return keyword
+    fun word(v: AppVariant) = variantDisambiguator(v, same)?.takeIf { w -> w.isNotBlank() && w != "default" && w.none { it.isDigit() || it == '·' } }
+    fun esc(w: String) = buildString { w.forEach { c -> if (c in "\\^$.|?*+()[]{}") append('\\'); append(c) } }
+    val name = picked.name.lowercase()
+    val kw = keyword.trim().takeIf { it.isNotEmpty() && it.lowercase() in name }.orEmpty()
+    val own = word(picked)
+    val filter = if (own != null) {
+        val at = name.indexOf(own.lowercase()); val kwAt = name.indexOf(kw.lowercase())
+        when {
+            kw.isEmpty() -> esc(own)
+            at >= kwAt + kw.length -> "${esc(kw)}.*${esc(own)}"
+            at + own.length <= kwAt -> "${esc(own)}.*${esc(kw)}"
+            else -> esc(own)
+        }
+    } else {
+        // The plain build has no word of its own ("app.apk" beside "app-fdroid.apk"), so the others are named instead
+        val others = same.filter { it != picked }.map { word(it) ?: return keyword }.distinct()
+        "^(?!.*(?:${others.joinToString("|") { esc(it) }})).*${esc(kw)}"
+    }
+    val rx = runCatching { Regex(filter, RegexOption.IGNORE_CASE) }.getOrNull() ?: return keyword
+    return if (rx.containsMatchIn(picked.name) && same.none { it != picked && rx.containsMatchIn(it.name) }) filter else keyword
+}
 
 enum class FormFactor { PHONE, TV, WATCH }
 
