@@ -18,6 +18,11 @@ on:
         type: boolean
         required: false
         default: false
+      tag_name:
+        description: 'Release tag name (e.g. v2.0.5) when creating release'
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -58,8 +63,10 @@ jobs:
             keyAlias=$KEY_ALIAS
             keyPassword=$KEY_PASSWORD
           EOF
+            echo "IS_SIGNED=true" >> $GITHUB_ENV
             echo "Release keystore configured from GitHub secrets."
           else
+            echo "IS_SIGNED=false" >> $GITHUB_ENV
             echo "No KEYSTORE_BASE64 secret found. Proceeding with standard debug & unsigned release build."
           fi
 
@@ -80,12 +87,13 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           retention-days: 30
 
-      - name: Create GitHub Release (On Tag or Release Input)
-        if: startsWith(github.ref, 'refs/tags/') || inputs.create_release == true
+      - name: Create GitHub Release (On Signed Tag or Manual Signed Release)
+        if: (startsWith(github.ref, 'refs/tags/') || (inputs.create_release == true && inputs.tag_name != '')) && env.IS_SIGNED == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.tag_name || github.ref_name }}
+          target_commitish: ${{ github.sha }}
           files: |
-            app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
           generate_release_notes: true
           draft: false

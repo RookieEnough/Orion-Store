@@ -58,12 +58,19 @@ function isPrivateUserHost(host: string): boolean {
     return host.startsWith('private-user');
 }
 
-function isGifHost(host: string): boolean {
+function isDomainMatch(host: string, domain: string): boolean {
     const h = host.toLowerCase();
-    return h === 'giphy.com' || h.endsWith('.giphy.com') ||
-        h === 'tenor.com' || h.endsWith('.tenor.com') ||
-        h === 'imgur.com' || h.endsWith('.imgur.com') ||
-        h.endsWith('discordapp.com') || h.endsWith('discordapp.net');
+    return h === domain || h.endsWith('.' + domain);
+}
+
+function isDirectMediaHost(host: string): boolean {
+    return isDomainMatch(host, 'i.giphy.com') ||
+        isDomainMatch(host, 'media.giphy.com') ||
+        isDomainMatch(host, 'media.tenor.com') ||
+        isDomainMatch(host, 'c.tenor.com') ||
+        isDomainMatch(host, 'i.imgur.com') ||
+        isDomainMatch(host, 'cdn.discordapp.com') ||
+        isDomainMatch(host, 'media.discordapp.net');
 }
 
 /**
@@ -83,13 +90,13 @@ export function explainRejectedImageLink(url: string): string | null {
             return 'Private-user links are not accepted. Use a public image link.';
         }
         if (endsWithImageExtension(u.pathname)) return null;
-        if (isGifHost(u.hostname)) return null;
+        if (isDirectMediaHost(u.hostname)) return null;
         if (isGooglePlayScrapedImage(u.hostname, u.pathname)) return null;
         if (isGithubRaw(u.hostname)) return null;
         if (isCamoProxy(u.hostname)) return null;
         if (isGitlabRaw(u.hostname, u.pathname)) return null;
         if (isCodebergRaw(u.hostname, u.pathname)) return null;
-        return 'Only image/GIF links are accepted (png/jpg/webp/gif/bmp/avif/svg, GIF hosts like Giphy/Tenor/Imgur, Play Store scraped links, or raw GitHub/GitLab/Codeberg/Camo links).';
+        return 'Only direct image/GIF links are accepted (png/jpg/webp/gif/bmp/avif/svg, direct Giphy/Tenor/Imgur/Discord media links, or GitHub/GitLab/Codeberg image links).';
     } catch {
         return 'Link is not a valid URL.';
     }
