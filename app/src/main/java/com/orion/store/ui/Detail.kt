@@ -153,6 +153,8 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
 
     var target by remember(app.id) { mutableStateOf<VersionOption?>(null) }
     val activeTarget = target?.takeIf { t -> app.availableVersions.any { it.tag == t.tag && it.version == t.version && it.type == t.type } }
+    // The version this page shows and Download installs: the one picked by hand, else the newest on the active channel
+    val shown = activeTarget ?: preferredVersionOption(app, activeStream) ?: app.availableVersions.firstOrNull()
     var versions by remember { mutableStateOf(false) }; var variants by remember { mutableStateOf(false) }
     var microG by remember { mutableStateOf(false) }; var shareSheet by remember { mutableStateOf(false) }
     var ignoreMenu by remember { mutableStateOf(false) }; var lightbox by remember { mutableStateOf<Int?>(null) }
@@ -183,10 +185,11 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
             // With an update on offer and no version picked, start the update itself. The version list stays one tap away
             // from the Version cell and the "Other versions and builds" menu entry.
             needsUpdate && activeTarget == null -> microGThen(null)
-            activeTarget == null && app.availableVersions.size > 1 -> versions = true
+            // Magisk pages have no version picker in the Version cell or the menu, so Download stays their way to older versions
+            isMagisk && activeTarget == null && app.availableVersions.size > 1 -> versions = true
             else -> {
-                val v = activeTarget ?: app.availableVersions.firstOrNull()
-                if (v != null) proceed(v) else {
+                // Download means the version on screen. Older ones are picked from the Version cell (#338).
+                if (shown != null) proceed(shown) else {
                     val picks = app.variants.filter(::isInstallableVariant).ifEmpty { app.variants }
                     if (picks.size > 1) {
                         lockedVariantPick(picks, app.availableVersions.firstOrNull()?.secondaryVariants.orEmpty(), s, deviceFormFactor)
@@ -222,7 +225,6 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         }
     }
 
-    val shown = activeTarget ?: preferredVersionOption(app, activeStream) ?: app.availableVersions.firstOrNull()
     val directNotes = shown?.notes?.takeIf { it.isNotBlank() } ?: app.releaseNotes?.takeIf { it.isNotBlank() }
     val notesTag = (shown?.tag?.takeIf { it.isNotBlank() } ?: shown?.version?.takeIf { it.isNotBlank() && !it.equals("Latest", true) }).orEmpty()
     // Fetched as the page opens, not when the row scrolls in; null while loading, NOTES_FAILED when the call failed.
