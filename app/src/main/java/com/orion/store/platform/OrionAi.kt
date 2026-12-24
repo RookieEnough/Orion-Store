@@ -22,6 +22,7 @@ enum class AiProvider(val id: String, val label: String, val base: String, val m
     CLAUDE("claude", "Claude", "https://api.anthropic.com/v1", "claude-haiku-4-5", "https://console.anthropic.com/settings/keys", "sk-ant-..."),
     OPENROUTER("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openrouter/auto", "https://openrouter.ai/keys", "sk-or-..."),
     WORLDROUTER("worldrouter", "WorldRouter", "https://inference-api.worldrouter.ai/v1", "claude-sonnet-4-6:value-lite", "https://router.worldclaw.ai", "sk-..."),
+    AIGROW("aigrow", "AIGROW", "https://aigrow.gg/v1", "claude-haiku-5.5", "https://aigrow.gg/dashboard/api", "AIGROW key"),
     GROQ("groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "https://console.groq.com/keys", "gsk_..."),
     DEEPSEEK("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", "https://platform.deepseek.com/api_keys", "sk-..."),
     MISTRAL("mistral", "Mistral", "https://api.mistral.ai/v1", "mistral-small-latest", "https://console.mistral.ai/api-keys", "Mistral key"),
