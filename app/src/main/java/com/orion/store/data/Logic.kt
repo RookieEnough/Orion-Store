@@ -210,6 +210,9 @@ private fun readVersionSpec(v: String): ParsedVersion? {
 
 private val COUNTER_TOKEN = Regex("""^[a-z]{1,2}\d+$""")
 
+/** A git commit hash: 7 to 40 hex characters holding both a letter and a digit. Git never shortens one below 7 by default. */
+private val GIT_HASH = Regex("""^(?=.*[a-f])(?=.*\d)[0-9a-f]{7,40}$""")
+
 /** True when a Tier 3 opaque tag identifies the same build as the bare release instead of ordering
  *  against it. Apps bake all kinds of identity into a versionName: a git hash ("13.4.6-71ffa46"),
  *  a release codename ("3.7.5-Saffron", "3.7.5 Saffron"), a codename phrase
@@ -221,6 +224,8 @@ private val COUNTER_TOKEN = Regex("""^[a-z]{1,2}\d+$""")
 private fun isIdentitySuffix(p: ParsedVersion): Boolean {
     if (p.tier != 3 || p.opaque.isEmpty()) return false
     val joined = p.opaque.joinToString("")
+    // Checked before the counter shape: some hashes happen to be one letter and then only digits ("c402281", #399).
+    if (GIT_HASH.matches(joined)) return true
     // A hash or hash-like build id is one unbroken run of letters and digits, at least 6 long,
     // with both present ("71ffa46", "t6cac91817"). The tokenizer splits digit and letter runs
     // apart, so this is judged on the joined suffix, never per token, and counter tags are out.

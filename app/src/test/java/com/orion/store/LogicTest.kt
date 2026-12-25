@@ -3070,6 +3070,33 @@ class LogicTest {
         assertFalse(isSameVersion("13.4.6", "13.4.6-T115"))
     }
 
+    @Test fun gitHashShapedLikeACounterIsStillAHash() {
+        // Issue #399: this entinyGram build's hash is one letter and then only digits, the shape of a
+        // counter tag ("T115"), so it ranked below its own release and the update never went away.
+        assertEquals(0, compareVersions("13.4.6", "13.4.6-c402281"))
+        assertEquals(0, compareVersions("13.4.6-c402281", "13.4.6"))
+        assertTrue(isSameVersion("13.4.6", "13.4.6-c402281"))
+        assertTrue(isSameVersion("13.4.6", "13.4.6-ab12345"))
+        // Real counters keep ordering builds.
+        assertTrue(compareVersions("13.4.6-T115", "13.4.6-T112") > 0)
+        assertTrue(compareVersions("13.4.6-T115", "13.4.6") < 0)
+        assertTrue(compareVersions("13.4.6-c12", "13.4.6") < 0)
+        assertTrue(compareVersions("13.4.6-r1234567", "13.4.6") < 0)
+
+        val apk = AppVariant("arm64-v8a", "https://x/e.apk", 100L, "entinyGram-13.4.6.apk")
+        val app = AppItem(
+            id = "entinygram", name = "entinyGram", packageName = "ua.entaytion.entinygram", latestVersion = "Latest",
+            availableVersions = listOf(VersionOption("Stable", "13.4.6", "2026-12-14T00:00:00Z", listOf(apk), tag = "v13.4.6-release.2")),
+        )
+        val record = InstalledBuild(versionName = "13.4.6-c402281", offered = "13.4.6", releaseDate = "2026-12-14T00:00:00Z")
+        assertFalse(hasAvailableUpdate(app, "13.4.6-c402281"))
+        assertFalse(hasAvailableUpdate(app, "13.4.6-c402281", build = record))
+        // The next version is still offered.
+        val next = app.copy(availableVersions = listOf(VersionOption("Stable", "13.4.7", "2026-12-20T00:00:00Z", listOf(apk), tag = "v13.4.7-release.1")) + app.availableVersions)
+        assertTrue(hasAvailableUpdate(next, "13.4.6-c402281"))
+        assertTrue(hasAvailableUpdate(next, "13.4.6-c402281", build = record))
+    }
+
     @Test fun codenameSuffixedVersionNameIsTheSameBuild() {
         // Issue #336: Meetube bakes the release codename into its versionName ("3.7.5 Saffron")
         // while the catalog offers the bare "3.7.5". The codename parsed as an opaque Tier 3 tag
