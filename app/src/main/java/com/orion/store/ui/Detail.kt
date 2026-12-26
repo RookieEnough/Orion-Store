@@ -7,11 +7,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -83,6 +87,8 @@ private fun StreamBadge(t: String) = Tag(t.uppercase(), streamColor(t))
 
 @Composable
 fun DetailScreen(vm: MainViewModel, base: AppItem) {
+    val onBack = { vm.selectedApp = null }
+    androidx.activity.compose.BackHandler(onBack = onBack)
     val s = LocalS.current; val d = LocalD.current; val scope = rememberCoroutineScope(); val cs = MaterialTheme.colorScheme
     val clip = LocalClipboardManager.current
     val emailFallbackMsg = stringResource(R.string.detail_no_email_copied)
@@ -251,6 +257,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         topBar = {
             TopAppBar(
                 title = { AnimatedVisibility(scrolled) { Text(app.name, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                navigationIcon = { IconButton(onBack) { Icon(Sym.ArrowBack, stringResource(R.string.xtra_back)) } },
                 actions = {
                     IconToggleButton(fav, { vm.toggleFavorite(app.id) }) {
                         Icon(if (fav) Sym.Favorite else Sym.FavoriteBorder, stringResource(R.string.detail_favorite), tint = if (fav) cs.primary else LocalContentColor.current)
@@ -989,8 +996,45 @@ fun Lightbox(shots: List<String>, start: Int, onClose: () -> Unit) = Dialog(onCl
         if (firstPage) firstPage = false else vm.sound(SoundEvent.SCREENSHOT_SCROLL)
     }
     val tf = rememberTransformableState { z, p, _ -> zoom = (zoom * z).coerceIn(1f, 4f); pan = if (zoom > 1f) pan + p else Offset.Zero }
+    val calm = LocalS.current.calm
+    var pull by remember { mutableFloatStateOf(0f) }; var returning by remember { mutableStateOf(false) }
+    LaunchedEffect(returning, calm) {
+        if (returning) {
+            if (calm) pull = 0f else animate(pull, 0f, animationSpec = tween(160)) { value, _ -> pull = value }
+            returning = false
+        }
+    }
+    val pullToDismiss = Modifier.pointerInput(Unit) {
+        val threshold = 96.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (zoom != 1f || returning || pager.isScrollInProgress) return@awaitEachGesture
+            val slop = viewConfiguration.touchSlop
+            var dragging = false
+            var released = false
+            while (true) {
+                val change = awaitPointerEvent().changes.singleOrNull() ?: break
+                if (change.id != down.id || change.isConsumed || zoom != 1f) break
+                if (!change.pressed) {
+                    released = true
+                    break
+                }
+                val delta = change.position - down.position
+                if (!dragging) {
+                    if (delta.getDistance() <= slop) continue
+                    // Leave horizontal swipes to the pager and multi-touch to transformable.
+                    if (delta.y <= kotlin.math.abs(delta.x)) break
+                    dragging = true
+                }
+                change.consume()
+                pull = (delta.y - slop).coerceAtLeast(0f)
+            }
+            if (released && pull >= threshold) onClose() else if (pull > 0f) returning = true
+        }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = zoom == 1f, beyondViewportPageCount = 1) { i ->
+        HorizontalPager(pager, Modifier.fillMaxSize().then(pullToDismiss).graphicsLayer { translationY = pull },
+            userScrollEnabled = zoom == 1f, beyondViewportPageCount = 1) { i ->
             val cur = i == pager.currentPage
             val rawShot = shots[i]
             val proxiedShot = remember(rawShot) { optimizedImageUrl(rawShot, null, 1600) }
