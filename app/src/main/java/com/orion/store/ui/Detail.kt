@@ -7,9 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -90,6 +87,8 @@ private fun StreamBadge(t: String) = Tag(t.uppercase(), streamColor(t))
 
 @Composable
 fun DetailScreen(vm: MainViewModel, base: AppItem) {
+    val onBack = { vm.selectedApp = null }
+    androidx.activity.compose.BackHandler(onBack = onBack)
     val s = LocalS.current; val d = LocalD.current; val scope = rememberCoroutineScope(); val cs = MaterialTheme.colorScheme
     val clip = LocalClipboardManager.current
     val emailFallbackMsg = stringResource(R.string.detail_no_email_copied)
@@ -258,6 +257,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         topBar = {
             TopAppBar(
                 title = { AnimatedVisibility(scrolled) { Text(app.name, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                navigationIcon = { IconButton(onBack) { Icon(Sym.ArrowBack, stringResource(R.string.xtra_back)) } },
                 actions = {
                     IconToggleButton(fav, { vm.toggleFavorite(app.id) }) {
                         Icon(if (fav) Sym.Favorite else Sym.FavoriteBorder, stringResource(R.string.detail_favorite), tint = if (fav) cs.primary else LocalContentColor.current)
@@ -974,30 +974,7 @@ fun IconBox(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.primary) 
     Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(.12f)), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(22.dp), tint = tint) }
 
 @Composable
-fun Lightbox(shots: List<String>, start: Int, onClose: () -> Unit) {
-    val calm = LocalS.current.calm
-    var closing by remember { mutableStateOf(false) }
-    val dismiss = { closing = true }
-    Dialog(dismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val progress = remember(calm) { Animatable(if (calm) 1f else 0f) }
-        LaunchedEffect(closing, calm) {
-            // Run the same timeline backwards, even if Back interrupts the entrance.
-            if (!calm) {
-                val distance = if (closing) progress.value else 1f - progress.value
-                progress.animateTo(if (closing) 0f else 1f, tween((220 * distance).toInt(), easing = LinearEasing))
-            }
-            if (closing) onClose()
-        }
-        LightboxContent(shots, start, dismiss, Modifier.graphicsLayer {
-            val fraction = FastOutSlowInEasing.transform(progress.value)
-            alpha = fraction
-            scaleX = .85f + .15f * fraction; scaleY = scaleX
-        })
-    }
-}
-
-@Composable
-private fun LightboxContent(shots: List<String>, start: Int, dismiss: () -> Unit, modifier: Modifier) {
+fun Lightbox(shots: List<String>, start: Int, onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
     // The dialog is its own window: hide its system bars too, so screenshots open truly full screen (swipe from an edge to peek).
     val view = androidx.compose.ui.platform.LocalView.current
     DisposableEffect(view) {
@@ -1052,10 +1029,10 @@ private fun LightboxContent(shots: List<String>, start: Int, dismiss: () -> Unit
                 change.consume()
                 pull = (delta.y - slop).coerceAtLeast(0f)
             }
-            if (released && pull >= threshold) dismiss() else if (pull > 0f) returning = true
+            if (released && pull >= threshold) onClose() else if (pull > 0f) returning = true
         }
     }
-    Box(modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(pager, Modifier.fillMaxSize().then(pullToDismiss).graphicsLayer { translationY = pull },
             userScrollEnabled = zoom == 1f, beyondViewportPageCount = 1) { i ->
             val cur = i == pager.currentPage
@@ -1068,7 +1045,6 @@ private fun LightboxContent(shots: List<String>, start: Int, dismiss: () -> Unit
                 contentScale = ContentScale.Fit, onError = { if (!useRawShot && proxiedShot != rawShot) useRawShot = true })
         }
         val chrome = IconButtonDefaults.filledTonalIconButtonColors(Color.White.copy(.14f), Color.White)
-        FilledTonalIconButton(dismiss, Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(12.dp), colors = chrome) { Icon(Sym.ArrowBack, stringResource(R.string.xtra_back)) }
         if (n > 1 && zoom == 1f) {
             FilledTonalIconButton({ scope.launch { pager.animateScrollToPage((pager.currentPage - 1 + n) % n) } }, Modifier.align(Alignment.CenterStart).padding(12.dp), colors = chrome) { Icon(Sym.ChevronLeft, stringResource(R.string.detail_previous)) }
             FilledTonalIconButton({ scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % n) } }, Modifier.align(Alignment.CenterEnd).padding(12.dp), colors = chrome) { Icon(Sym.ChevronRight, stringResource(R.string.detail_next)) }

@@ -4,7 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -676,21 +677,27 @@ private fun AnnouncementButton(vm: MainViewModel) {
 private fun Overlays(vm: MainViewModel) {
     var lastApp by remember { mutableStateOf<AppItem?>(null) }
     vm.selectedApp?.let { lastApp = it }
-    val sp = MaterialTheme.motionScheme.defaultSpatialSpec<Float>(); val fx = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     // Under the app page, so an app opened from the chat lands on top and backing out returns to the conversation
     AnimatedVisibility(Overlay.AI in vm.overlays, enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
         Surface(Modifier.fillMaxSize().trapFocus(), color = MaterialTheme.colorScheme.surface) { AiScreen(vm) { vm.close(Overlay.AI) } }
     }
-    AnimatedVisibility(vm.selectedApp != null, enter = fadeIn(fx) + scaleIn(sp, .92f), exit = fadeOut(fx) + scaleOut(targetScale = .94f)) {
+    AnimatedVisibility(vm.selectedApp != null, enter = EnterTransition.None, exit = ExitTransition.None) {
         LaunchedEffect(vm.selectedApp, transition.currentState, transition.targetState) {
             if (vm.selectedApp == null && transition.currentState == EnterExitState.PostExit && transition.targetState == EnterExitState.PostExit) {
                 lastApp = null
                 vm.openFrom = null
             }
         }
-        val r by transition.animateDp(label = "r") { if (it == EnterExitState.Visible) 0.dp else 48.dp }
-        BackHandler { vm.selectedApp = null }
-        Surface(Modifier.fillMaxSize().trapFocus().graphicsLayer { clip = true; shape = RoundedCornerShape(r) }, color = MaterialTheme.colorScheme.surface) {
+        val duration = if (LocalS.current.calm) 0 else 220
+        val progress by transition.animateFloat(transitionSpec = { tween(duration, easing = LinearEasing) }, label = "app detail") {
+            if (it == EnterExitState.Visible) 1f else 0f
+        }
+        Surface(Modifier.fillMaxSize().trapFocus().graphicsLayer {
+            // Ease the shared progress so Back retraces the opening frames.
+            val p = FastOutSlowInEasing.transform(progress)
+            alpha = p; scaleX = .92f + .08f * p; scaleY = scaleX
+            clip = true; shape = RoundedCornerShape(48.dp * (1f - p))
+        }, color = MaterialTheme.colorScheme.surface) {
             lastApp?.let { app -> key(app.id) { DetailScreen(vm, app) } }
         }
     }
