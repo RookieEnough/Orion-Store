@@ -7,11 +7,17 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -967,7 +973,28 @@ fun IconBox(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.primary) 
     Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(.12f)), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(22.dp), tint = tint) }
 
 @Composable
-fun Lightbox(shots: List<String>, start: Int, onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+fun Lightbox(shots: List<String>, start: Int, onClose: () -> Unit) {
+    var closing by remember { mutableStateOf(false) }
+    val dismiss = { closing = true }
+    Dialog(dismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val progress = remember { Animatable(0f) }
+        LaunchedEffect(closing) {
+            // Run the same timeline backwards, even if Back interrupts the entrance.
+            val duration = if (closing) (220 * progress.value).toInt() else 220
+            progress.animateTo(if (closing) 0f else 1f, tween(duration, easing = LinearEasing))
+            if (closing) onClose()
+        }
+        LightboxContent(shots, start, dismiss, Modifier.graphicsLayer {
+            val fraction = FastOutSlowInEasing.transform(progress.value)
+            alpha = fraction
+            scaleX = .85f + .15f * fraction
+            scaleY = scaleX
+        })
+    }
+}
+
+@Composable
+private fun LightboxContent(shots: List<String>, start: Int, dismiss: () -> Unit, modifier: Modifier) {
     // The dialog is its own window: hide its system bars too, so screenshots open truly full screen (swipe from an edge to peek).
     val view = androidx.compose.ui.platform.LocalView.current
     DisposableEffect(view) {
@@ -989,8 +1016,45 @@ fun Lightbox(shots: List<String>, start: Int, onClose: () -> Unit) = Dialog(onCl
         if (firstPage) firstPage = false else vm.sound(SoundEvent.SCREENSHOT_SCROLL)
     }
     val tf = rememberTransformableState { z, p, _ -> zoom = (zoom * z).coerceIn(1f, 4f); pan = if (zoom > 1f) pan + p else Offset.Zero }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = zoom == 1f, beyondViewportPageCount = 1) { i ->
+    var pull by remember { mutableFloatStateOf(0f) }
+    var returning by remember { mutableStateOf(false) }
+    LaunchedEffect(returning) {
+        if (returning) {
+            androidx.compose.animation.core.animate(pull, 0f, animationSpec = tween(160)) { value, _ -> pull = value }
+            returning = false
+        }
+    }
+    val pullToDismiss = Modifier.pointerInput(Unit) {
+        val threshold = 96.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (zoom != 1f || returning || pager.isScrollInProgress) return@awaitEachGesture
+            val slop = viewConfiguration.touchSlop
+            var dragging = false
+            var released = false
+            while (true) {
+                val change = awaitPointerEvent().changes.singleOrNull() ?: break
+                if (change.id != down.id || change.isConsumed || zoom != 1f) break
+                if (!change.pressed) {
+                    released = true
+                    break
+                }
+                val delta = change.position - down.position
+                if (!dragging) {
+                    if (delta.getDistance() <= slop) continue
+                    // Leave horizontal swipes to the pager and multi-touch to transformable.
+                    if (delta.y <= kotlin.math.abs(delta.x)) break
+                    dragging = true
+                }
+                change.consume()
+                pull = (delta.y - slop).coerceAtLeast(0f)
+            }
+            if (released && pull >= threshold) dismiss() else if (pull > 0f) returning = true
+        }
+    }
+    Box(modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(pager, Modifier.fillMaxSize().then(pullToDismiss).graphicsLayer { translationY = pull },
+            userScrollEnabled = zoom == 1f, beyondViewportPageCount = 1) { i ->
             val cur = i == pager.currentPage
             val rawShot = shots[i]
             val proxiedShot = remember(rawShot) { optimizedImageUrl(rawShot, null, 1600) }
@@ -1001,6 +1065,9 @@ fun Lightbox(shots: List<String>, start: Int, onClose: () -> Unit) = Dialog(onCl
                 contentScale = ContentScale.Fit, onError = { if (!useRawShot && proxiedShot != rawShot) useRawShot = true })
         }
         val chrome = IconButtonDefaults.filledTonalIconButtonColors(Color.White.copy(.14f), Color.White)
+        FilledTonalIconButton(dismiss, Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(12.dp), colors = chrome) {
+            Icon(Sym.ArrowBack, stringResource(R.string.xtra_back))
+        }
         if (n > 1 && zoom == 1f) {
             FilledTonalIconButton({ scope.launch { pager.animateScrollToPage((pager.currentPage - 1 + n) % n) } }, Modifier.align(Alignment.CenterStart).padding(12.dp), colors = chrome) { Icon(Sym.ChevronLeft, stringResource(R.string.detail_previous)) }
             FilledTonalIconButton({ scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % n) } }, Modifier.align(Alignment.CenterEnd).padding(12.dp), colors = chrome) { Icon(Sym.ChevronRight, stringResource(R.string.detail_next)) }
