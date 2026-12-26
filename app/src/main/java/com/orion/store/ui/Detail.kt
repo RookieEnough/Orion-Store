@@ -10,6 +10,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -974,21 +975,23 @@ fun IconBox(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.primary) 
 
 @Composable
 fun Lightbox(shots: List<String>, start: Int, onClose: () -> Unit) {
+    val calm = LocalS.current.calm
     var closing by remember { mutableStateOf(false) }
     val dismiss = { closing = true }
     Dialog(dismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val progress = remember { Animatable(0f) }
-        LaunchedEffect(closing) {
+        val progress = remember(calm) { Animatable(if (calm) 1f else 0f) }
+        LaunchedEffect(closing, calm) {
             // Run the same timeline backwards, even if Back interrupts the entrance.
-            val duration = if (closing) (220 * progress.value).toInt() else 220
-            progress.animateTo(if (closing) 0f else 1f, tween(duration, easing = LinearEasing))
+            if (!calm) {
+                val distance = if (closing) progress.value else 1f - progress.value
+                progress.animateTo(if (closing) 0f else 1f, tween((220 * distance).toInt(), easing = LinearEasing))
+            }
             if (closing) onClose()
         }
         LightboxContent(shots, start, dismiss, Modifier.graphicsLayer {
             val fraction = FastOutSlowInEasing.transform(progress.value)
             alpha = fraction
-            scaleX = .85f + .15f * fraction
-            scaleY = scaleX
+            scaleX = .85f + .15f * fraction; scaleY = scaleX
         })
     }
 }
@@ -1016,11 +1019,11 @@ private fun LightboxContent(shots: List<String>, start: Int, dismiss: () -> Unit
         if (firstPage) firstPage = false else vm.sound(SoundEvent.SCREENSHOT_SCROLL)
     }
     val tf = rememberTransformableState { z, p, _ -> zoom = (zoom * z).coerceIn(1f, 4f); pan = if (zoom > 1f) pan + p else Offset.Zero }
-    var pull by remember { mutableFloatStateOf(0f) }
-    var returning by remember { mutableStateOf(false) }
-    LaunchedEffect(returning) {
+    val calm = LocalS.current.calm
+    var pull by remember { mutableFloatStateOf(0f) }; var returning by remember { mutableStateOf(false) }
+    LaunchedEffect(returning, calm) {
         if (returning) {
-            androidx.compose.animation.core.animate(pull, 0f, animationSpec = tween(160)) { value, _ -> pull = value }
+            if (calm) pull = 0f else animate(pull, 0f, animationSpec = tween(160)) { value, _ -> pull = value }
             returning = false
         }
     }
@@ -1065,9 +1068,7 @@ private fun LightboxContent(shots: List<String>, start: Int, dismiss: () -> Unit
                 contentScale = ContentScale.Fit, onError = { if (!useRawShot && proxiedShot != rawShot) useRawShot = true })
         }
         val chrome = IconButtonDefaults.filledTonalIconButtonColors(Color.White.copy(.14f), Color.White)
-        FilledTonalIconButton(dismiss, Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(12.dp), colors = chrome) {
-            Icon(Sym.ArrowBack, stringResource(R.string.xtra_back))
-        }
+        FilledTonalIconButton(dismiss, Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(12.dp), colors = chrome) { Icon(Sym.ArrowBack, stringResource(R.string.xtra_back)) }
         if (n > 1 && zoom == 1f) {
             FilledTonalIconButton({ scope.launch { pager.animateScrollToPage((pager.currentPage - 1 + n) % n) } }, Modifier.align(Alignment.CenterStart).padding(12.dp), colors = chrome) { Icon(Sym.ChevronLeft, stringResource(R.string.detail_previous)) }
             FilledTonalIconButton({ scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % n) } }, Modifier.align(Alignment.CenterEnd).padding(12.dp), colors = chrome) { Icon(Sym.ChevronRight, stringResource(R.string.detail_next)) }
