@@ -356,6 +356,30 @@ keyPassword=...
 
 Or open the project folder in Android Studio and run the `app` configuration on a device.
 
+### Verify an official release APK
+
+The [Build Release APK workflow](.github/workflows/build-release.yml) creates a signed build-provenance attestation for Orion's own `app-release.apk` after the release build. The attestation binds the exact APK bytes to the GitHub repository, workflow and source commit. It is stored by GitHub and also included as `app-release.apk.attestation.json` in the build artifact.
+
+For releases produced by this workflow, download both files from the same [official GitHub Release](https://github.com/RookieEnough/Orion-Store/releases). Install and authenticate a current [GitHub CLI](https://cli.github.com/). Find the release tag and its full commit SHA on GitHub (not the tip of `main` or a SHA supplied by the attestation), replace both placeholders below, then run:
+
+```bash
+RELEASE_TAG='REPLACE_WITH_RELEASE_TAG'
+RELEASE_COMMIT='FULL_RELEASE_TAG_COMMIT_SHA'
+
+gh attestation verify app-release.apk \
+  --repo RookieEnough/Orion-Store \
+  --signer-workflow RookieEnough/Orion-Store/.github/workflows/build-release.yml \
+  --source-ref "refs/tags/$RELEASE_TAG" \
+  --source-digest "$RELEASE_COMMIT" \
+  --deny-self-hosted-runners
+```
+
+This checks the attestation registered with the current repository. To check the accompanying bundle as well, run the same command with `--bundle app-release.apk.attestation.json` appended. Do not install the APK if verification fails. Older releases may not have an attestation; they are not retroactively verified by this change.
+
+The attestation complements Android's APK signature; it does not replace it, establish that the app is free of vulnerabilities, or attest third-party apps in the catalog. The release build uses private sound assets and a private signing key, so provenance alone does not imply the APK can be reproduced from the public checkout.
+
+**Publishing a release (maintainers):** Create the intended release tag at the source commit and run Build Release APK for that tag, not a branch at the same commit. Tags with the `v` prefix trigger the workflow; for other tags use manual dispatch with `gh workflow run build-release.yml --ref "$RELEASE_TAG"`. Download the `orion-store-release-apk` artifact from the successful run, extract it, and verify the APK and bundle using the tag's commit as above. Attach both exact files to the GitHub Release before publishing it. Do not rebuild, re-sign or otherwise alter the APK after attestation. Re-download the published files and verify them again to confirm that the distributed APK matches the CI build. The workflow intentionally leaves release creation and publishing in the maintainer's hands.
+
 ### Legacy web app
 
 The 1.x web app lives in [`Orion Legacy/`](Orion%20Legacy) and still builds as before:
