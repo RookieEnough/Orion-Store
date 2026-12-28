@@ -2058,7 +2058,7 @@
     <string name="logic_fail_signer_body">Another copy of %1$s on this phone is from a different maker (like Play Store or another mod), and Android won\'t put this one over it.\n\nFix: uninstall the current %1$s. Already did? A hidden copy may still be in %2$s. Remove it there too, then try again.</string>
     <string name="logic_fail_storage_body">There isn\'t enough free space to install %1$s. Delete a few things and try again.</string>
     <string name="logic_fail_storage_title">Phone storage is full</string>
-    <string name="logic_fail_verify_body">Play Protect or your phone\'s own scanner blocked %1$s. You can try again and choose Install anyway if it asks.</string>
+    <string name="logic_fail_verify_body">Play Protect or your phone\'s own scanner blocked %1$s, so it was not installed. You can try again and choose Install anyway if it asks.\n\nNo such choice? Open Play Store, tap your profile picture, then Play Protect to see its settings.</string>
     <string name="logic_fail_verify_title">Android\'s security check stopped it</string>
     <string name="logic_hidden_spots">Secure Folder, a Work profile, Dual apps or Second space</string>
     <string name="orbit_add_a_tag">Add a tag</string>

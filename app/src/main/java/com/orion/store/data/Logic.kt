@@ -1045,7 +1045,16 @@ fun installFailureText(ctx: Context, msg: String?, name: String): Pair<String, S
 fun isActionableInstallFailure(msg: String): Boolean = listOf(
     "NO_MATCHING_ABIS", "CPU_ABI", "VERSION_DOWNGRADE", "INSUFFICIENT_STORAGE", "OLDER_SDK",
     "DUPLICATE_PERMISSION", "DUPLICATE_PACKAGE", "CONFLICTING_PROVIDER", "USER_RESTRICTED",
+    "VERIFICATION_FAILURE", "VERIFICATION_TIMEOUT",
 ).any { it in msg }
+
+/** The failure behind [code], the result Android's installer screen hands back, when Play Protect or another verifier stopped the
+ *  install. Asking a second time cannot help there. Null for every other result, a cancel included. */
+fun verifierBlock(code: Int): String? = when (code) {
+    -21 -> "INSTALL_FAILED_VERIFICATION_TIMEOUT"
+    -22 -> "INSTALL_FAILED_VERIFICATION_FAILURE"
+    else -> null
+}
 // endregion
 
 fun sanitizeDownloadUrl(url: String?): String {

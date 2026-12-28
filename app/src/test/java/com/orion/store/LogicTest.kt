@@ -908,6 +908,11 @@ class LogicTest {
         assertTrue(isActionableInstallFailure("INSTALL_FAILED_INSUFFICIENT_STORAGE"))
         assertFalse(isActionableInstallFailure("INSTALL_FAILED_ABORTED: User rejected permissions"))
         assertFalse(isActionableInstallFailure("INSTALL_CANCELED"))
+        // Issue #398: a Play Protect block passed for a cancelled install, so nothing was shown.
+        assertTrue(isActionableInstallFailure("INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed for file"))
+        assertTrue(isActionableInstallFailure("INSTALL_FAILED_VERIFICATION_TIMEOUT"))
+        assertNull(verifierBlock(0))
+        assertNull(verifierBlock(-115))
     }
 
     @Test fun variantLabels() {

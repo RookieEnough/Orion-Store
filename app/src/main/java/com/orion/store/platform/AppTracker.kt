@@ -83,6 +83,8 @@ object ResultHost {
 
 private const val APK_MIME = "application/vnd.android.package-archive"
 private const val SHIZUKU_CODE = 7302
+/** Intent.EXTRA_INSTALL_RESULT, which the SDK hides: the PackageManager code of a finished install. */
+private const val EXTRA_INSTALL_RESULT = "android.intent.extra.INSTALL_RESULT"
 private val DANGEROUS = setOf(
     "android.permission.CAMERA", "android.permission.RECORD_AUDIO", "android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION",
     "android.permission.READ_CONTACTS", "android.permission.WRITE_CONTACTS", "android.permission.READ_SMS", "android.permission.SEND_SMS", "android.permission.RECEIVE_SMS",
@@ -253,6 +255,8 @@ class AppTracker(val ctx: Context) {
         val elapsed = android.os.SystemClock.elapsedRealtime() - t0
         val launched = data?.hasExtra("host_err") != true
         if (code == Activity.RESULT_OK) return
+        // Blocked by Play Protect: the session below would only show the same prompt again and be blocked again (#398)
+        com.orion.store.data.verifierBlock(data?.getIntExtra(EXTRA_INSTALL_RESULT, 0) ?: 0)?.let { throw NativeError(it) }
         // Android 8 / OEM installers (e.g. EMUI) sometimes reject ACTION_VIEW for FileProvider APKs; fall back to a PackageInstaller session
         if (!launched || code != Activity.RESULT_CANCELED || elapsed < 350L) {
             val (status, msg) = SessionInstall.commit(ctx, parts, archivePackage(parts[0]), ask = true)
