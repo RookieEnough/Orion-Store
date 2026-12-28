@@ -154,8 +154,12 @@ object AutoUpdate {
         if (url == "#" || !url.startsWith("http")) return result(false, ctx.getString(R.string.autoupdate_no_direct_apk_download_for_this))
         val name = apkFileName(app, version, raw)
         val f = Downloads.file(name) ?: return result(false, ctx.getString(R.string.autoupdate_invalid_file_name))
-        val dlMeta = DownloadTargetMeta(app.id, version, target.releaseDate, target.variantKey, target.assetSize)
-        if (!f.exists() || f.length() == 0L) {
+        val needsDownload = !f.exists() || f.length() == 0L
+        // A file that is already here keeps the time it was really downloaded
+        val downloadedAt = if (needsDownload) System.currentTimeMillis()
+            else Store.data.value.downloadTargets[app.id]?.takeIf { it.expectedVersionName == version && it.variantKey == target.variantKey }?.downloadedAtMs ?: 0L
+        val dlMeta = DownloadTargetMeta(app.id, version, target.releaseDate, target.variantKey, target.assetSize, downloadedAt)
+        if (needsDownload) {
             Store.data.update { it.copy(downloadTargets = it.downloadTargets + (app.id to dlMeta)) }
             runCatching { Downloads.start(url, name) }.onFailure { return result(false, ctx.getString(R.string.autoupdate_download_could_not_start)) }
             Downloads.state.first { it[name]?.queued != true }
@@ -201,6 +205,7 @@ object AutoUpdate {
             previousLastUpdateTime = if (preInfo.installed) preInfo.lastUpdateTime else 0L,
             startedAtMs = now,
             isSilent = true,
+            downloadedAtMs = downloadedAt,
         )
         Store.data.update { it.withPendingBuildInstall(pending) }
         Store.data.save()

@@ -1294,8 +1294,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return inspectUrl(refreshed)
         }
         if (app.id.startsWith("shizu:") || app.id.startsWith("magisk:") || appRepo(app) == null) return null
-        val resolved = resolveReleases(app, allowUpstream = !s.stableOnly) ?: return null
-        applyResolved(mapOf(resolved.id to resolved), fromUpstream = !s.stableOnly)
+        if (s.stableOnly) return resolveNow(app)?.let(::inspectUrl)
+        val resolved = resolveReleases(app, allowUpstream = true) ?: return null
+        applyResolved(mapOf(resolved.id to resolved), fromUpstream = true)
         return inspectUrl(resolved)
     }
 
@@ -1340,10 +1341,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * Fetch one app's repository release history from tier 3 (and upstream when requested or when the shard lacks releases)
      * and run it through [CatalogProcessor.processItem], keeping all version / architecture / stream logic in one place.
      */
-    private suspend fun resolveReleases(app: AppItem, allowUpstream: Boolean = false): AppItem? {
+    private suspend fun resolveReleases(app: AppItem, allowUpstream: Boolean = false, forceUpstream: Boolean = false): AppItem? {
         val repoPath = appRepo(app)?.repoPath ?: return null
         val shardReleases = runCatching { repo.releasesFor(repoPath) }.getOrDefault(emptyList())
-        val checkUpstream = allowUpstream && (!s.stableOnly || shardReleases.isEmpty() || refreshing) && app.id !in libraryUpstreamResolved
+        val checkUpstream = forceUpstream || allowUpstream && (!s.stableOnly || shardReleases.isEmpty() || refreshing) && app.id !in libraryUpstreamResolved
         val (upstreamOk, releases) = if (checkUpstream) fetchLibraryUpstreamIfNeeded(app, shardReleases) else (false to shardReleases)
         if (releases.isEmpty()) return null
         val keyed = (CatalogProcessor.mirrorKeys(app) + repoPath.lowercase()).distinct().associateWith { releases }
@@ -1352,6 +1353,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val finalItem = if (upstreamOk) resolved else CatalogProcessor.preserveFresherStreams(resolved, findAnyApp(app.id))
         resolvedInSession += finalItem.id
         return finalItem
+    }
+
+    /** Resolves and applies one app the user just opened or asked to download. The catalog answers when it lists the app; when it
+     *  does not, the repository host is asked directly, or the page would claim there is no link for an app that is there (#417). */
+    private suspend fun resolveNow(app: AppItem): AppItem? {
+        val path = appRepo(app)?.repoPath ?: return null
+        val live = (app.availableVersions.isEmpty() || app.id !in libraryUpstreamResolved) && run {
+            val shard = runCatching { repo.releasesFor(path) }.getOrDefault(emptyList())
+            withContext(Dispatchers.Default) { !CatalogProcessor.listsApp(app, shard) }
+        }
+        val resolved = resolveReleases(app, forceUpstream = live) ?: return null
+        applyResolved(mapOf(resolved.id to resolved), fromUpstream = live && app.id in libraryUpstreamResolved)
+        return resolved
     }
 
     /** Merges freshly resolved apps back into the visible state without allowing shard-only passes to downgrade upstream pre-releases. Returns true if state changed. */
@@ -1627,10 +1641,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (url == null && !Orbit.owns(app.id) && app.downloadUrl == "#" && app.availableVersions.isEmpty() && !app.id.startsWith("shizu:") && !app.id.startsWith("magisk:") && appRepo(app) != null) {
             if (!initializing.add(app.id)) return
             viewModelScope.launch {
-                val resolved = resolveReleases(app)
+                val resolved = resolveNow(app)
                 initializing.remove(app.id)
                 if (resolved == null) { if (!auto) toast(ctx.getString(R.string.vm_no_downloadable_release, app.name)); return@launch }
-                applyResolved(mapOf(resolved.id to resolved))
                 download(resolved, null, auto, allowMobile)
             }
             return
@@ -1693,6 +1706,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     targetReleaseDate = resolvedTarget.releaseDate,
                     variantKey = resolvedTarget.variantKey,
                     expectedApkSize = resolvedTarget.assetSize,
+                    downloadedAtMs = now(),
                 )
                 // Record the active download and target metadata before starting IO so retries carry it intact without starting any TTL clock.
                 upd { it.startDownload(app.id, file, file, targetMeta) }
@@ -1784,6 +1798,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             previousLastUpdateTime = if (preInfo.installed) preInfo.lastUpdateTime else 0L,
             startedAtMs = now(),
             isSilent = isSilent,
+            downloadedAtMs = dlMeta?.downloadedAtMs ?: 0L,
         )
     }
 
@@ -2676,9 +2691,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 var didChange = false
                 if (current.availableVersions.isEmpty() || current.id !in resolvedInSession) {
-                    resolveReleases(current, allowUpstream = false)?.let { quick ->
-                        if (applyResolved(mapOf(quick.id to quick))) didChange = true
-                    }
+                    val before = findAnyApp(current.id)
+                    resolveNow(current)
+                    if (findAnyApp(current.id) != before) didChange = true
                 }
                 val latestCur = findAnyApp(current.id) ?: selectedApp?.takeIf { it.id == current.id } ?: current
                 if (!s.stableOnly && current.id !in libraryUpstreamResolved) {

@@ -69,6 +69,8 @@ fun previousMonthKey(monthKey: String): String? {
     val sourceAppId: String = "",
     val variantKey: String = "",
     val apkSize: Long = 0L,
+    /** When Orion started downloading this build. A file uploaded before that is the one that was downloaded, never a newer rebuild. */
+    val downloadedAtMs: Long = 0L,
 )
 @Serializable data class PendingBuildInstall(
     val packageName: String,
@@ -80,6 +82,7 @@ fun previousMonthKey(monthKey: String): String? {
     val previousLastUpdateTime: Long = 0L,
     val startedAtMs: Long = 0L,
     val isSilent: Boolean = false,
+    val downloadedAtMs: Long = 0L,
 )
 @Serializable data class DownloadTargetMeta(
     val appId: String,
@@ -87,6 +90,7 @@ fun previousMonthKey(monthKey: String): String? {
     val targetReleaseDate: String = "",
     val variantKey: String = "",
     val expectedApkSize: Long = 0L,
+    val downloadedAtMs: Long = 0L,
 )
 @Serializable data class IgnoredUpdate(val type: String, val timestamp: Long? = null, val version: String? = null)
 @Serializable data class UserProfile(val name: String, val avatarId: String? = null, val avatarUrl: String? = null, val createdAt: Long = 0)
@@ -535,7 +539,7 @@ val MAX_DOWNLOADS = 1..10
     }
     fun resetRebuildTracking(): Settings = copy(
         installedBuilds = installedBuilds.mapValues { (_, b) ->
-            b.copy(releaseDate = "", lastUpdateTime = 0L, sourceAppId = "", variantKey = "", apkSize = 0L)
+            b.copy(releaseDate = "", lastUpdateTime = 0L, sourceAppId = "", variantKey = "", apkSize = 0L, downloadedAtMs = 0L)
         },
         storedRebuildTrackingVersion = CURRENT_REBUILD_TRACKING_VERSION,
     )

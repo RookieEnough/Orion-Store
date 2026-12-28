@@ -571,6 +571,7 @@ fun reconcileInstalledBuild(
                     sourceAppId = matched.appId,
                     variantKey = matched.variantKey,
                     apkSize = freshApkSize,
+                    downloadedAtMs = matched.downloadedAtMs,
                 ),
                 matchedPending = true,
                 ownerAppId = matched.appId,
@@ -784,6 +785,10 @@ fun hasAvailableUpdate(
         // rebuild from the same one, and guessing from APK size or install time reported rebuilds that were not there. An
         // unknown build therefore counts as up to date; installing it once through Orion starts the comparison working.
         if (recordedMs <= 0L) return false
+        // A rolling release serves its newest file under one link, while the date recorded with the download may come from
+        // a catalog copy that had not caught up yet. An upload older than the download is the file already on the phone, so
+        // the live check must not offer it again (#417).
+        if (ownedOrLegacy && build.downloadedAtMs > 0L && remoteMs <= build.downloadedAtMs) return false
         // A rebuild re-upload moves only the file's upload date. When the served option carries a
         // variant with the exact byte size of the build on the phone, it is the same build, and
         // the newer date alone is not an update (the Morphe rebuild treadmill). A verified install

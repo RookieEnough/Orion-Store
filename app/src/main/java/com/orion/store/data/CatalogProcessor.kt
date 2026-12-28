@@ -625,6 +625,14 @@ object CatalogProcessor {
     fun productTvWords(name: String): String =
         name.split(Regex("[^A-Za-z0-9]+")).filter { it.length > 2 && it.contains("tv", ignoreCase = true) }.joinToString(" ")
 
+    /** False when [releases] holds nothing for [app]. The catalog keeps a limited number of releases per repository, so in a
+     *  repository shared by many apps (community-builds) most of them are missing from it although the host still serves them. */
+    fun listsApp(app: AppItem, releases: List<Release>): Boolean {
+        if (releases.isEmpty()) return false
+        val bare = app.copy(availableVersions = emptyList())
+        return processItem(bare, mirrorKeys(app).associateWith { releases }).availableVersions.isNotEmpty()
+    }
+
     fun processItem(app: AppItem, mirror: Map<String, List<Release>>): AppItem {
         val url = app.repoUrl.orEmpty()
         val gh = !app.githubRepo.isNullOrEmpty() || "github.com" in url
