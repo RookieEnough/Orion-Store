@@ -1083,6 +1083,23 @@ class LogicTest {
         assertEquals(listOf("c", "b", "a"), CatalogProcessor.search("", "All", SortOption.NEWEST, list).map { it.id })
     }
 
+    @Test fun searchFindsEveryWordOfTheQueryInAnyOrder() {
+        val a = AppItem(id = "battery-tool", name = "Cell Watch", description = "Shows the battery level of your Bluetooth devices")
+        val b = AppItem(id = "notes", name = "Notes", description = "Plain notes, no Bluetooth")
+        val c = AppItem(id = "bluetooth-battery", name = "Bluetooth Battery", description = "Battery of earbuds")
+        val list = listOf(a, b, c)
+        fun ids(q: String) = CatalogProcessor.search(q, "All", SortOption.HOME, list).map { it.id }
+        // The words are not side by side in the description of a, which the old phrase search missed
+        assertEquals(listOf("bluetooth-battery", "battery-tool"), ids("bluetooth battery"))
+        assertEquals(listOf("bluetooth-battery", "battery-tool"), ids("battery bluetooth"))
+        assertEquals(listOf("bluetooth-battery", "battery-tool"), ids("  BLUETOOTH   battery "))
+        // A word that no app has leaves nothing, and one word behaves as before
+        assertEquals(emptyList<String>(), ids("bluetooth keyboard"))
+        assertEquals(listOf("bluetooth-battery", "battery-tool", "notes"), ids("bluetooth"))
+        assertEquals(listOf("notes"), ids("notes"))
+        assertEquals(3, ids("").size)
+    }
+
     @Test fun preReleaseStreams() {
         val storeApp = AppItem(
             id = "demo",
