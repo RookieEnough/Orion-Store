@@ -2836,7 +2836,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val u = url.toUri()
         if (u.scheme == "orionstore" || u.scheme == "obtainium") { deepLink(u); return }
         // Obtainium redirect wrappers carry an explicit Orbit import target and do not need the catalog loaded first (#418).
-        if (listOf("obtainium://app/", "obtainium://add/", "obtainium%3a%2f%2fapp%2f", "obtainium%3a%2f%2fadd%2f").any { url.contains(it, ignoreCase = true) }) {
+        if (Orbit.carriesObtainiumLink(url)) {
             Orbit.parseImport(url, now()).takeIf { it.isNotEmpty() }?.let { orbitIncoming = it; tab = Tab.ORBIT; return }
         }
         whenLoaded {

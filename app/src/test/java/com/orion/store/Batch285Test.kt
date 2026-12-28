@@ -713,4 +713,14 @@ class Batch285Test {
         assertTrue(names.all { it.startsWith("orion_wrapped_2026-11_") || it.startsWith("orion_wrapped_2026-12_") || it.startsWith("orion_wrapped_2027-01_") })
         assertTrue(names.all { it.endsWith(".png") })
     }
+
+    @Test fun obtainiumAddLinksOpenInOrion() {
+        // Issue #418: the manifest listed obtainium://app only, so an add link never reached Orion.
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        listOf("obtainium://add/https://github.com/a/b", "obtainium://add?url=https://github.com/a/b", "obtainium://app/%7B%7D", "obtainium://apps/%5B%5D").forEach { link ->
+            val open = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link)).addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+            val hits = ctx.packageManager.queryIntentActivities(open, 0).map { it.activityInfo.packageName }
+            assertTrue(link, ctx.packageName in hits)
+        }
+    }
 }
