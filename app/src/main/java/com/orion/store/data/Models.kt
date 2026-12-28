@@ -122,6 +122,7 @@ val STREAMS = listOf("Stable", "Beta", "Alpha", "Nightly")
     val storefrontModules: List<ModuleConfig>? = null,
     /** Orion's own beta channel, published as GitHub pre-releases: same package, same signature, opt-in only. */
     val storeBeta: StoreBetaConfig? = null,
+    val changelog: String? = null,
     val enableRebuildDateCheck: Boolean = true,
 )
 
@@ -131,6 +132,7 @@ val STREAMS = listOf("Stable", "Beta", "Alpha", "Nightly")
     val latestVersion: String = "",
     val downloadUrl: String = "",
     val notesUrl: String? = null,
+    val changelog: String? = null,
 )
 
 @Serializable data class LeaderboardEntry(val username: String = "", val xp: Long = 0, val level: Int = 0, val title: String = "", val `class`: String = "Hybrid", val avatar_url: String = "", val rank: Int? = null)

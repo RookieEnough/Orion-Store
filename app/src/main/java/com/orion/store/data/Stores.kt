@@ -112,6 +112,8 @@ val MAX_DOWNLOADS = 1..10
     val customPalettes: List<CustomPalette> = emptyList(),
     val storeLayout: String = "modern",
     val isOled: Boolean = false,
+    /** Which dark theme ("dark", "dusk", "oled") applies when [theme] is "system" and Android is in dark mode. */
+    val systemDarkTheme: String = "dark",
     val materialYouEnabled: Boolean = false,
     val hiddenTabs: List<String> = emptyList(),
     val virusTotalApiKey: String = "",
@@ -119,6 +121,8 @@ val MAX_DOWNLOADS = 1..10
     val postponedStoreUpdateUntil: Long = 0L,
     val postponedStoreUpdateFromVersion: String = "",
     val autoUpdateEnabled: Boolean = false,
+    /** Which apps auto-update covers: "library" (My Apps only), "orbit" (Orbit only), or "both". */
+    val autoUpdateScope: String = "both",
     /** With auto-update on, the background job also installs what it downloads, even while Orion is closed. */
     val autoInstall: Boolean = false,
     /** Background update results not yet shown; the next app start reports them, then clears the list. */
@@ -232,6 +236,9 @@ val MAX_DOWNLOADS = 1..10
     /** Which listing an app was installed from, keyed by normalized package: `shizu:…` for a Relay install, the catalog id
      *  otherwise. Stored so the decision never has to be re-derived (and re-guessed) after the fact. */
     val installProvenance: Map<String, String> = emptyMap(),
+    /** Catalog apps handed off to Orbit: Orbit entry id to catalog id. The sync leaves the install with the Orbit entry, and
+     *  removing that entry gives it back to the catalog one. */
+    val orbitHandOffs: Map<String, String> = emptyMap(),
     /** Which release wrote the on-disk caches; a mismatch drops them once (see CacheJanitor). */
     val cacheFormat: Int = 0,
     val storedRebuildTrackingVersion: Int = 0,
@@ -317,14 +324,28 @@ val MAX_DOWNLOADS = 1..10
     val defaultDock: Int = 1,
     val dock1Tabs: List<String> = emptyList(),
     val dock2Tabs: List<String> = emptyList(),
-    /** How the two docks are drawn: stacked puts the parked dock behind the front one, lat shows only the front dock. */
+    /** How the two docks are drawn: stacked puts the parked dock behind the front one, flat shows only the front dock. */
     val dockStyle: String = "stacked",
+    /** Optional single circle shortcut after the dock ("none", "search", "submit", "downloads", "orbit_add", "settings", "profile"). */
+    val dockAction: String = "none",
+    /** Optional Back arrow icon in the top bar of app detail pages. System/gesture back always works either way. */
+    val showDetailBackArrow: Boolean = false,
 ) {
     companion object {
         val DEFAULT_DOCK1_TABS = listOf("android", "pc", "tv", "about")
         val DEFAULT_DOCK2_TABS = listOf("orbit", "myapps", "shizu", "magisk")
         val CONFIGURABLE_DOCK_TABS = listOf("android", "pc", "tv", "orbit", "shizu", "magisk", "myapps")
+        val SYSTEM_DARK_THEMES = listOf("dark", "dusk", "oled")
+        val AUTO_UPDATE_SCOPES = listOf("both", "library", "orbit")
+        val DOCK_ACTIONS = listOf("none", "search", "submit", "downloads", "orbit_add", "settings", "profile")
     }
+    fun effectiveTheme(systemDark: Boolean): String = when {
+        theme == "system" && !isOled -> if (systemDark) systemDarkTheme.takeIf { it in SYSTEM_DARK_THEMES } ?: "dark" else "light"
+        isOled -> "oled"
+        else -> theme
+    }
+    fun effectiveOled(systemDark: Boolean): Boolean = effectiveTheme(systemDark) == "oled"
+    fun withDockAction(id: String): Settings = copy(dockAction = if (id in DOCK_ACTIONS) id else "none")
     fun toggleHiddenTab(tab: String): Settings {
         val k = tab.lowercase()
         if (k == "about") return this

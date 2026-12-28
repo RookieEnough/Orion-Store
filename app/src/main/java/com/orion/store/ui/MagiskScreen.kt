@@ -279,6 +279,12 @@ private fun MagiskListRow(
     var menu by remember { mutableStateOf(false) }
     val metaLine = if (installedInfo != null) stringResource(R.string.relay_installed_v, installedInfo.version.removePrefix("v"))
     else listOfNotNull(m.author.ifBlank { null }, m.version.ifBlank { null }?.let { "v${it.removePrefix("v")}" }, item.size.ifBlank { null }).joinToString(" · ").ifBlank { m.id }
+    val compat = remember(m, Build.VERSION.SDK_INT, Device.isTv) { magiskCompatibility(m, Build.VERSION.SDK_INT, Device.isTv) }
+    val (compatLabelRes, compatColor) = when (compat.status) {
+        MagiskCompat.COMPATIBLE -> R.string.magisk_compat_compatible to Safe
+        MagiskCompat.UNSUPPORTED -> R.string.magisk_compat_unsupported to cs.error
+        MagiskCompat.UNKNOWN -> R.string.magisk_compat_unknown to cs.onSurfaceVariant
+    }
     val desc = m.description.trim()
     val hasDesc = !compact && desc.isNotBlank()
     SegmentedListItem(
@@ -289,12 +295,27 @@ private fun MagiskListRow(
         leadingContent = { AppIcon(item, if (compact) 44.dp else 52.dp, state = true) },
         overlineContent = if (hasDesc) ({ Text(metaLine, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (installedInfo != null) cs.primary else cs.onSurfaceVariant) }) else null,
         supportingContent = {
-            Text(
-                if (hasDesc) desc else metaLine,
-                maxLines = if (hasDesc) 2 else 1,
-                overflow = TextOverflow.Ellipsis,
-                color = if (!hasDesc && installedInfo != null) cs.primary else cs.onSurfaceVariant,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    if (hasDesc) desc else metaLine,
+                    maxLines = if (hasDesc) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (!hasDesc && installedInfo != null) cs.primary else cs.onSurfaceVariant,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(
+                        when (compat.status) {
+                            MagiskCompat.COMPATIBLE -> Sym.CheckCircle
+                            MagiskCompat.UNSUPPORTED -> Sym.Block
+                            MagiskCompat.UNKNOWN -> Sym.HelpOutline
+                        },
+                        null,
+                        Modifier.size(13.dp),
+                        tint = compatColor,
+                    )
+                    Text(stringResource(compatLabelRes), style = MaterialTheme.typography.labelSmall, color = compatColor, maxLines = 1)
+                }
+            }
         },
         trailingContent = {
             Box {

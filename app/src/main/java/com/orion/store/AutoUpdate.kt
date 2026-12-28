@@ -101,7 +101,7 @@ object AutoUpdate {
         }
         val (rawArch, abis) = tracker.deviceArch()
         val evalSettings = sNow.copy(installedVersions = live, installSources = liveSources, resolvedPackageNames = liveResolved)
-        val todo = availableUpdates(apps, evalSettings, now, detailedPkgs, rawArch, abis)
+        val todo = filterAutoUpdateApps(availableUpdates(apps, evalSettings, now, detailedPkgs, rawArch, abis), sNow.autoUpdateScope)
             .filter { it.installsHere() && it.id !in sNow.autoSkip && it.id !in Store.data.value.activeDownloads && (liveResolved[it.id] ?: it.packageName) != ctx.packageName }
         val log = mutableListOf<AutoResult>()
         for (app in todo) {

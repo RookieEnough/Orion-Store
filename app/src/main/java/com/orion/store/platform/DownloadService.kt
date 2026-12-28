@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.orion.store.data.HostTokens
 import com.orion.store.data.OrbitApp
 import com.orion.store.data.OrbitSource
@@ -48,9 +49,15 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLongArray
 
 enum class DlStatus { RUNNING, SUCCESSFUL, FAILED }
-data class Dl(val fileName: String, val progress: Int = 0, val status: DlStatus = DlStatus.RUNNING,
+data class Dl(
+    val fileName: String,
+    val progress: Int = 0,
+    val status: DlStatus = DlStatus.RUNNING,
     /** Started, but still waiting for a free download slot. */
-    val queued: Boolean = false)
+    val queued: Boolean = false,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+)
 
 /** Download engine ported from AppTrackerPlugin.DownloadTask: Range resume, 3 retries, html/4xx fail fast, .tmp then rename.
  *  Big files from servers that take ranges come down over [PARTS] connections at once: CDNs like GitHub's cap speed per connection. */
@@ -183,6 +190,31 @@ object Downloads {
         url.substringAfter('#', "").takeIf { it.startsWith("http") }?.let { b.header("Referer", it) }
     }
 
+    /** Probes a download URL for its byte size via HEAD, falling back to a 1-byte Range request. */
+    suspend fun probeSize(url: String): Long? = withContext(Dispatchers.IO) {
+        if (!url.startsWith("http", ignoreCase = true)) return@withContext null
+        runCatching {
+            client.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
+                .newCall(req(url).head().build()).execute().use { r ->
+                    if (r.code in 200..299) {
+                        r.header("Content-Length")?.toLongOrNull()?.takeIf { it > 0L }?.let { return@withContext it }
+                    }
+                }
+        }
+        runCatching {
+            client.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
+                .newCall(req(url).header("Range", "bytes=0-0").build()).execute().use { r ->
+                    if (r.code == 206) {
+                        r.header("Content-Range")?.substringAfter('/')?.toLongOrNull()?.takeIf { it > 0L }?.let { return@withContext it }
+                    }
+                    if (r.code == 200) {
+                        r.header("Content-Length")?.toLongOrNull()?.takeIf { it > 0L }?.let { return@withContext it }
+                    }
+                }
+        }
+        null
+    }
+
     /** Null when the file is small or the server can't split it: the caller falls back to one stream. */
     private suspend fun split(url: String, name: String, fin: File): R? {
         val ref = url.substringAfter('#', "")
@@ -206,7 +238,7 @@ object Downloads {
             val ticker = launch {
                 var seen = -1L; var still = 0
                 while (true) {
-                    delay(500); val now = file.done(); set(name) { it.copy(progress = (now * 100 / total).toInt()) }
+                    delay(500); val now = file.done(); set(name) { it.copy(progress = (now * 100 / total).toInt(), downloadedBytes = now, totalBytes = total) }
                     if (now == seen) { if (++still >= 30) { still = 0; stalled.set(true); calls.keys.filter { it.startsWith("$name#") }.forEach { calls.remove(it)?.cancel() } } } else { seen = now; still = 0 }
                 }
             }
@@ -274,7 +306,7 @@ object Downloads {
                         val n = inp.read(buf); if (n < 0) break
                         out.write(buf, 0, n); dl += n
                         val now = System.currentTimeMillis()
-                        if (now - last > 500) { last = now; val p = if (total > 0) (dl * 100 / total).toInt().coerceIn(0, 100) else -1; set(name) { it.copy(progress = p) } }
+                        if (now - last > 500) { last = now; val p = if (total > 0) (dl * 100 / total).toInt().coerceIn(0, 100) else -1; set(name) { it.copy(progress = p, downloadedBytes = dl, totalBytes = if (total > 0) total else 0L) } }
                     }
                 }
                 out.fd.sync()

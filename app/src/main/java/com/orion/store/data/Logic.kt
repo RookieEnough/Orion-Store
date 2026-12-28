@@ -174,6 +174,13 @@ private fun readVersionSpec(v: String): ParsedVersion? {
     val body = rest.trimStart('-', '_', '.', ' ').lowercase()
     if (body.isEmpty()) return ParsedVersion(core, 4, 0, "", emptyList())
 
+    // Any 7..40 char hex git commit hash (e.g. "a1b2c3d", "b3f8901", "c402281") is a Tier 3 identity
+    // suffix, never an alpha/beta prerelease ("a" + "1" + "b2c3d").
+    if (GIT_HASH.matches(body)) {
+        val segs = OPAQUE_SEG_SPLIT.findAll(body).map { it.value.lowercase() }.toList()
+        return ParsedVersion(core, 3, 0, segs.firstOrNull { it.first().isLetter() }.orEmpty(), emptyList(), segs)
+    }
+
     val kwMatch = Regex("""^([a-z]+)(?:[-_.]?(\d+(?:\.\d+)*))?(.*)$""").matchEntire(body)
     if (kwMatch != null) {
         val word = kwMatch.groupValues[1]
@@ -210,6 +217,30 @@ private fun readVersionSpec(v: String): ParsedVersion? {
 
 private val COUNTER_TOKEN = Regex("""^[a-z]{1,2}\d+$""")
 
+/** A git commit hash: 7 to 40 hex characters holding both a letter and a digit. Git never shortens one below 7 by default. */
+private val GIT_HASH = Regex("""^(?=.*[a-f])(?=.*\d)[0-9a-f]{7,40}$""")
+private val GIT_HASH_SUFFIX = Regex("""[-_.]([0-9a-f]{7,40})$""", RegexOption.IGNORE_CASE)
+
+/** Extracts a trailing git commit hash (7..40 hex chars with both a letter and a digit) from a version, tag, or filename stem. */
+internal fun extractGitHash(raw: String?): String? {
+    val s = raw?.trim().orEmpty()
+    val m = GIT_HASH_SUFFIX.find(s) ?: return null
+    val tok = m.groupValues[1].lowercase()
+    return tok.takeIf { GIT_HASH.matches(it) }
+}
+
+/** True when [app] publishes more than one distinct release tag on the same stream and parsed version (e.g. `v1.0-release.2` and `v1.0-release.3`). */
+private fun hasDistinctReleaseRevision(app: AppItem, offerOpt: VersionOption?): Boolean {
+    if (offerOpt == null) return false
+    val tag = offerOpt.tag.trim()
+    if (tag.isEmpty()) return false
+    return app.availableVersions.any {
+        it.type == offerOpt.type && it.tag.isNotBlank() &&
+            !it.tag.equals(tag, ignoreCase = true) &&
+            compareVersions(it.version, offerOpt.version) == 0
+    }
+}
+
 /** True when a Tier 3 opaque tag identifies the same build as the bare release instead of ordering
  *  against it. Apps bake all kinds of identity into a versionName: a git hash ("13.4.6-71ffa46"),
  *  a release codename ("3.7.5-Saffron", "3.7.5 Saffron"), a codename phrase
@@ -221,6 +252,8 @@ private val COUNTER_TOKEN = Regex("""^[a-z]{1,2}\d+$""")
 private fun isIdentitySuffix(p: ParsedVersion): Boolean {
     if (p.tier != 3 || p.opaque.isEmpty()) return false
     val joined = p.opaque.joinToString("")
+    // Checked before the counter shape: some hashes happen to be one letter and then only digits ("c402281", #399).
+    if (GIT_HASH.matches(joined)) return true
     // A hash or hash-like build id is one unbroken run of letters and digits, at least 6 long,
     // with both present ("71ffa46", "t6cac91817"). The tokenizer splits digit and letter runs
     // apart, so this is judged on the joined suffix, never per token, and counter tags are out.
@@ -260,6 +293,8 @@ private fun compareParsedVersions(a: ParsedVersion, b: ParsedVersion): Int {
     if (a.tier != b.tier) return a.tier.compareTo(b.tier)
     if (a.subRank != b.subRank) return a.subRank.compareTo(b.subRank)
     if (a.tier == 3 && (a.opaque.isNotEmpty() || b.opaque.isNotEmpty())) {
+        // Two git commit hashes never carry alphabetical order: date/revision decides whether one is newer.
+        if (GIT_HASH.matches(a.opaque.joinToString("")) && GIT_HASH.matches(b.opaque.joinToString(""))) return 0
         for (i in 0 until maxOf(a.opaque.size, b.opaque.size)) {
             val s1 = a.opaque.getOrNull(i) ?: return -1
             val s2 = b.opaque.getOrNull(i) ?: return 1
@@ -774,21 +809,33 @@ fun hasAvailableUpdate(
     val sameAsInstalled = isComparableVersion(offerCmp) && isComparableVersion(installed) && compareVersions(offerCmp, installed) == 0
     if (sameVersion || sameAsInstalled) {
         if (!enableRebuildDateCheck) return false
-        if (!isPatchedBuildApp(app)) return false
+        val patched = isPatchedBuildApp(app)
+        val installedHash = extractGitHash(installed)
+        val offerHash = extractGitHash(offerOpt?.version)
+            ?: extractGitHash(offerOpt?.tag)
+            ?: target.variant?.name?.substringBeforeLast('.')?.let(::extractGitHash)
+        if (installedHash != null && offerHash != null && installedHash.equals(offerHash, ignoreCase = true)) return false
+        val separateRevisions = hasDistinctReleaseRevision(app, offerOpt)
+        val commitOrRevisionBuild = installedHash != null || offerHash != null || separateRevisions
+        if (!patched && !commitOrRevisionBuild) return false
         val remoteMs = parseReleaseEpochMs(target.releaseDate.ifBlank { offerOpt?.date })
         if (remoteMs <= 0L) return false
 
         val ownedOrLegacy = build != null && (build.sourceAppId.isBlank() || build.sourceAppId == app.id) &&
             (build.versionName == installed || compareVersions(build.versionName, installed) == 0)
         val recordedMs = if (ownedOrLegacy) parseReleaseEpochMs(build.releaseDate) else 0L
-        // Two dates or nothing. Without a recorded release date for the build on the phone there is no way to tell a newer
-        // rebuild from the same one, and guessing from APK size or install time reported rebuilds that were not there. An
-        // unknown build therefore counts as up to date; installing it once through Orion starts the comparison working.
-        if (recordedMs <= 0L) return false
+        // For patched rolling builds, two dates are required so unknown builds never guess.
+        // For commit-hashed or multi-revision same-version releases (e.g. release.2 -> release.3), fall back to the
+        // device install timestamp when releaseDate was not recorded yet so genuinely newer releases still surface
+        // without looping on the already-installed release.
+        val refMs = if (recordedMs > 0L) recordedMs else if (!patched && commitOrRevisionBuild) installedLastUpdateTime else 0L
+        if (refMs <= 0L) return false
         // A rolling release serves its newest file under one link, while the date recorded with the download may come from
         // a catalog copy that had not caught up yet. An upload older than the download is the file already on the phone, so
-        // the live check must not offer it again (#417).
-        if (ownedOrLegacy && build.downloadedAtMs > 0L && remoteMs <= build.downloadedAtMs) return false
+        // the live check must not offer it again (#417). Revisions with their own tag or commit have their own links, so one
+        // that was already out when an older one was downloaded is still an update.
+        val otherBuild = separateRevisions || (installedHash != null && offerHash != null)
+        if (patched && !otherBuild && ownedOrLegacy && build.downloadedAtMs > 0L && remoteMs <= build.downloadedAtMs) return false
         // A rebuild re-upload moves only the file's upload date. When the served option carries a
         // variant with the exact byte size of the build on the phone, it is the same build, and
         // the newer date alone is not an update (the Morphe rebuild treadmill). A verified install
@@ -797,7 +844,7 @@ fun hasAvailableUpdate(
         val verifiedReceipt = build != null && build.sourceAppId == app.id && build.variantKey.isNotEmpty() && build.variantKey == target.variantKey
         val recordedSize = build?.apkSize?.takeIf { it > 0L } ?: installedApkSize
         if (!verifiedReceipt && recordedSize > 0L && offerOpt?.variants?.any { it.size == recordedSize } == true) return false
-        return remoteMs > recordedMs + 60_000L
+        return remoteMs > refMs + 60_000L
     }
 
     // Update-match bridges when versions differ: manifest apkVersionCode & `_<N>` build suffix
@@ -847,14 +894,47 @@ fun otherStore(id: String, s: Settings): String? = s.installSources[id]?.takeIf 
 /** Orbit apps are ones the user added on purpose, so the other-stores filter never drops them. */
 fun isManaged(id: String, s: Settings) = s.appManage[id] ?: (Orbit.owns(id) || !(s.skipOtherStores && otherStore(id, s) != null))
 
-/** Transfers installed tracking metadata from a catalog [catalogId] to [orbitId] and marks the catalog entry unmanaged so Orbit owns updates without reinstalling. */
-fun transferCatalogOwnership(s: Settings, catalogId: String, orbitId: String): Settings = s.copy(
-    installedVersions = s.installedVersions[catalogId]?.let { s.installedVersions + (orbitId to it) } ?: s.installedVersions,
-    installedBuilds = s.installedBuilds[catalogId]?.let { s.installedBuilds + (orbitId to it) } ?: s.installedBuilds,
-    installSources = s.installSources[catalogId]?.let { s.installSources + (orbitId to it) } ?: s.installSources,
-    appStreams = s.appStreams[catalogId]?.let { s.appStreams + (orbitId to it) } ?: s.appStreams,
-    appManage = s.appManage + (catalogId to false) + (orbitId to true),
-)
+/** Hands the install of [catalogId] over to [orbitId] without reinstalling. The result is the state a fresh install from Orbit
+ *  leaves behind: the Orbit entry owns the package and the catalog entry holds no install record, so it is neither listed twice
+ *  nor parked under Not managed (#396). An entry without a [packageName] (a Magisk module) has no package to own, so there the
+ *  catalog entry is marked unmanaged instead. */
+fun transferCatalogOwnership(s: Settings, catalogId: String, orbitId: String, packageName: String? = null): Settings {
+    val streams = s.appStreams[catalogId]?.let { s.appStreams + (orbitId to it) } ?: s.appStreams
+    val handOffs = s.orbitHandOffs + (orbitId to catalogId)
+    if (normalizePackageName(packageName).isEmpty()) return s.copy(
+        installedVersions = s.installedVersions[catalogId]?.let { s.installedVersions + (orbitId to it) } ?: s.installedVersions,
+        installedBuilds = s.installedBuilds[catalogId]?.let { s.installedBuilds + (orbitId to it) } ?: s.installedBuilds,
+        installSources = s.installSources[catalogId]?.let { s.installSources + (orbitId to it) } ?: s.installSources,
+        appStreams = streams,
+        appManage = s.appManage + (catalogId to false) + (orbitId to true),
+        orbitHandOffs = handOffs,
+    )
+    return moveInstallRecord(s, catalogId, orbitId, packageName).copy(appStreams = streams, appManage = s.appManage - orbitId, orbitHandOffs = handOffs)
+}
+
+/** Undoes [transferCatalogOwnership] when the Orbit entry is removed, so the app goes back to being tracked by the catalog. Also
+ *  clears the Not managed mark that hand offs made before #396 left on the catalog entry. */
+fun restoreCatalogOwnership(s: Settings, catalogId: String, orbitId: String, packageName: String?): Settings =
+    moveInstallRecord(s, orbitId, catalogId, packageName).let {
+        it.copy(appManage = (if (it.appManage[catalogId] == false) it.appManage - catalogId else it.appManage) - orbitId, orbitHandOffs = it.orbitHandOffs - orbitId)
+    }
+
+/** Moves everything recorded about an install from one entry to another, including who owns the package. */
+private fun moveInstallRecord(s: Settings, from: String, to: String, packageName: String?): Settings {
+    fun <T> Map<String, T>.moved(): Map<String, T> = this[from]?.let { this - from + (to to it) } ?: this
+    val build = s.installedBuilds[from]?.let { if (it.sourceAppId == from) it.copy(sourceAppId = to) else it }
+    // Ownership is looked up by the package an entry declares, installs are filed under the one found on the phone
+    val owned = setOf(normalizePackageName(packageName), normalizePackageName(s.resolvedPackageNames[from])).filter { it.isNotEmpty() }.associateWith { to }
+    return s.copy(
+        installedVersions = s.installedVersions.moved(),
+        lastRemoteVersions = s.lastRemoteVersions.moved(),
+        installedBuilds = if (build != null) s.installedBuilds - from + (to to build) else s.installedBuilds,
+        installSources = s.installSources.moved(),
+        resolvedPackageNames = s.resolvedPackageNames.moved(),
+        packageOwners = s.packageOwners + owned,
+        installProvenance = s.installProvenance + owned,
+    )
+}
 
 val PC_OS_FILTERS = listOf("All", "Windows", "macOS", "Linux")
 
@@ -945,8 +1025,9 @@ fun availableUpdates(
         if (inst.isNullOrEmpty() || !isManaged(a.id, s)) return@filter false
         if (!hasAvailableUpdateForSettings(a, s, inst, installedPkgs, deviceArch, abis)) return@filter false
         if (isUpdateIgnored(a, s, now)) return@filter false
-        // A rebuild of the version already installed is only real if the upstream pass confirmed it for this build.
-        if (isSameVersion(offeredUpdateVersion(a, s), inst)) {
+        // Patched rolling builds keep one version forever and rely on a live upstream verdict so mirror lag never makes rows flicker.
+        // Non-patched commit-hashed or multi-revision releases (e.g. release.2 -> release.3) use their own published tags and dates.
+        if (isPatchedBuildApp(a) && isSameVersion(offeredUpdateVersion(a, s), inst)) {
             val verdict = rebuildVerdicts[a.id] ?: return@filter false
             if (verdict.installed != inst || verdict.buildStamp != installedBuildStamp(s.installedBuilds[a.id]) || !verdict.available) return@filter false
         }
@@ -1050,7 +1131,16 @@ fun installFailureText(ctx: Context, msg: String?, name: String): Pair<String, S
 fun isActionableInstallFailure(msg: String): Boolean = listOf(
     "NO_MATCHING_ABIS", "CPU_ABI", "VERSION_DOWNGRADE", "INSUFFICIENT_STORAGE", "OLDER_SDK",
     "DUPLICATE_PERMISSION", "DUPLICATE_PACKAGE", "CONFLICTING_PROVIDER", "USER_RESTRICTED",
+    "VERIFICATION_FAILURE", "VERIFICATION_TIMEOUT",
 ).any { it in msg }
+
+/** The failure behind [code], the result Android's installer screen hands back, when Play Protect or another verifier stopped the
+ *  install. Asking a second time cannot help there. Null for every other result, a cancel included. */
+fun verifierBlock(code: Int): String? = when (code) {
+    -21 -> "INSTALL_FAILED_VERIFICATION_TIMEOUT"
+    -22 -> "INSTALL_FAILED_VERIFICATION_FAILURE"
+    else -> null
+}
 // endregion
 
 fun sanitizeDownloadUrl(url: String?): String {
@@ -1569,6 +1659,54 @@ fun appUpdateIssueUrl(app: AppItem, fieldLabel: String, current: String, suggest
     return "https://github.com/RookieEnough/Orion-Data/issues/new?title=${enc(title)}&body=${enc(body)}"
 }
 // endregion
+
+/** Formats an app's version string (`Name vVersion`) for clipboard copy on the detail page. */
+fun formatAppCopyVersion(appName: String, installed: String?, offered: String?): String {
+    val ver = (installed?.takeIf { it.isNotBlank() } ?: offered?.takeIf { it.isNotBlank() } ?: "").removePrefix("v")
+    return if (ver.isNotEmpty()) "$appName v$ver" else appName
+}
+
+/** Returns the browsable HTTPS source repository URL for [app] when known, or null if none is listed. */
+fun sourceRepoWebUrl(app: AppItem): String? {
+    val src = appRepo(app) ?: return null
+    val path = src.repoPath.trim('/')
+    if ('/' !in path) return null
+    return when (src.provider) {
+        "github" -> "https://github.com/$path"
+        "gitlab" -> "https://${src.domain?.ifBlank { null } ?: "gitlab.com"}/$path"
+        "codeberg" -> "https://codeberg.org/$path"
+        else -> null
+    }
+}
+
+/** An APK filter for [keyword] that also keeps the flavor of [picked]: "aShellYou" matches the fdroid and the github file of one
+ *  release, "aShellYou.*github" only the latter (#397). [siblings] are the files [picked] was chosen from. Returns [keyword] as it
+ *  is when the files differ by architecture only, or when no lasting word tells them apart (a word with digits is likely a version). */
+fun flavorFilter(keyword: String, picked: AppVariant, siblings: List<AppVariant>): String {
+    val arch = baseVariantArchLabel(picked)
+    val same = siblings.filter { it.name.isNotBlank() && baseVariantArchLabel(it) == arch }
+    if (same.size <= 1 || picked !in same) return keyword
+    fun word(v: AppVariant) = variantDisambiguator(v, same)?.takeIf { w -> w.isNotBlank() && w != "default" && w.none { it.isDigit() || it == '·' } }
+    fun esc(w: String) = buildString { w.forEach { c -> if (c in "\\^$.|?*+()[]{}") append('\\'); append(c) } }
+    val name = picked.name.lowercase()
+    val kw = keyword.trim().takeIf { it.isNotEmpty() && it.lowercase() in name }.orEmpty()
+    val own = word(picked)
+    val filter = if (own != null) {
+        val at = name.indexOf(own.lowercase()); val kwAt = name.indexOf(kw.lowercase())
+        when {
+            kw.isEmpty() -> esc(own)
+            at >= kwAt + kw.length -> "${esc(kw)}.*${esc(own)}"
+            at + own.length <= kwAt -> "${esc(own)}.*${esc(kw)}"
+            else -> esc(own)
+        }
+    } else {
+        // The plain build has no word of its own ("app.apk" beside "app-fdroid.apk"), so the others are named instead
+        val others = same.filter { it != picked }.map { word(it) ?: return keyword }.distinct()
+        "^(?!.*(?:${others.joinToString("|") { esc(it) }})).*${esc(kw)}"
+    }
+    val rx = runCatching { Regex(filter, RegexOption.IGNORE_CASE) }.getOrNull() ?: return keyword
+    return if (rx.containsMatchIn(picked.name) && same.none { it != picked && rx.containsMatchIn(it.name) }) filter else keyword
+}
 
 // region forced store update
 private val SEMVER = Regex("(\\d+)\\.(\\d+)\\.(\\d+)")
@@ -2441,5 +2579,54 @@ fun resolveBundleApps(
 ): List<AppItem> {
     val removed = if (removedIds is Set<*>) removedIds else removedIds.toSet()
     return (baseApps.filter { it.id !in removed } + extraIds.mapNotNull(findApp)).distinctBy { it.id }
+}
+
+/** Filters auto-update candidates by the user's configured scope ("library", "orbit", or "both"). */
+fun filterAutoUpdateApps(apps: List<AppItem>, scope: String): List<AppItem> = when (scope) {
+    "library" -> apps.filter { !Orbit.owns(it.id) }
+    "orbit" -> apps.filter { Orbit.owns(it.id) }
+    else -> apps
+}
+
+/** Formats download progress as MB alongside percentage when byte counts are known. */
+fun formatDownloadProgress(downloadedBytes: Long, totalBytes: Long, percent: Int): String {
+    val pct = percent.coerceIn(0, 100)
+    fun mb(bytes: Long): String = String.format(java.util.Locale.US, "%.1f MB", bytes.coerceAtLeast(0L) / 1_048_576.0)
+    return when {
+        totalBytes > 0L && downloadedBytes >= 0L -> "${mb(downloadedBytes.coerceAtMost(totalBytes))} / ${mb(totalBytes)} · $pct%"
+        downloadedBytes > 0L -> mb(downloadedBytes)
+        else -> "$pct%"
+    }
+}
+
+/** First visible tab key belonging to [targetDock] (0 = Dock 1, 1 = Dock 2), respecting hidden tabs. */
+fun firstTabKeyForDock(s: Settings, targetDock: Int): String? {
+    val (d1, d2) = s.activeDocks()
+    val keys = if (targetDock == 1 && s.dock2Enabled) d2 else d1
+    return keys.firstOrNull { it == "about" || it !in s.hiddenTabs }
+}
+
+/** Required fields still missing after auto-detection in the step-by-step repo submission flow. */
+enum class SubmissionMissingField { REPO_OR_SOURCE, NAME, DESCRIPTION, ICON, PACKAGE_NAME, SCREENSHOTS }
+
+fun missingSubmissionFields(
+    android: Boolean,
+    tv: Boolean,
+    repoUrl: String,
+    downloadUrl: String,
+    name: String,
+    description: String,
+    icon: String,
+    packageName: String,
+    shotsCount: Int,
+    allowNoShots: Boolean,
+): List<SubmissionMissingField> = buildList {
+    val hasSource = if (android) repoUrl.isNotBlank() else if (tv) repoUrl.isNotBlank() || downloadUrl.isNotBlank() else downloadUrl.isNotBlank()
+    if (!hasSource) add(SubmissionMissingField.REPO_OR_SOURCE)
+    if (name.isBlank()) add(SubmissionMissingField.NAME)
+    if (description.isBlank()) add(SubmissionMissingField.DESCRIPTION)
+    if (icon.isBlank()) add(SubmissionMissingField.ICON)
+    if (android && packageName.isBlank()) add(SubmissionMissingField.PACKAGE_NAME)
+    if (!allowNoShots && shotsCount < 3) add(SubmissionMissingField.SCREENSHOTS)
 }
 // endregion

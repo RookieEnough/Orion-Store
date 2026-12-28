@@ -1,17 +1,24 @@
 package com.orion.store.ui
 
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings as AndroidSettings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -83,6 +90,8 @@ private fun StreamBadge(t: String) = Tag(t.uppercase(), streamColor(t))
 
 @Composable
 fun DetailScreen(vm: MainViewModel, base: AppItem) {
+    val onBack = { vm.selectedApp = null }
+    androidx.activity.compose.BackHandler(onBack = onBack)
     val s = LocalS.current; val d = LocalD.current; val scope = rememberCoroutineScope(); val cs = MaterialTheme.colorScheme
     val clip = LocalClipboardManager.current
     val emailFallbackMsg = stringResource(R.string.detail_no_email_copied)
@@ -153,6 +162,8 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
 
     var target by remember(app.id) { mutableStateOf<VersionOption?>(null) }
     val activeTarget = target?.takeIf { t -> app.availableVersions.any { it.tag == t.tag && it.version == t.version && it.type == t.type } }
+    // The version this page shows and Download installs: the one picked by hand, else the newest on the active channel
+    val shown = activeTarget ?: preferredVersionOption(app, activeStream) ?: app.availableVersions.firstOrNull()
     var versions by remember { mutableStateOf(false) }; var variants by remember { mutableStateOf(false) }
     var microG by remember { mutableStateOf(false) }; var shareSheet by remember { mutableStateOf(false) }
     var ignoreMenu by remember { mutableStateOf(false) }; var lightbox by remember { mutableStateOf<Int?>(null) }
@@ -183,10 +194,11 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
             // With an update on offer and no version picked, start the update itself. The version list stays one tap away
             // from the Version cell and the "Other versions and builds" menu entry.
             needsUpdate && activeTarget == null -> microGThen(null)
-            activeTarget == null && app.availableVersions.size > 1 -> versions = true
+            // Magisk pages have no version picker in the Version cell or the menu, so Download stays their way to older versions
+            isMagisk && activeTarget == null && app.availableVersions.size > 1 -> versions = true
             else -> {
-                val v = activeTarget ?: app.availableVersions.firstOrNull()
-                if (v != null) proceed(v) else {
+                // Download means the version on screen. Older ones are picked from the Version cell (#338).
+                if (shown != null) proceed(shown) else {
                     val picks = app.variants.filter(::isInstallableVariant).ifEmpty { app.variants }
                     if (picks.size > 1) {
                         lockedVariantPick(picks, app.availableVersions.firstOrNull()?.secondaryVariants.orEmpty(), s, deviceFormFactor)
@@ -222,7 +234,6 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         }
     }
 
-    val shown = activeTarget ?: preferredVersionOption(app, activeStream) ?: app.availableVersions.firstOrNull()
     val directNotes = shown?.notes?.takeIf { it.isNotBlank() } ?: app.releaseNotes?.takeIf { it.isNotBlank() }
     val notesTag = (shown?.tag?.takeIf { it.isNotBlank() } ?: shown?.version?.takeIf { it.isNotBlank() && !it.equals("Latest", true) }).orEmpty()
     // Fetched as the page opens, not when the row scrolls in; null while loading, NOTES_FAILED when the call failed.
@@ -251,6 +262,9 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         topBar = {
             TopAppBar(
                 title = { AnimatedVisibility(scrolled) { Text(app.name, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                navigationIcon = {
+                    if (s.showDetailBackArrow) IconButton(onBack) { Icon(Sym.ArrowBack, stringResource(R.string.xtra_back)) }
+                },
                 actions = {
                     IconToggleButton(fav, { vm.toggleFavorite(app.id) }) {
                         Icon(if (fav) Sym.Favorite else Sym.FavoriteBorder, stringResource(R.string.detail_favorite), tint = if (fav) cs.primary else LocalContentColor.current)
@@ -279,6 +293,22 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                                     DropdownMenuItem({ Text(stringResource(R.string.detail_report_an_issue)) }, { more = false; vm.haptic(H.LIGHT); report() }, leadingIcon = { Icon(Sym.Flag, null) })
                                 }
                             }
+                            sourceRepoWebUrl(app)?.let { repoWebUrl ->
+                                DropdownMenuItem({ Text(stringResource(R.string.detail_open_source_repo)) }, {
+                                    more = false; vm.haptic(H.LIGHT); vm.tracker.open(repoWebUrl)
+                                }, leadingIcon = { Icon(Sym.OpenInNew, null) })
+                            }
+                            app.packageName?.takeIf { it.isNotBlank() }?.let { pkg ->
+                                val copiedPkgMsg = stringResource(R.string.detail_package_copied)
+                                DropdownMenuItem({ Text(stringResource(R.string.detail_copy_package_name)) }, {
+                                    more = false; clip.setText(AnnotatedString(pkg)); vm.haptic(H.SUCCESS); vm.toast(copiedPkgMsg)
+                                }, leadingIcon = { Icon(Sym.ContentCopy, null) })
+                            }
+                            val verText = formatAppCopyVersion(app.name, local, shown?.displayVersion() ?: app.latestVersion)
+                            val copiedVerMsg = stringResource(R.string.detail_version_copied)
+                            DropdownMenuItem({ Text(stringResource(R.string.detail_copy_version)) }, {
+                                more = false; clip.setText(AnnotatedString(verText)); vm.haptic(H.SUCCESS); vm.toast(copiedVerMsg)
+                            }, leadingIcon = { Icon(Sym.ContentCopy, null) })
                             if (installed && android && !isMagisk) DropdownMenuItem({ Text(stringResource(R.string.detail_uninstall)) }, { more = false; vm.uninstall(app) }, leadingIcon = { Icon(Sym.Delete, null) })
                             // Once installed (or when secondary keyword-filtered APKs exist), offer a menu entry to inspect other versions or extra APKs
                             val hasHiddenApks = (activeTarget ?: shown)?.secondaryVariants.orEmpty().any(::isInstallableVariant)
@@ -448,6 +478,78 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                         else statusText(app)?.let { (t, c) -> Text(t, style = MaterialTheme.typography.labelLarge, color = c, modifier = Modifier.padding(top = 2.dp)) }
                         if (cleanup != null) Box(Modifier.padding(top = 6.dp)) { Tag(stringResource(R.string.detail_pending_cleanup), Caution, Sym.CleaningServices) }
                         else if (external) Box(Modifier.padding(top = 6.dp)) { Tag(stringResource(R.string.detail_hosted_on, domain), Caution, Sym.OpenInNew) }
+                        val appInfoPkg = app.packageName?.takeIf { it.isNotBlank() }
+                        if (installed && android && !isMagisk && appInfoPkg != null) {
+                            val ctx = LocalContext.current
+                            Surface(
+                                onClick = {
+                                    vm.haptic(H.LIGHT)
+                                    runCatching {
+                                        ctx.startActivity(
+                                            Intent(
+                                                AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                Uri.parse("package:$appInfoPkg"),
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.padding(top = 8.dp),
+                                shape = Pill,
+                                color = cs.secondaryContainer,
+                                contentColor = cs.onSecondaryContainer,
+                            ) {
+                                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(Sym.Settings, null, Modifier.size(16.dp))
+                                    Text(stringResource(R.string.detail_android_app_info), style = MaterialTheme.typography.labelLargeEmphasized)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (isMagisk) {
+                val mod = vm.magiskModuleFor(app.id)
+                if (mod != null) item("magisk-compat") {
+                    val info = remember(mod, Build.VERSION.SDK_INT, Device.isTv) {
+                        magiskCompatibility(mod, Build.VERSION.SDK_INT, Device.isTv)
+                    }
+                    val compatBg = when (info.status) {
+                        MagiskCompat.COMPATIBLE -> Safe.copy(alpha = 0.14f)
+                        MagiskCompat.UNSUPPORTED -> cs.errorContainer
+                        MagiskCompat.UNKNOWN -> cs.surfaceContainerHigh
+                    }
+                    val compatFg = when (info.status) {
+                        MagiskCompat.COMPATIBLE -> Safe
+                        MagiskCompat.UNSUPPORTED -> cs.onErrorContainer
+                        MagiskCompat.UNKNOWN -> cs.onSurfaceVariant
+                    }
+                    val compatIcon = when (info.status) {
+                        MagiskCompat.COMPATIBLE -> Sym.CheckCircle
+                        MagiskCompat.UNSUPPORTED -> Sym.Block
+                        MagiskCompat.UNKNOWN -> Sym.HelpOutline
+                    }
+                    val compatTitleRes = when (info.status) {
+                        MagiskCompat.COMPATIBLE -> R.string.magisk_compat_compatible
+                        MagiskCompat.UNSUPPORTED -> R.string.magisk_compat_unsupported
+                        MagiskCompat.UNKNOWN -> R.string.magisk_compat_unknown
+                    }
+                    val reason = when (info.reasonKey) {
+                        "min_api" -> stringResource(R.string.magisk_compat_reason_min_api, info.minApi ?: 0, Build.VERSION.SDK_INT)
+                        "max_api" -> stringResource(R.string.magisk_compat_reason_max_api, info.maxApi ?: 0, Build.VERSION.SDK_INT)
+                        "tv_unsupported" -> stringResource(R.string.magisk_compat_reason_tv_unsupported)
+                        "tv_compatible" -> stringResource(R.string.magisk_compat_reason_tv_compatible)
+                        "tv_unknown" -> stringResource(R.string.magisk_compat_reason_tv_unknown)
+                        "api_compatible" -> stringResource(R.string.magisk_compat_reason_api_compatible, Build.VERSION.SDK_INT)
+                        else -> stringResource(R.string.magisk_compat_reason_unknown)
+                    }
+                    Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), shape = RoundedCornerShape(20.dp), color = compatBg) {
+                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(compatIcon, null, Modifier.size(22.dp), tint = compatFg)
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(compatTitleRes), style = MaterialTheme.typography.titleSmallEmphasized, color = compatFg)
+                                Text(reason, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }
@@ -934,7 +1036,7 @@ private fun WhatsNew(vm: MainViewModel, v: VersionOption?, notes: String?, updat
 private val INLINE = Regex("""\*\*(.+?)\*\*|`([^`]+)`""")
 
 /** Headings bold, **bold** and `code` styled, the markers dropped. */
-private fun notesText(t: String) = buildAnnotatedString {
+internal fun notesText(t: String) = buildAnnotatedString {
     t.lines().forEachIndexed { i, raw ->
         if (i > 0) append('\n')
         val h = raw.trimStart().startsWith("#")
@@ -968,13 +1070,18 @@ fun IconBox(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.primary) 
 
 @Composable
 fun Lightbox(shots: List<String>, start: Int, onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-    // The dialog is its own window: hide its system bars too, so screenshots open truly full screen (swipe from an edge to peek).
+    val s = LocalS.current; val calm = s.calm
+    // Respect Full screen setting (#407): keep system bars visible unless immersive is enabled or user taps the photo.
+    var hideBars by remember(s.immersive) { mutableStateOf(s.immersive) }
     val view = androidx.compose.ui.platform.LocalView.current
-    DisposableEffect(view) {
+    DisposableEffect(view, hideBars) {
         (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
             androidx.core.view.WindowCompat.getInsetsController(w, view).run {
                 systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+                if (hideBars) hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                else show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             }
         }
         onDispose { }
@@ -989,23 +1096,73 @@ fun Lightbox(shots: List<String>, start: Int, onClose: () -> Unit) = Dialog(onCl
         if (firstPage) firstPage = false else vm.sound(SoundEvent.SCREENSHOT_SCROLL)
     }
     val tf = rememberTransformableState { z, p, _ -> zoom = (zoom * z).coerceIn(1f, 4f); pan = if (zoom > 1f) pan + p else Offset.Zero }
+    var pull by remember { mutableFloatStateOf(0f) }; var returning by remember { mutableStateOf(false) }
+    LaunchedEffect(returning, calm) {
+        if (returning) {
+            if (calm) pull = 0f else animate(pull, 0f, animationSpec = tween(160)) { value, _ -> pull = value }
+            returning = false
+        }
+    }
+    val pullToDismiss = Modifier.pointerInput(Unit) {
+        val threshold = 96.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (zoom != 1f || returning || pager.isScrollInProgress) return@awaitEachGesture
+            val slop = viewConfiguration.touchSlop
+            var dragging = false
+            var released = false
+            while (true) {
+                val change = awaitPointerEvent().changes.singleOrNull() ?: break
+                if (change.id != down.id || change.isConsumed || zoom != 1f) break
+                if (!change.pressed) {
+                    released = true
+                    break
+                }
+                val delta = change.position - down.position
+                if (!dragging) {
+                    if (delta.getDistance() <= slop) continue
+                    // Leave horizontal swipes to the pager and multi-touch to transformable.
+                    if (delta.y <= kotlin.math.abs(delta.x)) break
+                    dragging = true
+                }
+                change.consume()
+                pull = (delta.y - slop).coerceAtLeast(0f)
+            }
+            if (released && pull >= threshold) onClose() else if (pull > 0f) returning = true
+        }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = zoom == 1f, beyondViewportPageCount = 1) { i ->
+        HorizontalPager(pager, Modifier.fillMaxSize().then(pullToDismiss).graphicsLayer { translationY = pull },
+            userScrollEnabled = zoom == 1f, beyondViewportPageCount = 1) { i ->
             val cur = i == pager.currentPage
             val rawShot = shots[i]
             val proxiedShot = remember(rawShot) { optimizedImageUrl(rawShot, null, 1600) }
             var useRawShot by remember(rawShot) { mutableStateOf(false) }
             AsyncImage(if (useRawShot || proxiedShot == rawShot) rawShot else proxiedShot, stringResource(R.string.community_screenshot_2, i + 1), Modifier.fillMaxSize()
-                .then(if (cur) Modifier.pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (zoom > 1f) { zoom = 1f; pan = Offset.Zero } else zoom = 2.5f }) }.transformable(tf, canPan = { zoom > 1f }) else Modifier)
+                .then(if (cur) Modifier.pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { hideBars = !hideBars },
+                        onDoubleTap = { if (zoom > 1f) { zoom = 1f; pan = Offset.Zero } else zoom = 2.5f },
+                    )
+                }.transformable(tf, canPan = { zoom > 1f }) else Modifier)
                 .graphicsLayer { if (cur) { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y } },
                 contentScale = ContentScale.Fit, onError = { if (!useRawShot && proxiedShot != rawShot) useRawShot = true })
         }
         val chrome = IconButtonDefaults.filledTonalIconButtonColors(Color.White.copy(.14f), Color.White)
+        AnimatedVisibility(!hideBars, Modifier.align(Alignment.TopEnd).statusBarsPadding().displayCutoutPadding().padding(12.dp), enter = fadeIn(), exit = fadeOut()) {
+            FilledTonalIconButton(onClose, colors = chrome) { Icon(Sym.Close, stringResource(R.string.xtra_close)) }
+        }
         if (n > 1 && zoom == 1f) {
-            FilledTonalIconButton({ scope.launch { pager.animateScrollToPage((pager.currentPage - 1 + n) % n) } }, Modifier.align(Alignment.CenterStart).padding(12.dp), colors = chrome) { Icon(Sym.ChevronLeft, stringResource(R.string.detail_previous)) }
-            FilledTonalIconButton({ scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % n) } }, Modifier.align(Alignment.CenterEnd).padding(12.dp), colors = chrome) { Icon(Sym.ChevronRight, stringResource(R.string.detail_next)) }
-            Text("${pager.currentPage + 1} / $n", Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp).clip(Pill).background(Color.White.copy(.14f)).padding(horizontal = 14.dp, vertical = 6.dp),
-                color = Color.White, style = MaterialTheme.typography.labelLarge)
+            AnimatedVisibility(!hideBars, Modifier.align(Alignment.CenterStart).displayCutoutPadding().padding(12.dp), enter = fadeIn(), exit = fadeOut()) {
+                FilledTonalIconButton({ scope.launch { pager.animateScrollToPage((pager.currentPage - 1 + n) % n) } }, colors = chrome) { Icon(Sym.ChevronLeft, stringResource(R.string.detail_previous)) }
+            }
+            AnimatedVisibility(!hideBars, Modifier.align(Alignment.CenterEnd).displayCutoutPadding().padding(12.dp), enter = fadeIn(), exit = fadeOut()) {
+                FilledTonalIconButton({ scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % n) } }, colors = chrome) { Icon(Sym.ChevronRight, stringResource(R.string.detail_next)) }
+            }
+            AnimatedVisibility(!hideBars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp), enter = fadeIn(), exit = fadeOut()) {
+                Text("${pager.currentPage + 1} / $n", Modifier.clip(Pill).background(Color.White.copy(.14f)).padding(horizontal = 14.dp, vertical = 6.dp),
+                    color = Color.White, style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }

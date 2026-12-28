@@ -67,6 +67,10 @@ fun ForcedGate(vm: MainViewModel) {
         }
     }
     val tint = when (v.tone) { "warning" -> MaterialTheme.colorScheme.error; "success" -> Safe; else -> MaterialTheme.colorScheme.primary }
+    val sizeBytes = if (test != null) 48_234_496L else vm.fTotalBytes
+    val dlBytes = if (test != null) (sizeBytes * progress / 100f).toLong() else vm.fDownloadedBytes
+    val changelog = if (test != null) "• Cleaner step-by-step app submission flow starting from a single repository link\n• Full update changelog visible right here on the install screen without cut-off text\n• Download size on mobile data confirmation with live MB progress alongside percentage" else vm.fChangelog
+    val showChangelog = changelog.isNotBlank() && status in setOf("mobile_data_confirm", "downloading", "ready_to_scan_or_install", "scan_complete", "installing", "install_failed", "export_ready")
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).systemBarsPadding().padding(horizontal = 28.dp, vertical = 40.dp).widthIn(max = 520.dp).align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -86,15 +90,44 @@ fun ForcedGate(vm: MainViewModel) {
                 Icon(Sym.ArrowForward, null, Modifier.padding(horizontal = 8.dp).size(16.dp))
                 Text("v$target", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             }
+            if (status == "mobile_data_confirm" && sizeBytes > 0L) {
+                Surface(Modifier.padding(top = 12.dp), shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Sym.Download, null, Modifier.size(16.dp))
+                        Text(stringResource(R.string.gate_download_size, CatalogProcessor.formatSize(sizeBytes)), style = MaterialTheme.typography.labelLargeEmphasized)
+                    }
+                }
+            }
             if (v.showProgress) {
                 val scanning = status == "scanning"
                 val p by animateFloatAsState((if (scanning) v.scanProgress else progress).coerceIn(0f, 100f) / 100f, MaterialTheme.motionScheme.slowSpatialSpec(), label = "p")
-                Row(Modifier.fillMaxWidth().padding(top = 28.dp)) {
+                val progressText = if (scanning) "${(p * 100).toInt()}%" else formatDownloadProgress(dlBytes, sizeBytes, (p * 100).toInt())
+                Row(Modifier.fillMaxWidth().padding(top = 28.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (scanning) stringResource(R.string.gate_scanning) else stringResource(R.string.gate_in_progress), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                    Text("${(p * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(progressText, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold)
                 }
                 LinearWavyProgressIndicator({ p }, Modifier.fillMaxWidth().padding(top = 8.dp))
                 if (scanning && test == null && vm.forcedVt.note.isNotEmpty()) Text(vm.forcedVt.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            }
+            if (showChangelog) {
+                Surface(
+                    Modifier.fillMaxWidth().padding(top = 20.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Sym.NewReleases, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text(stringResource(R.string.gate_whats_new_in_v, target), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Text(notesText(changelog), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            } else if (test == null && vm.fChangelogLoading && status in setOf("mobile_data_confirm", "downloading", "ready_to_scan_or_install")) {
+                Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LoadingIndicator(Modifier.size(18.dp))
+                    Text(stringResource(R.string.gate_loading_changelog), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             if (status == "scan_complete" && stats != null) Verdict(stats)
             if (status == "byok_required" && test == null) KeyEntry(vm)
