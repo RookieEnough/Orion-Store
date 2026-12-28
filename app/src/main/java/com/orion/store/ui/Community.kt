@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -1015,6 +1016,76 @@ private fun SubDraft.clearAuto() = copy(
 // Note: draft lives for the process like the web's sessionStorage; persist to disk if users lose long drafts to process death.
 private var draft: SubDraft? = null
 
+private data class ObtainiumPreview(
+    val valid: Boolean,
+    val name: String = "",
+    val author: String = "",
+    val packageName: String = "",
+    val url: String = "",
+)
+
+private fun parseObtainiumPreview(raw: String): ObtainiumPreview? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    val root = runCatching { json.parseToJsonElement(trimmed).jsonObject }.getOrNull()
+        ?: return ObtainiumPreview(valid = false)
+    val entry = (root["apps"] as? JsonArray)?.firstOrNull()?.let { it as? JsonObject } ?: root
+    val url = entry["url"]?.jsonPrimitive?.contentOrNull?.trim()
+        ?: entry["repoUrl"]?.jsonPrimitive?.contentOrNull?.trim()
+        ?: ""
+    val src = if (url.isNotBlank()) runCatching { parseRepoSource(url) }.getOrNull() else null
+    val name = entry["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        .ifBlank { src?.repo?.let { runCatching { humanizeRepoName(it) }.getOrDefault(it) }.orEmpty() }
+    val author = entry["author"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        .ifBlank { src?.owner.orEmpty() }
+    val pkg = entry["id"]?.jsonPrimitive?.contentOrNull?.trim()
+        ?: entry["packageName"]?.jsonPrimitive?.contentOrNull?.trim()
+        ?: ""
+    return ObtainiumPreview(valid = true, name = name, author = author, packageName = pkg, url = url)
+}
+
+internal fun seedSubmissionDraftForTest(
+    repoUrl: String,
+    name: String,
+    author: String,
+    description: String,
+    icon: String,
+    packageName: String,
+    shots: List<String> = emptyList(),
+    mode: String = "manual",
+    obtainiumJson: String = "",
+    oIcon: String = "",
+    oKeyword: String = "",
+    oDesc: String = "",
+) {
+    draft = SubDraft(
+        mode = mode,
+        json = obtainiumJson,
+        oIcon = oIcon,
+        oKeyword = oKeyword,
+        oDesc = oDesc,
+        repoUrl = repoUrl,
+        name = name,
+        author = author,
+        description = description,
+        icon = icon,
+        packageName = packageName,
+        shots = shots,
+        autoName = if (mode == "manual") name else "",
+        autoAuthor = if (mode == "manual") author else "",
+        autoDesc = if (mode == "manual") description else "",
+        autoIcon = if (mode == "manual") icon else "",
+        autoPkg = if (mode == "manual") packageName else "",
+        autoShots = if (mode == "manual") shots else emptyList(),
+        autoStatus = if (mode == "manual") "success" else "idle",
+        autoMsg = if (mode == "manual") "Auto-detected from repository" else "",
+    )
+}
+
+internal fun clearSubmissionDraftForTest() {
+    draft = null
+}
+
 
 private fun autofillMessage(ctx: Context, d: Detected): String {
     val base = ctx.getString(when {
@@ -1045,6 +1116,13 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
     SideEffect { draft = f }
     var err by remember { mutableStateOf("") }; var shot by remember { mutableStateOf("") }; var issue by remember { mutableStateOf<String?>(null) }
     var help by remember { mutableStateOf(false) }; var badge by remember { mutableStateOf(false) }
+    var stepKey by remember { mutableStateOf("source") }
+    var fetchRequested by remember { mutableIntStateOf(0) }
+    var editIdentity by remember { mutableStateOf(false) }
+    var editListing by remember { mutableStateOf(false) }
+    var editRelease by remember { mutableStateOf(false) }
+    var showTvDirect by remember { mutableStateOf(f.downloadUrl.isNotBlank()) }
+    var autoAdvancedKey by remember { mutableStateOf("") }
     val obtainium = android && f.mode == "obtainium"
     // Phone and TV builds of one app are two listings, so a name already taken by the other platform gets a platform suffix
     val takenIds = remember(vm.d.apps, vm.d.importedApps, platform) {
@@ -1058,13 +1136,17 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
     val source = remember(f.repoUrl, f.mode, platform) {
         if (repoForm && (tv || f.mode == "manual") && f.repoUrl.isNotBlank()) runCatching { parseRepoSource(f.repoUrl) }.getOrNull() else null
     }
-    var lastKey by remember { mutableStateOf("") }
-    LaunchedEffect(source) {
-        val src = source ?: run { lastKey = ""; if (f.autoStatus != "idle") f = f.clearAuto(); return@LaunchedEffect }
-        val key = "${src.provider}:${src.domain.orEmpty()}:${src.repoPath}"; if (key == lastKey) return@LaunchedEffect
-        if (lastKey.isNotEmpty()) { f = f.clearAuto(); lastKey = "" }
+    var lastKey by remember {
+        mutableStateOf(
+            if (f.autoStatus == "success" && source != null) "${source.provider}:${source.domain.orEmpty()}:${source.repoPath}" else ""
+        )
+    }
+    LaunchedEffect(source, fetchRequested) {
+        val src = source ?: run { lastKey = ""; autoAdvancedKey = ""; if (f.autoStatus != "idle") f = f.clearAuto(); return@LaunchedEffect }
+        val key = "${src.provider}:${src.domain.orEmpty()}:${src.repoPath}"; if (key == lastKey && fetchRequested == 0) return@LaunchedEffect
+        if (lastKey.isNotEmpty() && key != lastKey) { f = f.clearAuto(); lastKey = ""; autoAdvancedKey = "" }
         f = f.copy(autoStatus = "loading", autoMsg = ctx.getString(R.string.community_detecting_description_package_name_icon_and_screenshots))
-        delay(650)
+        if (fetchRequested == 0) delay(500)
         // Everything below runs inside a coroutine: an uncaught Throwable (including a linkage Error) crashes the app
         // instead of reporting anything, so the whole job is guarded and cancellation is passed through untouched.
         try {
@@ -1097,6 +1179,17 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
                     !d.reached && d.blocked -> ctx.getString(R.string.community_host_is_limiting_requests)
                     else -> dupMsg ?: autofillMessage(ctx, d)
                 })
+            if (repoForm && !obtainium && d.reached && autoAdvancedKey != key && stepKey == "source") {
+                autoAdvancedKey = key
+                val nextPage = when {
+                    f.name.isNotBlank() || f.author.isNotBlank() -> "identity"
+                    f.icon.isNotBlank() || f.description.isNotBlank() -> "listing"
+                    f.packageName.isNotBlank() || f.autoKeyword.isNotEmpty() -> "release"
+                    f.shots.isNotEmpty() -> "shots"
+                    else -> "missing"
+                }
+                stepKey = nextPage
+            }
         }.onFailure { e ->
             // Never leave the form empty because a request failed: the link alone names the app and its author, and the
             // reason is shown so a throttled host or a typo is obvious instead of hidden behind one generic sentence.
@@ -1140,7 +1233,8 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
     }
     fun switchMode(m: String) {
         if (m == f.mode) return
-        err = ""; issue = null; draft = null
+        err = ""; issue = null; draft = null; stepKey = "source"; autoAdvancedKey = ""
+        editIdentity = false; editListing = false; editRelease = false
         f = f.copy(mode = m, shots = emptyList(), oDesc = "", oIcon = "", oKeyword = "", json = "", autoName = "")
     }
     fun submit() {
@@ -1197,80 +1291,597 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
     }
     SheetToastHost(t)
     val shotsDone = f.shots.size >= 3 || f.allowNoShots
-    val sectionsDone = if (obtainium) listOf(f.json.isNotBlank(), f.oIcon.isNotBlank(), shotsDone)
-        else listOf(if (android) f.repoUrl.isNotBlank() else if (tv) f.repoUrl.isNotBlank() || f.downloadUrl.isNotBlank() else f.downloadUrl.isNotBlank(), f.name.isNotBlank() && f.author.isNotBlank(), f.description.isNotBlank() && f.icon.isNotBlank()) +
-            (if (repoForm) listOf(if (android) f.packageName.isNotBlank() else f.packageName.isNotBlank() || f.downloadUrl.isNotBlank()) else emptyList()) + shotsDone
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SubmitHero(platform, rank, rankIcon, cooldown, sectionsDone.count { it }, sectionsDone.size)
-        if (android) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ModeCard(stringResource(R.string.community_from_repo), stringResource(R.string.community_github_gitlab_or_codeberg), Sym.Code, MaterialShapes.Clover4Leaf, f.mode == "manual", Modifier.weight(1f)) { switchMode("manual") }
-            ModeCard("Obtainium", stringResource(R.string.community_paste_an_export), Sym.FileDownload, MaterialShapes.Cookie9Sided, f.mode == "obtainium", Modifier.weight(1f)) { switchMode("obtainium") }
+    val guided = repoForm
+    val oPreview = remember(f.json, obtainium) { if (obtainium) parseObtainiumPreview(f.json) else null }
+    val oValidJson = oPreview?.valid == true
+    val oReady = oValidJson && f.oIcon.isNotBlank() && shotsDone
+    val missingFields = remember(f.repoUrl, f.downloadUrl, f.name, f.description, f.icon, f.packageName, f.shots, f.allowNoShots, android, tv) {
+        missingSubmissionFields(android, tv, f.repoUrl, f.downloadUrl, f.name, f.description, f.icon, f.packageName, f.shots.size, f.allowNoShots)
+    }
+    val hasFetched = f.autoStatus == "success" || f.autoStatus == "error" || f.name.isNotBlank() || f.icon.isNotBlank() || (tv && f.downloadUrl.isNotBlank())
+    val guidedPages = remember(obtainium, hasFetched, f.name, f.author, f.icon, f.description, f.packageName, f.autoKeyword, f.manualKeyword, f.shots.size, missingFields) {
+        when {
+            obtainium -> listOf("source", "listing", "shots", "review")
+            !hasFetched -> listOf("source")
+            else -> buildList {
+                add("source")
+                if (f.name.isNotBlank() || f.author.isNotBlank()) add("identity")
+                if (f.icon.isNotBlank() || f.description.isNotBlank()) add("listing")
+                if (f.packageName.isNotBlank() || f.autoKeyword.isNotEmpty() || f.manualKeyword) add("release")
+                if (f.shots.isNotEmpty()) add("shots")
+                if (missingFields.isNotEmpty()) add("missing")
+                add("review")
+            }
         }
-        ErrorNote(err)
-        val screenshots: @Composable (Int) -> Unit = { n ->
-            Section(n, stringResource(R.string.guide_screenshots), stringResource(R.string.community_at_least_3_direct_image_links), shotsDone) {
-                Field(shot, { shot = it }, stringResource(R.string.community_screenshot_url), "https://image.url/screenshot.jpg", uri = true, onDone = ::addShot,
-                    trailing = { IconButton(::addShot, enabled = shot.isNotBlank()) { Icon(Sym.AddPhotoAlternate, stringResource(R.string.community_add_screenshot)) } })
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val p by animateFloatAsState((f.shots.size / 3f).coerceAtMost(1f), MaterialTheme.motionScheme.defaultSpatialSpec(), label = "shots")
-                    LinearWavyProgressIndicator({ p }, Modifier.weight(1f), color = if (shotsDone) Safe else cs.primary)
-                    Text("${f.shots.size}/3", Modifier.padding(start = 12.dp), style = ty.labelLargeEmphasized, color = if (shotsDone) Safe else cs.onSurfaceVariant)
+    }
+    val activeStep = if (stepKey in guidedPages) stepKey else guidedPages.first()
+    val stepIndex = guidedPages.indexOf(activeStep).coerceAtLeast(0)
+    LaunchedEffect(guidedPages, stepKey) { if (guided && stepKey !in guidedPages) stepKey = guidedPages.first() }
+    val sectionsDone = listOf(f.downloadUrl.isNotBlank(), f.name.isNotBlank() && f.author.isNotBlank(), f.description.isNotBlank() && f.icon.isNotBlank(), shotsDone)
+    val badgeId = if (obtainium) slugId(oPreview?.name.orEmpty().ifBlank { oPreview?.packageName.orEmpty() }) else id
+    val md = Share.markdown(Share.webLink(badgeId.ifBlank { id }))
+    val screenshotsContent: @Composable (Boolean, androidx.compose.ui.unit.Dp) -> Unit = { showHeader, bleedDp ->
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (showHeader) Text(stringResource(R.string.community_at_least_3_direct_image_links), style = ty.bodySmall, color = cs.onSurfaceVariant)
+            Field(shot, { shot = it }, stringResource(R.string.community_screenshot_url), "https://image.url/screenshot.jpg", uri = true, onDone = ::addShot,
+                trailing = { IconButton(::addShot, enabled = shot.isNotBlank()) { Icon(Sym.AddPhotoAlternate, stringResource(R.string.community_add_screenshot)) } })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val p by animateFloatAsState((f.shots.size / 3f).coerceAtMost(1f), MaterialTheme.motionScheme.defaultSpatialSpec(), label = "shots")
+                LinearWavyProgressIndicator({ p }, Modifier.weight(1f), color = if (shotsDone) Safe else cs.primary)
+                Text("${f.shots.size}/3", Modifier.padding(start = 12.dp), style = ty.labelLargeEmphasized, color = if (shotsDone) Safe else cs.onSurfaceVariant)
+            }
+            if (f.shots.size < 3) Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { vm.haptic(H.SELECTION); f = f.copy(allowNoShots = !f.allowNoShots) }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(f.allowNoShots, { vm.haptic(H.SELECTION); f = f.copy(allowNoShots = it) })
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.community_no_shots_confirm), style = ty.bodySmall, color = cs.onSurfaceVariant)
+            }
+            var viewing by remember { mutableStateOf<Int?>(null) }
+            viewing?.let { Lightbox(f.shots, it) { viewing = null } }
+            val stripMod = if (bleedDp > 0.dp) Modifier.fillMaxWidth().bleed(bleedDp).horizontalScroll(rememberScrollState()).padding(horizontal = bleedDp)
+            else Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            val thumbH = if (bleedDp == 0.dp) 124.dp else 150.dp
+            val thumbW = if (bleedDp == 0.dp) 74.dp else 84.dp
+            Row(stripMod, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                f.shots.forEachIndexed { i, u ->
+                    Box(Modifier.size(thumbW, thumbH).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHighest).clickable(onClickLabel = stringResource(R.string.community_view_screenshot, i + 1)) { viewing = i }) {
+                        AsyncImage(u, stringResource(R.string.community_screenshot_2, i + 1), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        Text("#${i + 1}", Modifier.align(Alignment.BottomStart).padding(6.dp).clip(Pill).background(cs.scrim.copy(.6f)).padding(horizontal = 8.dp, vertical = 2.dp), style = ty.labelSmall, color = Color.White)
+                        FilledTonalIconButton({ f = f.copy(shots = f.shots.filterIndexed { j, _ -> j != i }) }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(32.dp)) {
+                            Icon(Sym.Close, stringResource(R.string.community_remove_screenshot, i + 1), Modifier.size(16.dp))
+                        }
+                    }
                 }
-                if (f.shots.size < 3) Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { vm.haptic(H.SELECTION); f = f.copy(allowNoShots = !f.allowNoShots) }.padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                repeat(maxOf(3 - f.shots.size, 1)) { k ->
+                    val line = cs.outlineVariant
+                    Box(Modifier.size(thumbW, thumbH).drawBehind {
+                        drawRoundRect(line, cornerRadius = CornerRadius(16.dp.toPx()), style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))))
+                    }, contentAlignment = Alignment.Center) {
+                        if (k == 0) Icon(Sym.AddPhotoAlternate, null, tint = cs.onSurfaceVariant) else Text("${f.shots.size + k + 1}", style = ty.titleLarge, color = cs.onSurfaceVariant.copy(.5f))
+                    }
+                }
+            }
+        }
+    }
+    val screenH = LocalConfiguration.current.screenHeightDp
+    val guidedCardHeight = (screenH * 0.50f).coerceIn(340f, 430f).dp
+    if (guided) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // 1. Pinned header: FlowRow for badges and a dedicated row for step dots + count so Step X of Y can never wrap vertically.
+            Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(if (tv) R.string.community_submit_a_tv_app else R.string.community_submit_an_app), style = ty.headlineSmallEmphasized)
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Checkbox(f.allowNoShots, { vm.haptic(H.SELECTION); f = f.copy(allowNoShots = it) })
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.community_no_shots_confirm), style = ty.bodySmall, color = cs.onSurfaceVariant)
+                    Tag(rank, cs.tertiary, rankIcon)
+                    Tag(stringResource(R.string.community_h_m_cooldown, cooldown / 60, cooldown % 60), cs.onSurfaceVariant, Sym.Timer)
                 }
-                var viewing by remember { mutableStateOf<Int?>(null) }
-                viewing?.let { Lightbox(f.shots, it) { viewing = null } }
-                Row(Modifier.fillMaxWidth().bleed(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    f.shots.forEachIndexed { i, u ->
-                        Box(Modifier.size(84.dp, 150.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHighest).clickable(onClickLabel = stringResource(R.string.community_view_screenshot, i + 1)) { viewing = i }) {
-                            AsyncImage(u, stringResource(R.string.community_screenshot_2, i + 1), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                            Text("#${i + 1}", Modifier.align(Alignment.BottomStart).padding(6.dp).clip(Pill).background(cs.scrim.copy(.6f)).padding(horizontal = 8.dp, vertical = 2.dp), style = ty.labelSmall, color = Color.White)
-                            FilledTonalIconButton({ f = f.copy(shots = f.shots.filterIndexed { j, _ -> j != i }) }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(32.dp)) {
-                                Icon(Sym.Close, stringResource(R.string.community_remove_screenshot, i + 1), Modifier.size(16.dp))
+                if (guidedPages.size > 1) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            guidedPages.forEachIndexed { idx, pg ->
+                                val current = idx == stepIndex
+                                val past = idx < stepIndex
+                                val w by animateDpAsState(if (current) 24.dp else 8.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "dot")
+                                Box(
+                                    Modifier
+                                        .size(width = w, height = 8.dp)
+                                        .clip(Pill)
+                                        .background(if (current || past) cs.primary else cs.surfaceContainerHighest)
+                                        .semantics { contentDescription = "Step ${idx + 1}" }
+                                        .clickable { stepKey = pg; vm.haptic(H.LIGHT) }
+                                )
+                            }
+                        }
+                        Text(
+                            stringResource(R.string.community_step_count, stepIndex + 1, guidedPages.size),
+                            style = ty.labelLargeEmphasized,
+                            color = cs.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+            ErrorNote(err)
+            // 2. Steady-height rounded step card: content scrolls inside cleanly without resizing or clipping the sheet
+            val stepSp = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+            Surface(
+                modifier = Modifier.fillMaxWidth().height(guidedCardHeight),
+                shape = RoundedCornerShape(28.dp),
+                color = cs.surfaceContainer,
+            ) {
+                AnimatedContent(
+                    targetState = activeStep,
+                    transitionSpec = {
+                        val forward = guidedPages.indexOf(targetState) >= guidedPages.indexOf(initialState)
+                        (slideInHorizontally(stepSp) { if (forward) it / 4 else -it / 4 } + fadeIn()) togetherWith
+                            (slideOutHorizontally(stepSp) { if (forward) -it / 4 else it / 4 } + fadeOut())
+                    },
+                    label = "submit_step",
+                ) { pg ->
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        when (pg) {
+                            "source" -> {
+                                if (android) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                                        ToggleButton(
+                                            f.mode == "manual",
+                                            { switchMode("manual") },
+                                            Modifier.weight(1f),
+                                            shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
+                                        ) {
+                                            Icon(Sym.Code, null, Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(stringResource(R.string.community_from_repo), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        ToggleButton(
+                                            f.mode == "obtainium",
+                                            { switchMode("obtainium") },
+                                            Modifier.weight(1f),
+                                            shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
+                                        ) {
+                                            Icon(Sym.FileDownload, null, Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Obtainium", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                                if (obtainium) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Box(Modifier.size(48.dp).background(cs.primaryContainer, MaterialShapes.Cookie9Sided.toShape()), contentAlignment = Alignment.Center) {
+                                            Icon(Sym.FileDownload, null, Modifier.size(24.dp), tint = cs.onPrimaryContainer)
+                                        }
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(stringResource(R.string.community_obtainium_export), style = ty.titleLargeEmphasized)
+                                            Text(stringResource(R.string.community_paste_the_json_obtainium_exports_for), style = ty.bodySmall, color = cs.onSurfaceVariant)
+                                        }
+                                    }
+                                    Field(
+                                        f.json,
+                                        { f = f.copy(json = it); err = "" },
+                                        stringResource(R.string.community_obtainium_json),
+                                        "{\"apps\": [{\"url\": \"https://gitlab.com/...\"}]}",
+                                        lines = 5,
+                                        mono = true,
+                                    )
+                                    oPreview?.let { pv ->
+                                        val tone = if (pv.valid) Safe else cs.error
+                                        Surface(shape = RoundedCornerShape(16.dp), color = tone.copy(.1f), modifier = Modifier.fillMaxWidth()) {
+                                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                Icon(if (pv.valid) Sym.CheckCircle else Sym.Warning, null, Modifier.size(18.dp), tint = tone)
+                                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(
+                                                        stringResource(if (pv.valid) R.string.community_obtainium_json_valid else R.string.community_failed_to_parse_data_please_check),
+                                                        style = ty.labelMedium,
+                                                        color = tone,
+                                                    )
+                                                    val meta = listOfNotNull(pv.name.ifBlank { null }, pv.packageName.ifBlank { null }).joinToString(" · ")
+                                                    if (pv.valid && meta.isNotBlank()) {
+                                                        Text(meta, style = ty.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Box(Modifier.size(48.dp).background(cs.primaryContainer, MaterialShapes.Cookie9Sided.toShape()), contentAlignment = Alignment.Center) {
+                                            Icon(Sym.Link, null, Modifier.size(24.dp), tint = cs.onPrimaryContainer)
+                                        }
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(stringResource(R.string.community_simple_repo_title), style = ty.titleLargeEmphasized)
+                                            Text(stringResource(R.string.community_simple_repo_desc), style = ty.bodySmall, color = cs.onSurfaceVariant)
+                                        }
+                                    }
+                                    Field(f.repoUrl, { f = f.copy(repoUrl = it) }, stringResource(R.string.community_repo_url), "https://github.com/owner/repo", uri = true)
+                                    if (f.autoStatus == "loading") {
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                                            Text(stringResource(R.string.community_fetching_repo_details), style = ty.bodySmall, color = cs.primary)
+                                        }
+                                    } else if (f.repoUrl.isNotBlank() && f.autoMsg.isNotEmpty()) {
+                                        val (c, ic) = when (f.autoStatus) { "error" -> cs.error to Sym.Warning; else -> Safe to Sym.CheckCircle }
+                                        Surface(shape = RoundedCornerShape(16.dp), color = c.copy(.1f), modifier = Modifier.fillMaxWidth()) {
+                                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                Icon(ic, null, Modifier.size(18.dp), tint = c)
+                                                Text(f.autoMsg, style = ty.bodySmall, color = c)
+                                            }
+                                        }
+                                        if (f.autoStatus == "error" && guidedPages.size > 1) {
+                                            FilledTonalButton({ stepKey = guidedPages[1]; vm.haptic(H.LIGHT) }, shapes = ButtonDefaults.shapes()) {
+                                                Text(stringResource(R.string.community_continue_manually))
+                                            }
+                                        }
+                                    }
+                                    if (tv) {
+                                        TextButton({ showTvDirect = !showTvDirect }, contentPadding = PaddingValues(0.dp)) {
+                                            Text(stringResource(if (showTvDirect) R.string.community_hide_direct_link else R.string.community_add_direct_link_tv))
+                                        }
+                                        AnimatedVisibility(showTvDirect) {
+                                            Field(f.downloadUrl, { f = f.copy(downloadUrl = it) }, stringResource(R.string.community_direct_download_link), "https://example.com/download", uri = true)
+                                        }
+                                    }
+                                    if (f.repoUrl.isNotBlank() && source == null) {
+                                        Text(stringResource(R.string.community_supported_hosts_hint), style = ty.bodySmall, color = cs.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                            "identity" -> {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(stringResource(R.string.community_preview_identity), style = ty.titleLargeEmphasized)
+                                        Text(stringResource(R.string.community_preview_check_hint), style = ty.bodySmall, color = cs.onSurfaceVariant)
+                                    }
+                                    FilledTonalButton({ editIdentity = !editIdentity; vm.haptic(H.LIGHT) }, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+                                        Text(stringResource(if (editIdentity) R.string.common_done else R.string.community_edit), maxLines = 1)
+                                    }
+                                }
+                                if (!editIdentity) {
+                                    Surface(shape = RoundedCornerShape(22.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                if (f.icon.isNotBlank()) AsyncImage(sanitizeGitHubImageUrl(f.icon), null, Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHighest), contentScale = ContentScale.Crop)
+                                                else Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(cs.primaryContainer), contentAlignment = Alignment.Center) { Icon(Sym.Android, null, tint = cs.onPrimaryContainer) }
+                                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(f.name.ifBlank { stringResource(R.string.community_not_detected) }, style = ty.titleLargeEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                    Text(f.author.ifBlank { stringResource(R.string.community_not_detected) }, style = ty.bodyMedium, color = cs.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(stringResource(R.string.community_category), Modifier.weight(1f), style = ty.labelMedium, color = cs.onSurfaceVariant)
+                                                    Tag(f.category, cs.secondary, Sym.Layers)
+                                                }
+                                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(stringResource(R.string.community_app_id), Modifier.weight(1f), style = ty.labelMedium, color = cs.onSurfaceVariant)
+                                                    Text(id, style = ty.bodySmall, fontFamily = FontFamily.Monospace, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Field(f.name, { f = f.copy(name = it) }, stringResource(R.string.community_name), stringResource(R.string.logic_app_name))
+                                    var open by remember { mutableStateOf(false) }
+                                    ExposedDropdownMenuBox(open, { open = it }) {
+                                        TextField(f.category, {}, Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable), readOnly = true, label = { Text(stringResource(R.string.community_category)) },
+                                            shape = RoundedCornerShape(16.dp), colors = fieldColors(), trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) })
+                                        ExposedDropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp)) {
+                                            SUBMIT_CATEGORIES.forEach { c -> DropdownMenuItem({ Text(c) }, { f = f.copy(category = c, manualCategory = true); open = false; vm.haptic(H.SELECTION) }) }
+                                        }
+                                    }
+                                    Field(f.author, { f = f.copy(author = it) }, stringResource(R.string.community_author), stringResource(R.string.community_developer_or_publisher))
+                                }
+                            }
+                            "listing" -> {
+                                if (obtainium) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(stringResource(R.string.community_how_it_appears), style = ty.titleLargeEmphasized)
+                                        Text(stringResource(R.string.community_the_icon_is_required_the_rest), style = ty.bodySmall, color = cs.onSurfaceVariant)
+                                    }
+                                    Field(f.oIcon, { f = f.copy(oIcon = it); err = "" }, stringResource(R.string.community_icon_url), "https://...", uri = true, leading = iconPreview(f.oIcon))
+                                    Field(f.oKeyword, { f = f.copy(oKeyword = it) }, stringResource(R.string.community_release_keyword), stringResource(R.string.community_e_g_app_release))
+                                    Field(f.oDesc, { f = f.copy(oDesc = it) }, stringResource(R.string.community_description), stringResource(R.string.community_what_does_this_app_do), lines = 3)
+                                } else {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(stringResource(R.string.community_preview_listing), style = ty.titleLargeEmphasized)
+                                            Text(stringResource(R.string.community_preview_check_hint), style = ty.bodySmall, color = cs.onSurfaceVariant)
+                                        }
+                                        FilledTonalButton({ editListing = !editListing; vm.haptic(H.LIGHT) }, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+                                            Text(stringResource(if (editListing) R.string.common_done else R.string.community_edit), maxLines = 1)
+                                        }
+                                    }
+                                    if (!editListing) {
+                                        Surface(shape = RoundedCornerShape(22.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                                if (f.icon.isNotBlank()) AsyncImage(sanitizeGitHubImageUrl(f.icon), stringResource(R.string.community_icon_preview), Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHighest), contentScale = ContentScale.Crop)
+                                                else Box(Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHighest), contentAlignment = Alignment.Center) { Icon(Sym.Android, null, Modifier.size(32.dp), tint = cs.onSurfaceVariant) }
+                                                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Text(stringResource(R.string.community_description_2), style = ty.labelMedium, color = cs.onSurfaceVariant)
+                                                    Text(f.description.ifBlank { stringResource(R.string.community_not_detected) }, style = ty.bodyMedium, color = cs.onSurface)
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Field(f.icon, { f = f.copy(icon = it) }, stringResource(R.string.community_icon_url), "https://...", uri = true, leading = iconPreview(f.icon))
+                                        Field(f.description, { f = f.copy(description = it) }, stringResource(R.string.community_description_2), stringResource(R.string.community_a_short_summary_users_will_read), lines = 4)
+                                    }
+                                }
+                            }
+                            "release" -> {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(stringResource(R.string.community_preview_release), style = ty.titleLargeEmphasized)
+                                        Text(stringResource(R.string.community_how_orion_picks_the_right_apk), style = ty.bodySmall, color = cs.onSurfaceVariant)
+                                    }
+                                    FilledTonalButton({ editRelease = !editRelease; vm.haptic(H.LIGHT) }, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+                                        Text(stringResource(if (editRelease) R.string.common_done else R.string.community_edit), maxLines = 1)
+                                    }
+                                }
+                                if (!editRelease) {
+                                    Surface(shape = RoundedCornerShape(22.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(stringResource(R.string.community_package_name), style = ty.labelMedium, color = cs.onSurfaceVariant)
+                                                Text(f.packageName.ifBlank { stringResource(R.string.community_not_detected) }, style = ty.titleSmall, fontFamily = FontFamily.Monospace)
+                                            }
+                                            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(stringResource(R.string.community_release_keyword), style = ty.labelMedium, color = cs.onSurfaceVariant)
+                                                Text(if (f.manualKeyword) f.keyword.ifBlank { "apk" } else stringResource(R.string.community_auto_first_apk_in_the_release), style = ty.bodyMedium)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Field(f.packageName, { f = f.copy(packageName = it) }, if (android) stringResource(R.string.community_package_name) else stringResource(R.string.community_package_name_optional), "com.example.app", mono = true)
+                                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHighest).padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(stringResource(R.string.community_release_keyword), style = ty.titleSmall)
+                                            Text(if (f.manualKeyword) stringResource(R.string.community_manual_matches_your_keyword) else stringResource(R.string.community_auto_first_apk_in_the_release), style = ty.bodySmall, color = cs.onSurfaceVariant)
+                                        }
+                                        IconButton({ help = !help }) { Icon(Sym.Info, stringResource(R.string.community_help_release_keyword)) }
+                                        Switch(f.manualKeyword, { f = f.copy(manualKeyword = it); vm.haptic(H.SELECTION) })
+                                    }
+                                    AnimatedVisibility(help) {
+                                        Surface(shape = RoundedCornerShape(16.dp), color = cs.secondaryContainer) { Text(stringResource(KEYWORD_HELP), Modifier.padding(14.dp), style = ty.bodySmall) }
+                                    }
+                                    AnimatedVisibility(f.manualKeyword) { Field(f.keyword, { f = f.copy(keyword = it) }, stringResource(R.string.community_keyword), "apk") }
+                                }
+                                releases?.let { r ->
+                                    FilledTonalButton({ vm.tracker.open(r) }, shapes = ButtonDefaults.shapes()) { Icon(Sym.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.community_check_releases_page)) }
+                                }
+                            }
+                            "shots" -> {
+                                Text(stringResource(R.string.community_preview_screenshots), style = ty.titleLargeEmphasized)
+                                screenshotsContent(true, 0.dp)
+                            }
+                            "missing" -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(stringResource(R.string.community_missing_fields_title), style = ty.titleLargeEmphasized)
+                                    Text(stringResource(R.string.community_missing_fields_desc), style = ty.bodySmall, color = cs.onSurfaceVariant)
+                                }
+                                if (SubmissionMissingField.REPO_OR_SOURCE in missingFields) {
+                                    Field(f.repoUrl, { f = f.copy(repoUrl = it) }, stringResource(R.string.community_repo_url), "https://github.com/owner/repo", uri = true)
+                                }
+                                if (SubmissionMissingField.NAME in missingFields) {
+                                    Field(f.name, { f = f.copy(name = it) }, stringResource(R.string.community_name), stringResource(R.string.logic_app_name))
+                                }
+                                if (SubmissionMissingField.DESCRIPTION in missingFields) {
+                                    Field(f.description, { f = f.copy(description = it) }, stringResource(R.string.community_description_2), stringResource(R.string.community_a_short_summary_users_will_read), lines = 3)
+                                }
+                                if (SubmissionMissingField.ICON in missingFields) {
+                                    Field(f.icon, { f = f.copy(icon = it) }, stringResource(R.string.community_icon_url), "https://...", uri = true, leading = iconPreview(f.icon))
+                                }
+                                if (SubmissionMissingField.PACKAGE_NAME in missingFields) {
+                                    Field(f.packageName, { f = f.copy(packageName = it) }, stringResource(R.string.community_package_name), "com.example.app", mono = true)
+                                }
+                                if (SubmissionMissingField.SCREENSHOTS in missingFields) {
+                                    screenshotsContent(true, 0.dp)
+                                }
+                            }
+                            "review" -> {
+                                val ready = if (obtainium) oReady else missingFields.isEmpty()
+                                val previewIcon = if (obtainium) f.oIcon else f.icon
+                                val previewName = if (obtainium) oPreview?.name.orEmpty().ifBlank { "Obtainium" } else f.name.ifBlank { stringResource(R.string.community_not_detected) }
+                                val previewSub = if (obtainium) {
+                                    listOfNotNull(oPreview?.author?.ifBlank { null }, f.oKeyword.trim().ifBlank { "apk" }).joinToString(" · ")
+                                } else {
+                                    listOfNotNull(f.author.ifBlank { null }, f.category.ifBlank { null }).joinToString(" · ")
+                                }
+                                val previewPkg = if (obtainium) oPreview?.packageName.orEmpty() else f.packageName
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Box(Modifier.size(44.dp).background(if (ready) Safe.copy(.18f) else cs.tertiaryContainer, MaterialShapes.Cookie9Sided.toShape()), contentAlignment = Alignment.Center) {
+                                        Icon(if (ready) Sym.CheckCircle else Sym.EditNote, null, tint = if (ready) Safe else cs.onTertiaryContainer)
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(stringResource(if (ready) R.string.community_ready_to_submit_title else R.string.community_missing_fields_title), style = ty.titleLargeEmphasized)
+                                        Text(stringResource(if (ready) R.string.community_ready_to_submit_desc else R.string.community_missing_fields_desc), style = ty.bodySmall, color = cs.onSurfaceVariant)
+                                    }
+                                }
+                                Surface(shape = RoundedCornerShape(22.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                                    Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (previewIcon.isNotBlank()) AsyncImage(sanitizeGitHubImageUrl(previewIcon), null, Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHighest), contentScale = ContentScale.Crop)
+                                        else Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHighest), contentAlignment = Alignment.Center) { Icon(if (obtainium) Sym.FileDownload else Sym.Android, null) }
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(previewName, style = ty.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (previewSub.isNotBlank()) Text(previewSub, style = ty.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (previewPkg.isNotBlank()) Text(previewPkg, style = ty.labelSmall, fontFamily = FontFamily.Monospace, color = cs.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                                if (badgeId.isNotBlank()) Surface(
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable { badge = !badge; vm.haptic(H.SELECTION) },
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = cs.surfaceContainerHigh,
+                                ) {
+                                    Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(Modifier.size(32.dp).background(cs.tertiaryContainer, MaterialShapes.Sunny.toShape()), contentAlignment = Alignment.Center) {
+                                                Icon(Sym.Verified, null, Modifier.size(16.dp), tint = cs.onTertiaryContainer)
+                                            }
+                                            Spacer(Modifier.width(10.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(stringResource(R.string.community_badge_for_your_readme), style = ty.titleSmallEmphasized)
+                                                Text(stringResource(R.string.community_link_people_straight_to_this_app), style = ty.bodySmall, color = cs.onSurfaceVariant)
+                                            }
+                                            Icon(if (badge) Sym.ExpandLess else Sym.ExpandMore, null)
+                                        }
+                                        if (badge) {
+                                            Eyebrow("Markdown", cs.onSurfaceVariant)
+                                            Text(md, Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHighest).padding(10.dp), style = ty.bodySmall, fontFamily = FontFamily.Monospace)
+                                            FilledTonalButton({ clip.setText(AnnotatedString(md)); t.show(ctx.getString(R.string.community_markdown_copied)); vm.haptic(H.SUCCESS) }, shapes = ButtonDefaults.shapes()) {
+                                                Icon(Sym.ContentCopy, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.community_copy_markdown))
+                                            }
+                                        }
+                                    }
+                                }
+                                Text(stringResource(R.string.community_opens_github_issues_in_your_browser), style = ty.bodySmall, color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                             }
                         }
                     }
-                    repeat(maxOf(3 - f.shots.size, 1)) { k ->
-                        val line = cs.outlineVariant
-                        Box(Modifier.size(84.dp, 150.dp).drawBehind {
-                            drawRoundRect(line, cornerRadius = CornerRadius(16.dp.toPx()), style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))))
-                        }, contentAlignment = Alignment.Center) {
-                            if (k == 0) Icon(Sym.AddPhotoAlternate, null, tint = cs.onSurfaceVariant) else Text("${f.shots.size + k + 1}", style = ty.titleLarge, color = cs.onSurfaceVariant.copy(.5f))
+                }
+            }
+            // 3. Pinned bottom bar: identical alignment across every single step
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (stepIndex > 0) {
+                    FilledTonalButton({
+                        stepKey = guidedPages[stepIndex - 1]
+                        vm.haptic(H.LIGHT)
+                    }, modifier = Modifier.heightIn(min = 52.dp), shapes = ButtonDefaults.shapes()) {
+                        Icon(Sym.ArrowBack, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.community_go_back), maxLines = 1)
+                    }
+                }
+                when {
+                    activeStep == "source" && obtainium -> Button(
+                        {
+                            when {
+                                f.json.isBlank() -> fail(ctx.getString(R.string.community_please_paste_json_content))
+                                !oValidJson -> fail(ctx.getString(R.string.community_failed_to_parse_data_please_check))
+                                else -> {
+                                    err = ""
+                                    vm.haptic(H.SELECTION)
+                                    stepKey = "listing"
+                                }
+                            }
+                        },
+                        enabled = f.json.isNotBlank(),
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text(stringResource(R.string.community_continue), maxLines = 1)
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Sym.ArrowForward, null, Modifier.size(18.dp))
+                    }
+                    activeStep == "source" -> Button(
+                        {
+                            vm.haptic(H.SELECTION)
+                            if (source != null) {
+                                autoAdvancedKey = ""
+                                fetchRequested++
+                            } else if (tv && f.downloadUrl.isNotBlank()) {
+                                stepKey = "missing"
+                            } else {
+                                fail(ctx.getString(R.string.community_supported_hosts_hint))
+                            }
+                        },
+                        enabled = f.autoStatus != "loading" && (f.repoUrl.isNotBlank() || (tv && f.downloadUrl.isNotBlank())),
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text(stringResource(if (source != null) R.string.community_fetch_details else R.string.community_continue), maxLines = 1)
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Sym.ArrowForward, null, Modifier.size(18.dp))
+                    }
+                    activeStep == "review" -> if (obtainium && !oReady) {
+                        val fixStep = when {
+                            !oValidJson -> "source"
+                            f.oIcon.isBlank() -> "listing"
+                            else -> "shots"
                         }
+                        Button(
+                            {
+                                err = ""
+                                stepKey = fixStep
+                                vm.haptic(H.SELECTION)
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(stringResource(R.string.community_missing_fields_title), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Sym.Edit, null, Modifier.size(18.dp))
+                        }
+                    } else if (!obtainium && missingFields.isNotEmpty() && "missing" in guidedPages) {
+                        Button(
+                            {
+                                err = ""
+                                stepKey = "missing"
+                                vm.haptic(H.SELECTION)
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(stringResource(R.string.community_missing_fields_title), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Sym.Edit, null, Modifier.size(18.dp))
+                        }
+                    } else Button(
+                        ::submit,
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text(stringResource(R.string.community_generate_github_issue), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Sym.OpenInNew, null, Modifier.size(18.dp))
+                    }
+                    else -> Button(
+                        {
+                            err = ""
+                            stepKey = guidedPages[stepIndex + 1]
+                            vm.haptic(H.SELECTION)
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text(stringResource(R.string.community_continue), maxLines = 1)
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Sym.ArrowForward, null, Modifier.size(18.dp))
                     }
                 }
             }
         }
-        if (obtainium) {
-            Section(1, stringResource(R.string.community_obtainium_export), stringResource(R.string.community_paste_the_json_obtainium_exports_for), f.json.isNotBlank()) {
-                Field(f.json, { f = f.copy(json = it) }, stringResource(R.string.community_obtainium_json), "{\"apps\": [{\"url\": \"https://gitlab.com/...\"}]}", lines = 6, mono = true)
-            }
-            Section(2, stringResource(R.string.community_how_it_appears), stringResource(R.string.community_the_icon_is_required_the_rest), f.oIcon.isNotBlank()) {
-                Field(f.oIcon, { f = f.copy(oIcon = it) }, stringResource(R.string.community_icon_url), "https://...", uri = true, leading = iconPreview(f.oIcon))
-                Field(f.oKeyword, { f = f.copy(oKeyword = it) }, stringResource(R.string.community_release_keyword), stringResource(R.string.community_e_g_app_release))
-                Field(f.oDesc, { f = f.copy(oDesc = it) }, stringResource(R.string.community_description), stringResource(R.string.community_what_does_this_app_do), lines = 3)
-            }
-            screenshots(3)
-        } else {
-            Section(1, stringResource(R.string.community_source), if (android) stringResource(R.string.community_where_the_releases_live_orion_reads) else if (tv) stringResource(R.string.community_tv_where_releases_live) else stringResource(R.string.community_where_people_download_it), sectionsDone[0]) {
-                if (repoForm) {
-                    Field(f.repoUrl, { f = f.copy(repoUrl = it) }, if (android) stringResource(R.string.community_repo_url) else stringResource(R.string.community_repo_url_optional), "https://github.com/owner/repo", uri = true)
-                    if (f.repoUrl.isNotBlank()) {
-                        val (c, ic) = when (f.autoStatus) { "error" -> cs.error to Sym.Warning; "success" -> Safe to Sym.CheckCircle; else -> cs.onSurfaceVariant to Sym.AutoFixHigh }
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.copy(.1f)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (f.autoStatus == "loading") LoadingIndicator(Modifier.size(20.dp)) else Icon(ic, null, Modifier.size(18.dp), tint = c)
-                            Spacer(Modifier.width(10.dp))
-                            Text(f.autoMsg.ifEmpty { stringResource(R.string.community_orion_will_try_to_detect_the) }, style = ty.bodySmall, color = c)
-                        }
-                    }
-                    if (tv) Field(f.downloadUrl, { f = f.copy(downloadUrl = it) }, stringResource(R.string.community_direct_download_link), "https://example.com/download", uri = true)
-                } else Field(f.downloadUrl, { f = f.copy(downloadUrl = it) }, stringResource(R.string.community_direct_download_link_req), "https://example.com/download", uri = true)
+    } else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SubmitHero(platform, rank, rankIcon, cooldown, sectionsDone.count { it }, sectionsDone.size)
+        ErrorNote(err)
+        run {
+            Section(1, stringResource(R.string.community_source), stringResource(R.string.community_where_people_download_it), sectionsDone[0]) {
+                Field(f.downloadUrl, { f = f.copy(downloadUrl = it) }, stringResource(R.string.community_direct_download_link_req), "https://example.com/download", uri = true)
             }
             Section(2, stringResource(R.string.community_details), null, sectionsDone[1]) {
                 Field(f.name, { f = f.copy(name = it) }, stringResource(R.string.community_name), stringResource(R.string.logic_app_name))
@@ -1290,32 +1901,12 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
                 Field(f.description, { f = f.copy(description = it) }, stringResource(R.string.community_description_2), stringResource(R.string.community_a_short_summary_users_will_read), lines = 3)
                 Field(f.icon, { f = f.copy(icon = it) }, stringResource(R.string.community_icon_url), "https://...", uri = true, leading = iconPreview(f.icon))
             }
-            if (repoForm) Section(4, stringResource(R.string.community_release), stringResource(R.string.community_how_orion_picks_the_right_apk), sectionsDone[3]) {
-                Field(f.packageName, { f = f.copy(packageName = it) }, if (android) stringResource(R.string.community_package_name) else stringResource(R.string.community_package_name_optional), "com.example.app", mono = true)
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHighest).padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.community_release_keyword), style = ty.titleSmall)
-                        Text(if (f.manualKeyword) (if (f.autoKeyword.isNotEmpty() && f.keyword == f.autoKeyword) stringResource(R.string.community_suggested_release_keyword, f.keyword) else stringResource(R.string.community_manual_matches_your_keyword)) else stringResource(R.string.community_auto_first_apk_in_the_release), style = ty.bodySmall, color = cs.onSurfaceVariant)
-                    }
-                    IconButton({ help = !help }) { Icon(Sym.Info, stringResource(R.string.community_help_release_keyword)) }
-                    Switch(f.manualKeyword, { f = f.copy(manualKeyword = it); vm.haptic(H.SELECTION) })
-                }
-                AnimatedVisibility(help) {
-                    Surface(shape = RoundedCornerShape(16.dp), color = cs.secondaryContainer) { Text(stringResource(KEYWORD_HELP), Modifier.padding(14.dp), style = ty.bodySmall) }
-                }
-                AnimatedVisibility(f.manualKeyword) { Field(f.keyword, { f = f.copy(keyword = it) }, stringResource(R.string.community_keyword), "apk") }
-                releases?.let { r ->
-                    FilledTonalButton({ vm.tracker.open(r) }, shapes = ButtonDefaults.shapes()) { Icon(Sym.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.community_check_releases_page)) }
-                }
-            }
-            screenshots(if (repoForm) 5 else 4)
+            Section(4, stringResource(R.string.guide_screenshots), stringResource(R.string.community_at_least_3_direct_image_links), shotsDone) { screenshotsContent(false, 16.dp) }
         }
         Column(Modifier.padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             CtaButton(stringResource(R.string.community_generate_github_issue), ::submit, icon = Sym.OpenInNew)
             Text(stringResource(R.string.community_opens_github_issues_in_your_browser), style = ty.bodySmall, color = cs.onSurfaceVariant)
         }
-        val md = Share.markdown(Share.webLink(id))
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(cs.surfaceContainer).clickable { badge = !badge; vm.haptic(H.SELECTION) }
             .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1347,10 +1938,16 @@ fun SubmissionSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDis
 private fun SubmitHero(platform: String, rank: String, rankIcon: ImageVector, cooldown: Int, done: Int, total: Int) = Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
     Text(stringResource(when (platform) { Platform.ANDROID -> R.string.community_submit_an_app; Platform.TV -> R.string.community_submit_a_tv_app; else -> R.string.community_submit_software }), style = ty.headlineSmallEmphasized)
     Text(stringResource(R.string.community_reviewed_on_github_then_it_lands), style = ty.bodyMedium, color = cs.onSurfaceVariant)
-    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Tag(rank, cs.tertiary, rankIcon); Tag(stringResource(R.string.community_h_m_cooldown, cooldown / 60, cooldown % 60), cs.onSurfaceVariant, Sym.Timer)
-        Spacer(Modifier.weight(1f))
-        Text("$done/$total", style = ty.labelLargeEmphasized, color = cs.primary)
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Tag(rank, cs.tertiary, rankIcon)
+            Tag(stringResource(R.string.community_h_m_cooldown, cooldown / 60, cooldown % 60), cs.onSurfaceVariant, Sym.Timer)
+        }
+        Text("$done/$total", style = ty.labelLargeEmphasized, color = cs.primary, maxLines = 1, softWrap = false)
     }
     val p by animateFloatAsState(done / total.toFloat().coerceAtLeast(1f), MaterialTheme.motionScheme.defaultSpatialSpec(), label = "steps")
     LinearWavyProgressIndicator({ p }, Modifier.fillMaxWidth().padding(top = 10.dp))
@@ -1370,11 +1967,16 @@ private fun ModeCard(title: String, desc: String, icon: ImageVector, shape: Roun
             AnimatedVisibility(on, enter = scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeIn(), exit = scaleOut() + fadeOut()) { Icon(Sym.CheckCircle, stringResource(R.string.community_selected), tint = cs.primary) }
         }
         Text(title, Modifier.padding(top = 12.dp), style = ty.titleSmallEmphasized)
-        Text(desc, style = ty.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(desc, style = ty.bodySmall, color = cs.onSurfaceVariant, maxLines = 2)
     }
 }
 
 /** Live preview of a pasted icon link, shown inside the field. */
 private fun iconPreview(url: String): (@Composable () -> Unit)? = url.trim().takeIf { it.startsWith("http") }?.let { u ->
-    { AsyncImage(sanitizeGitHubImageUrl(u), stringResource(R.string.community_icon_preview), Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop) }
+    {
+        Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(cs.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+            Icon(Sym.Image, null, Modifier.size(16.dp), tint = cs.onSurfaceVariant.copy(alpha = 0.6f))
+            AsyncImage(sanitizeGitHubImageUrl(u), stringResource(R.string.community_icon_preview), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+    }
 }

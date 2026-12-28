@@ -102,6 +102,13 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
         vm.orbitIncoming = null
         if (inc.size == 1) { add = inc[0]; adding = true } else importing = inc
     }
+    LaunchedEffect(vm.orbitAddRequest) {
+        if (vm.orbitAddRequest > 0) {
+            vm.orbitAddRequest = 0
+            add = null
+            adding = true
+        }
+    }
     val q = vm.orbitQuery.trim()
     val updates = remember(vm.updates, d.activeDownloads, d.readyToInstall) {
         vm.updates.filter { Orbit.owns(it.id) && it.id !in d.activeDownloads && it.id !in d.readyToInstall }
@@ -163,9 +170,13 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
             item("header", span = full) { Header(vm) }
             item("bar", span = full) {
                 if (selecting) {
-                    SelectionBar(count = picked.size,
+                    SelectionBar(
+                        count = picked.size,
+                        total = shown.size,
                         onCancel = { selecting = false; picked = emptySet() },
-                        onRemove = { vm.orbitRemoveMany(picked); selecting = false; picked = emptySet() })
+                        onSelectAll = { picked = shown.map { it.id }.toSet(); vm.haptic(H.SELECTION) },
+                        onRemove = { vm.orbitRemoveMany(picked); selecting = false; picked = emptySet() },
+                    )
                 } else OrbitBar(
                     sources, tags, pickedSources, pickedTags, updatesOnly, updates.size, s.orbitSort,
                     { pickedSources = emptySet(); pickedTags = emptySet(); updatesOnly = false },
@@ -199,12 +210,25 @@ fun OrbitTab(vm: MainViewModel, padding: PaddingValues) {
     }
     if (!s.seenOrbitHello) OrbitHello(vm)
     vm.orbitRefusal?.let { msg ->
+        val isMetrolist = "metrolist" in msg.lowercase()
+        val localizedMetrolist = stringResource(R.string.orbit_refused_metrolist)
+        val shownMsg = if (!isMetrolist) msg
+            else msg.replace("Orion does not want Metrolist to be added on Orion.", localizedMetrolist)
         AlertDialog(
             onDismissRequest = { vm.orbitRefusal = null },
             icon = { Icon(Sym.WarningAmber, null) },
             title = { Text(stringResource(R.string.guide_not_for_orbit)) },
-            text = { Text(msg) },
-            confirmButton = { Button({ vm.orbitRefusal = null }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.common_ok)) } },
+            text = { Text(shownMsg) },
+            confirmButton = {
+                Button({
+                    vm.orbitRefusal = null
+                    if (isMetrolist) {
+                        adding = false
+                        add = null
+                        vm.openMusicCategory()
+                    }
+                }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.common_ok)) }
+            },
         )
     }
     if (vm.orbitShareAsk) AlertDialog(
@@ -486,13 +510,33 @@ private fun OrbitEmpty() = Column(Modifier.fillMaxWidth().padding(horizontal = 4
 
 /** Shown instead of the filters while marking Orbit apps: how many are marked, remove them together, or cancel. */
 @Composable
-private fun SelectionBar(count: Int, onCancel: () -> Unit, onRemove: () -> Unit) {
+private fun SelectionBar(count: Int, total: Int, onCancel: () -> Unit, onSelectAll: () -> Unit, onRemove: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), shape = RoundedCornerShape(24.dp), color = cs.errorContainer) {
-        Row(Modifier.padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.orbit_selected_count, count), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = cs.onErrorContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.common_cancel), color = cs.onErrorContainer) }
-            FilledTonalButton(onClick = onRemove, enabled = count > 0, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.orbit_remove_selected)) }
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), shape = RoundedCornerShape(24.dp), color = cs.errorContainer, contentColor = cs.onErrorContainer) {
+        Column(Modifier.padding(start = 6.dp, end = 12.dp, top = 4.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onCancel) { Icon(Sym.Close, stringResource(R.string.common_cancel), tint = cs.onErrorContainer) }
+                Text(stringResource(R.string.orbit_selected_count, count), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = cs.onErrorContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (count < total) {
+                    TextButton(onClick = onSelectAll) {
+                        Icon(Sym.DoneAll, null, Modifier.size(18.dp), tint = cs.onErrorContainer)
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.orbit_select_all), color = cs.onErrorContainer, maxLines = 1)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(start = 10.dp), horizontalArrangement = Arrangement.End) {
+                Button(
+                    onClick = onRemove,
+                    enabled = count > 0,
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError),
+                ) {
+                    Icon(Sym.Delete, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.orbit_remove_selected), maxLines = 1)
+                }
+            }
         }
     }
 }

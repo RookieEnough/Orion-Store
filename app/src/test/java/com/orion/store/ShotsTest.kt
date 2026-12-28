@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import coil3.ImageLoader
@@ -257,8 +258,8 @@ class ShotsTest {
             vm.navTo(Tab.SHIZU)
         }
         shot("magisk") {
-            vm.overlays.clear(); vm.tour = false
-            vm.set { it.copy(navDock = "pill") }
+            vm.overlays.clear(); vm.tour = false; vm.dockCoach = false
+            vm.set { it.copy(navDock = "pill", doubleDockGuideSeen = true) }
             vm.magiskCache = com.orion.store.data.MagiskCache(
                 fetchedAt = System.currentTimeMillis(),
                 modules = listOf(
@@ -323,6 +324,184 @@ class ShotsTest {
             vm.doubleDockPrompt = false
             rule.onAllNodesWithContentDescription("Dark").onFirst().performClick()
         }
+        shot("b3_gate_mobile") {
+            vm.overlays.clear(); vm.tour = false; vm.doubleDockPrompt = false
+            vm.forcedTest = "mobile_data_confirm"
+        }
+        shot("b3_gate_dl") {
+            vm.forcedTest = "downloading"
+        }
+        shot("b3_submission") {
+            vm.forcedTest = null; vm.overlays.clear(); vm.navTo(Tab.ANDROID)
+            vm.open(Overlay.SUBMISSION)
+        }
+        shot("b3_bottom_pill") {
+            vm.overlays.clear(); vm.forcedTest = null; vm.dockCoach = false
+            vm.set { it.copy(theme = "light", navDock = "pill", doubleDockGuideSeen = true, dockAction = "submit") }
+            vm.navTo(Tab.ANDROID)
+        }
+        shot("b3_bottom_bar") {
+            vm.overlays.clear(); vm.forcedTest = null; vm.dockCoach = false
+            vm.set { it.copy(theme = "dark", navDock = "bar", doubleDockGuideSeen = true, dockAction = "submit") }
+            vm.navTo(Tab.ANDROID)
+        }
+        shot("fix_dock_search_closed") {
+            vm.overlays.clear(); vm.forcedTest = null; vm.dockCoach = false; vm.dockSearchOpen = false
+            vm.set { it.copy(theme = "light", navDock = "pill", doubleDockGuideSeen = true, dockAction = "search") }
+            vm.navTo(Tab.ANDROID)
+        }
+        shot("fix_dock_search_open") {
+            vm.overlays.clear(); vm.forcedTest = null; vm.dockCoach = false
+            vm.set { it.copy(theme = "light", navDock = "pill", doubleDockGuideSeen = true, dockAction = "search") }
+            vm.navTo(Tab.ANDROID)
+            vm.dockSearchOpen = true
+        }
+        shot("fix_settings_dock_picker") {
+            vm.dockSearchOpen = false; vm.overlays.clear()
+            vm.set { it.copy(theme = "light", dockAction = "profile", userProfile = com.orion.store.data.UserProfile(name = "Rookie")) }
+            vm.openSettings("interface")
+            pump(1500)
+            val all = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy)).filter(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            all.onLast().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1600f) }
+        }
+        shot("fix_dock_settings") {
+            vm.overlays.clear(); vm.forcedTest = null; vm.dockCoach = false; vm.dockSearchOpen = false
+            vm.set { it.copy(theme = "light", navDock = "pill", doubleDockGuideSeen = true, dockAction = "settings") }
+            vm.navTo(Tab.ANDROID)
+        }
+        shot("fix_dock_profile") {
+            vm.overlays.clear(); vm.forcedTest = null; vm.dockCoach = false; vm.dockSearchOpen = false
+            vm.set { it.copy(theme = "light", navDock = "pill", doubleDockGuideSeen = true, dockAction = "profile", userProfile = com.orion.store.data.UserProfile(name = "Rookie")) }
+            vm.navTo(Tab.ANDROID)
+        }
+        shot("fix_sub_obtainium_1") {
+            vm.overlays.clear(); vm.navTo(Tab.ANDROID)
+            vm.set { it.copy(theme = "dark", submissionCount = 3, adWatchCount = 70) }
+            com.orion.store.ui.seedSubmissionDraftForTest(
+                repoUrl = "",
+                name = "",
+                author = "",
+                description = "",
+                icon = "",
+                packageName = "",
+                shots = listOf("https://example.com/1.png", "https://example.com/2.png", "https://example.com/3.png"),
+                mode = "obtainium",
+                obtainiumJson = """{"id":"com.oltd.android","url":"https://github.com/geoffreymainadigital/oldtweetdeck","name":"OldTweetDeck Android"}""",
+                oIcon = "https://example.com/icon.png",
+                oKeyword = "apk",
+                oDesc = "OldTweetDeck client for Android",
+            )
+            vm.open(Overlay.SUBMISSION)
+        }
+        shot("fix_sub_obtainium_2") {
+            rule.onAllNodesWithContentDescription("Step 2", useUnmergedTree = true).onFirst().performClick()
+        }
+        shot("fix_sub_obtainium_4") {
+            rule.onAllNodesWithContentDescription("Step 4", useUnmergedTree = true).onFirst().performClick()
+        }
+        shot("fix2_header_orion_store") {
+            vm.overlays.clear(); vm.forcedTest = null; vm.dockCoach = false; vm.dockSearchOpen = false
+            vm.set { it.copy(theme = "light", navDock = "pill", doubleDockGuideSeen = true, dockAction = "search") }
+            vm.navTo(Tab.ANDROID)
+        }
+        shot("fix2_metrolist_dialog") {
+            vm.overlays.clear(); vm.dockSearchOpen = false
+            vm.set { it.copy(theme = "light", seenOrbitHello = true, dockAction = "none") }
+            vm.navTo(Tab.ORBIT)
+            vm.orbitRefuse(com.orion.store.data.Orbit.refused("https://github.com/mostafaalagamy/Metrolist", "Metrolist")!!)
+        }
+        shot("fix2_orbit_select_all") {
+            vm.orbitRefusal = null
+            com.orion.store.ui.Store.data.update {
+                it.copy(orbit = listOf(
+                    com.orion.store.data.OrbitApp("orbit:a", "https://github.com/a/alpha", name = "Alpha"),
+                    com.orion.store.data.OrbitApp("orbit:b", "https://github.com/b/beta", name = "Beta"),
+                    com.orion.store.data.OrbitApp("orbit:c", "https://github.com/c/gamma", name = "Gamma"),
+                ))
+            }
+            vm.navTo(Tab.ORBIT)
+            pump(800)
+            rule.onAllNodesWithText("Alpha").onFirst().performTouchInput {
+                down(centerLeft + androidx.compose.ui.geometry.Offset(10f, 0f))
+                moveBy(androidx.compose.ui.geometry.Offset(260f, 0f))
+                up()
+            }
+        }
+        shot("fix_dock_coach") {
+            vm.overlays.clear(); vm.forcedTest = null; vm.dockSearchOpen = false
+            vm.set { it.copy(theme = "dark", navDock = "pill", dock2Enabled = true, doubleDockGuideSeen = false, dockAction = "none", aiButton = true) }
+            vm.navTo(Tab.ANDROID)
+            vm.activeDock = 0
+            vm.dockCoach = true
+        }
+        shot("fix_sub_1_source") {
+            vm.overlays.clear(); vm.navTo(Tab.ANDROID)
+            com.orion.store.ui.clearSubmissionDraftForTest()
+            vm.open(Overlay.SUBMISSION)
+        }
+        shot("fix_sub_2_identity") {
+            vm.overlays.clear(); pump(300)
+            com.orion.store.ui.seedSubmissionDraftForTest(
+                repoUrl = "https://github.com/RookieEnough/Orion-Store",
+                name = "Orion Store",
+                author = "RookieEnough",
+                description = "A clean Material 3 Expressive open-source app store for Android, PC, and TV with Orbit release tracking and zero tracking.",
+                icon = "",
+                packageName = "com.orion.store",
+                shots = listOf("https://example.com/1.png", "https://example.com/2.png"),
+            )
+            vm.open(Overlay.SUBMISSION)
+            pump(800)
+            rule.onAllNodesWithContentDescription("Step 2", useUnmergedTree = true).onFirst().performClick()
+        }
+        shot("fix_sub_3_listing") {
+            rule.onAllNodesWithContentDescription("Step 3", useUnmergedTree = true).onFirst().performClick()
+        }
+        shot("fix_sub_4_release") {
+            rule.onAllNodesWithContentDescription("Step 4", useUnmergedTree = true).onFirst().performClick()
+        }
+        shot("fix_sub_5_shots") {
+            rule.onAllNodesWithContentDescription("Step 5", useUnmergedTree = true).onFirst().performClick()
+        }
+        shot("fix_sub_6_missing") {
+            rule.onAllNodesWithContentDescription("Step 6", useUnmergedTree = true).onFirst().performClick()
+        }
+        shot("fix_sub_7_review") {
+            rule.onAllNodesWithContentDescription("Step 7", useUnmergedTree = true).onFirst().performClick()
+        }
+        shot("b3_visuals_sys") {
+            vm.overlays.clear()
+            vm.set { it.copy(theme = "system", isOled = false, systemDarkTheme = "oled", dockAction = "none") }
+            vm.openSettings("visuals")
+        }
+        shot("b3_network_scope") {
+            vm.overlays.clear()
+            vm.set { it.copy(theme = "light", autoUpdateEnabled = true, autoUpdateScope = "orbit") }
+            vm.openSettings("network")
+        }
+    }
+
+    /** Narrow phone reproducing the Step 6 of 6 submission header layout: -Pshots=sub_step6_narrow */
+    @Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
+    @Test fun sub_step6_narrow() {
+        assumeTrue("sub_step6_narrow" in want)
+        val vm = boot(); vm.tour = false
+        vm.navTo(Tab.ANDROID)
+        vm.set { it.copy(theme = "dark", submissionCount = 3, adWatchCount = 70, doubleDockGuideSeen = true) }
+        com.orion.store.ui.seedSubmissionDraftForTest(
+            repoUrl = "https://github.com/geoffreymainadigital/oldtweetdeck",
+            name = "OldTweetDeck Android",
+            author = "geoffreymainadigital",
+            description = "Classic TweetDeck interface wrapped for Android.",
+            icon = "https://example.com/icon.png",
+            packageName = "com.oltd.android",
+            shots = listOf("https://example.com/1.png", "https://example.com/2.png", "https://example.com/3.png"),
+        )
+        vm.open(Overlay.SUBMISSION)
+        pump(1200)
+        rule.onAllNodesWithContentDescription("Step 6", useUnmergedTree = true).onFirst().performClick()
+        pump(1500)
+        captureScreenRoboImage("build/shots/fix_sub_step6_narrow.png", roborazziOptions = opts)
     }
 
     /** Small phone with a bigger font, like budget HiOS phones: -Pshots=smallcompact */

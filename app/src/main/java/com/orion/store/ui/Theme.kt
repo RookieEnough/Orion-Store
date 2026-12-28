@@ -150,12 +150,7 @@ private object InstantMotion : MotionScheme {
 @Composable
 fun OrionTheme(s: Settings, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
-    val follow = s.theme == "system" && !s.isOled
-    val theme = when {
-        follow -> if (androidx.compose.foundation.isSystemInDarkTheme()) "dark" else "light"
-        s.isOled -> "oled"
-        else -> s.theme
-    }
+    val theme = s.effectiveTheme(androidx.compose.foundation.isSystemInDarkTheme())
     val dyn = s.materialYouEnabled && Build.VERSION.SDK_INT >= 31
     // Theme objects are remembered: fresh instances on every Settings change re-ran the whole tree through these static locals.
     val colors = remember(theme, dyn, s.palette, s.customPalettes) {

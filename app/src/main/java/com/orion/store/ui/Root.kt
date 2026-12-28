@@ -4,7 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -16,9 +17,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.rememberScrollState
@@ -33,9 +38,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -49,6 +58,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -120,9 +130,20 @@ private fun Home(vm: MainViewModel) {
     LaunchedEffect(hasDock2) { if (!hasDock2 && vm.activeDock != 0) vm.activeDock = 0 }
     val nav = navPlacement(); val rail = nav == "rail"; val topDock = nav == "top"; val bottomDock = nav == "bottom"
     val density = LocalDensity.current
-    val navDensity = Density(density.density * s.bottomNavScale.coerceIn(.8f, 1.2f), density.fontScale)
+    val navScale = s.bottomNavScale.coerceIn(.8f, 1.2f)
+    val navDensity = Density(density.density * navScale, density.fontScale)
+    val oled = s.effectiveOled(isSystemInDarkTheme())
+    val activeDockId = DOCKS.firstOrNull { it.id == s.navDock && it.unlocked(s) }?.id ?: "pill"
+    val dockAction = s.dockAction.takeIf { it in Settings.DOCK_ACTIONS && it != "none" }
+    val searchInCircle = dockAction == "search" && vm.tab != Tab.ABOUT
+    val showDockSearchBar = searchInCircle && vm.dockSearchOpen
+    val imeOpen = WindowInsets.ime.getBottom(density) > 0
     val updateCount = vm.updates.size
-    LaunchedEffect(vm.tab) { vm.navShown = true }
+    LaunchedEffect(vm.tab, s.dockAction) {
+        vm.navShown = true
+        if (!searchInCircle && vm.dockSearchOpen) vm.dockSearchOpen = false
+    }
+    BackHandler(enabled = showDockSearchBar) { vm.dockSearchOpen = false }
     val hideOnScroll = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -133,7 +154,7 @@ private fun Home(vm: MainViewModel) {
     }
     Row(Modifier.fillMaxSize()) {
         if (rail) CompositionLocalProvider(LocalDensity provides navDensity) {
-            NavigationRail(containerColor = if (s.isOled) Color.Black else MaterialTheme.colorScheme.surfaceContainer, header = {
+            NavigationRail(containerColor = if (oled) Color.Black else MaterialTheme.colorScheme.surfaceContainer, header = {
                 Spacer(Modifier.height(12.dp))
                 if (s.aiButton) AiStarFace(vm, Modifier.padding(vertical = 8.dp))
             }) {
@@ -144,6 +165,11 @@ private fun Home(vm: MainViewModel) {
                         dock2.forEach { n -> NavigationRailItem(vm.tab == n.tab, { vm.navTo(n.tab) }, { NavIcon(n, vm.tab == n.tab, updateCount) }, label = { Text(stringResource(n.label), maxLines = 1) }) }
                     }
                 }
+                if (dockAction != null && (dockAction != "search" || vm.tab != Tab.ABOUT)) {
+                    Spacer(Modifier.height(8.dp))
+                    DockCircleButton(vm, dockAction, oled, 2.dp)
+                    Spacer(Modifier.height(12.dp))
+                }
             }
         }
         Box(Modifier.weight(1f)) {
@@ -152,7 +178,8 @@ private fun Home(vm: MainViewModel) {
                 contentWindowInsets = WindowInsets(0),
                 snackbarHost = {},
                 floatingActionButton = {
-                    androidx.compose.animation.AnimatedVisibility(vm.cleanupPill && vm.selectedApp == null && vm.overlays.isEmpty(), Modifier.padding(bottom = if (bottomDock) 80.dp else 0.dp),
+                    val fabLift = (if (bottomDock) 80.dp else 0.dp) + (if (!rail && activeDockId == "bar" && dockAction != null) 64.dp else 0.dp)
+                    androidx.compose.animation.AnimatedVisibility(vm.cleanupPill && vm.selectedApp == null && vm.overlays.isEmpty(), Modifier.padding(bottom = fabLift),
                         enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
                         ExtendedFloatingActionButton({ vm.batchCleanup() }, containerColor = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
                             Icon(Sym.CleaningServices, null); Spacer(Modifier.width(12.dp))
@@ -167,8 +194,9 @@ private fun Home(vm: MainViewModel) {
                 // Status bar is hidden; its slot is kept so the header clears the camera cutout, and content scrolls up through it.
                 val top = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
                 // A top dock floats over the first row, so the content starts under it (scaled like the dock itself)
-                val dockH = 80.dp * s.bottomNavScale.coerceIn(.8f, 1.2f)
-                val inner = PaddingValues(top = top + if (topDock) dockH else 0.dp, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (bottomDock) 84.dp else 16.dp)
+                val dockH = 80.dp * navScale
+                val bottomExtra = if (!rail && activeDockId == "bar" && dockAction != null) 64.dp else 0.dp
+                val inner = PaddingValues(top = top + if (topDock) dockH else 0.dp, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + (if (bottomDock) 84.dp else 16.dp) + bottomExtra)
                 // Tab switches swap instantly. The fade-through used to compose and draw both screens at once, and with a
                 // grid full of artwork the incoming tab's icons loaded while the outgoing one was still on screen: that is
                 // what read as a laggy, glitchy switch. Each tab keeps its saved state (scroll, entrances) while away.
@@ -190,10 +218,71 @@ private fun Home(vm: MainViewModel) {
             // so the gesture it asks for is the one that ends it.
             if (!rail && vm.dockCoach) DockSwipeCoach(vm, topDock)
             LaunchedEffect(rail, vm.dockCoach) { if (rail && vm.dockCoach) vm.dockCoach = false }
-            if (!rail) CompositionLocalProvider(LocalDensity provides navDensity) {
-                FloatingNav(vm, dock1, dock2, updateCount, vm.navShown, topDock, Modifier.align(if (topDock) Alignment.TopCenter else Alignment.BottomCenter))
+            val visibleDockAction = dockAction?.takeUnless { it == "search" && vm.tab == Tab.ABOUT }
+            val searchClearance = when {
+                imeOpen -> 12.dp
+                bottomDock && activeDockId == "bar" -> 86.dp * navScale + 12.dp
+                bottomDock && activeDockId == "labels" -> 76.dp * navScale + (if (hasDock2 && s.dockStyle != "flat") 32.dp else 18.dp)
+                bottomDock -> 66.dp * navScale + (if (hasDock2 && s.dockStyle != "flat") 32.dp else 18.dp)
+                else -> 16.dp
             }
-            if (!rail && s.aiButton) AiStar(vm)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showDockSearchBar,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = searchClearance),
+                enter = slideInVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it / 2 } + fadeIn(),
+                exit = slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it / 2 } + fadeOut(),
+            ) {
+                val subtitle = NAV.firstOrNull { it.tab == vm.tab }?.subtitle?.let { stringResource(it) } ?: ""
+                SearchPill(
+                    vm,
+                    subtitle,
+                    Modifier.widthIn(max = if (rail) 560.dp else 620.dp),
+                    focusSignal = vm.searchFocusTick,
+                    bottom = true,
+                    onCollapse = { vm.dockSearchOpen = false },
+                )
+            }
+            if (!rail && activeDockId == "bar" && visibleDockAction != null && !showDockSearchBar && !imeOpen) {
+                val qaDrop by animateFloatAsState(if (vm.navShown) 0f else 1f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "qaDrop")
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 16.dp, bottom = 86.dp * navScale + 12.dp)
+                        .graphicsLayer { translationY = qaDrop * (size.height + 160f) }
+                ) {
+                    DockCircleButton(vm, visibleDockAction, oled, if (s.perf == "lite") 2.dp else 8.dp)
+                }
+            }
+            if (!rail && !imeOpen) CompositionLocalProvider(LocalDensity provides navDensity) {
+                if (activeDockId != "bar" && visibleDockAction != null) {
+                    val drop by animateFloatAsState(if (vm.navShown || vm.dockCoach) 0f else 1f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "rowDrop")
+                    val dn = LocalDensity.current
+                    val past = if (topDock) WindowInsets.statusBarsIgnoringVisibility.getTop(dn) else WindowInsets.navigationBars.getBottom(dn)
+                    val edge = if (topDock) Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).padding(top = 8.dp) else Modifier.navigationBarsPadding().padding(bottom = 12.dp)
+                    Row(
+                        Modifier
+                            .align(if (topDock) Alignment.TopCenter else Alignment.BottomCenter)
+                            .padding(horizontal = 12.dp)
+                            .then(edge)
+                            .graphicsLayer { translationY = (if (topDock) -1 else 1) * drop * (size.height + past + 32.dp.toPx()) },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FloatingNav(vm, dock1, dock2, updateCount, true, topDock, Modifier.weight(1f, fill = false), applyEdgeAndSlide = false)
+                        DockCircleButton(vm, visibleDockAction, oled, if (s.perf == "lite") 2.dp else 8.dp)
+                    }
+                } else {
+                    FloatingNav(vm, dock1, dock2, updateCount, vm.navShown || vm.dockCoach, topDock, Modifier.align(if (topDock) Alignment.TopCenter else Alignment.BottomCenter))
+                }
+            }
+            // Hide the draggable AI star while the dock coach is shown so it never overlaps the coach card.
+            if (!rail && s.aiButton && !vm.dockCoach) AiStar(vm)
         }
     }
 }
@@ -220,7 +309,7 @@ private fun BoxScope.AiStar(vm: MainViewModel) = BoxWithConstraints(Modifier.mat
     val size = with(d) { 44.dp.toPx() }; val m = with(d) { 12.dp.toPx() }
     val spanX = (constraints.maxWidth - size - 2 * m).coerceAtLeast(1f); val spanY = (constraints.maxHeight - size - 2 * m).coerceAtLeast(1f)
     // Default spot: right edge, just above the dock
-    var x by remember { mutableFloatStateOf(s.aiFabX.takeIf { it >= 0f } ?: 1f) }; var y by remember { mutableFloatStateOf(s.aiFabY.takeIf { it >= 0f } ?: .84f) }
+    var x by remember { mutableFloatStateOf(s.aiFabX.takeIf { it >= 0f } ?: 1f) }; var y by remember(s.aiFabY) { mutableFloatStateOf(s.aiFabY.takeIf { it >= 0f } ?: .84f) }
     var dragging by remember { mutableStateOf(false) }
     AiStarFace(vm, Modifier.offset { androidx.compose.ui.unit.IntOffset((m + x * spanX).toInt(), (m + y * spanY).toInt()) }
         .pointerInput(spanX, spanY) {
@@ -239,58 +328,149 @@ fun navPlacement(): String {
     return LocalS.current.wideNav.takeIf { it == "bottom" || it == "top" } ?: "rail"
 }
 
-/** Points at the dock and asks for the swipe, then gets out of the way. Nothing dismisses it but a real dock switch: the scrim
- *  consumes every touch on the page, and Back is swallowed too. */
+/** Listens on the Initial pass so a deliberate swipe wins over child tab taps and fires as soon as it crosses [swipePx],
+ *  before the OS gesture bar can cancel onDragEnd (#419). Plain taps stay under [swipePx] and pass through untouched. */
+private fun Modifier.dockSwipeGesture(
+    key1: Any?,
+    key2: Any?,
+    horizontal: Boolean,
+    swipePx: Float,
+    allowNegative: Boolean,
+    allowPositive: Boolean,
+    onSwitch: () -> Unit,
+): Modifier = pointerInput(key1, key2, horizontal, swipePx, allowNegative, allowPositive) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var triggered = false
+        while (true) {
+            val ev = awaitPointerEvent(PointerEventPass.Initial)
+            val change = ev.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) {
+                if (triggered) change.consume()
+                break
+            }
+            if (triggered) {
+                change.consume()
+                continue
+            }
+            val dx = change.position.x - down.position.x
+            val dy = change.position.y - down.position.y
+            val primary = if (horizontal) dx else dy
+            val cross = if (horizontal) dy else dx
+            if (kotlin.math.abs(primary) >= swipePx && kotlin.math.abs(primary) > kotlin.math.abs(cross) * 1.15f) {
+                val hit = (primary <= -swipePx && allowNegative) || (primary >= swipePx && allowPositive)
+                if (hit) {
+                    triggered = true
+                    change.consume()
+                    onSwitch()
+                }
+            }
+        }
+    }
+}
+
+/** Points at the dock and explains how to switch docks (#419). Never soft-locks: users can swipe directly on the dock OR
+ *  anywhere on the overlay, press Back, or tap Got it. */
 @Composable
 private fun BoxScope.DockSwipeCoach(vm: MainViewModel, top: Boolean) {
     val cs = MaterialTheme.colorScheme
     val s = LocalS.current
+    val dn = LocalDensity.current
     val classicBar = (DOCKS.firstOrNull { it.id == s.navDock && it.unlocked(s) }?.id ?: "pill") == "bar"
-    BackHandler(enabled = vm.dockCoach) { /* the coach ends on a successful switch, not on Back */ }
-    Box(
-        Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) {
-            awaitPointerEventScope { while (true) { awaitPointerEvent().changes.forEach { it.consume() } } }
-        },
-    )
-    val bob by rememberInfiniteTransition(label = "coachBob").animateFloat(
+    val swipePx = with(dn) { 28.dp.toPx() }
+    BackHandler(enabled = vm.dockCoach) { vm.dismissDockCoach() }
+    val bob by if (s.calm) remember { mutableFloatStateOf(0.5f) } else rememberInfiniteTransition(label = "coachBob").animateFloat(
         0f, 1f,
         infiniteRepeatable(tween(760, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Reverse),
         label = "coachBobValue",
     )
-    Column(
-        Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter)
-            .padding(bottom = if (top) 0.dp else 96.dp, top = if (top) 96.dp else 0.dp)
-            .offset { androidx.compose.ui.unit.IntOffset(0, ((if (top) 1 else -1) * (18 + 14 * bob).dp.toPx()).toInt()) }
-            .padding(horizontal = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    val edgePad = if (top) Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).padding(top = 104.dp)
+    else Modifier.navigationBarsPadding().padding(bottom = 104.dp)
+    val arrow = when {
+        classicBar -> Sym.ArrowBack
+        top -> Sym.ArrowDownward
+        else -> Sym.ArrowUpward
+    }
+    // Keep the card and arrow inside the swipe-listening box so swiping directly on the card or scrim both work (#419).
+    Box(
+        Modifier
+            .matchParentSize()
+            .background(Color.Black.copy(alpha = 0.56f))
+            .dockSwipeGesture(
+                key1 = classicBar,
+                key2 = vm.activeDock,
+                horizontal = classicBar,
+                swipePx = swipePx,
+                allowNegative = true,
+                allowPositive = classicBar || top,
+            ) { vm.switchDock(1 - vm.activeDock, fromBar = classicBar) }
+            .pointerInput(Unit) {
+                awaitPointerEventScope { while (true) { awaitPointerEvent().changes.forEach { it.consume() } } }
+            },
     ) {
-        Icon(
-            if (classicBar) Sym.ArrowBack else Sym.ArrowUpward, null,
-            Modifier.size(44.dp),
-            tint = cs.onPrimary,
-        )
-        Surface(shape = RoundedCornerShape(20.dp), color = cs.primary, contentColor = cs.onPrimary) {
-            Text(
-                stringResource(if (classicBar) R.string.root_dock_coach_swipe_bar else R.string.root_dock_coach_swipe_pill),
-                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                style = MaterialTheme.typography.titleSmall,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
+        Column(
+            Modifier
+                .align(if (top) Alignment.TopCenter else Alignment.BottomCenter)
+                .then(edgePad)
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (top) {
+                Icon(
+                    arrow, null,
+                    Modifier.size(36.dp).graphicsLayer { translationY = (4 + 8 * bob).dp.toPx() },
+                    tint = Color.White,
+                )
+            }
+            Surface(
+                modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                color = cs.surfaceContainerHigh,
+                contentColor = cs.onSurface,
+                shadowElevation = 6.dp,
+            ) {
+                Column(
+                    Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        stringResource(if (classicBar) R.string.root_dock_coach_swipe_bar else R.string.root_dock_coach_swipe_pill),
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    Text(
+                        stringResource(R.string.root_dock_coach_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    FilledTonalButton(
+                        onClick = { vm.haptic(H.SELECTION); vm.dismissDockCoach() },
+                        modifier = Modifier.padding(top = 4.dp),
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text(stringResource(R.string.root_got_it))
+                    }
+                }
+            }
+            if (!top) {
+                Icon(
+                    arrow, null,
+                    Modifier.size(36.dp).graphicsLayer { translationY = -(4 + 8 * bob).dp.toPx() },
+                    tint = Color.White,
+                )
+            }
         }
-        Text(
-            stringResource(R.string.root_dock_coach_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = .85f),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
     }
 }
 /** The dock in the style picked in Settings (see [DOCKS]); every style slides away while scrolling down. A locked style falls back to the pill.
  *  Supports Dock 1 <-> Dock 2 switching: swipe up on pill docks (stacked deck animation), swipe left on full-screen classic bar. */
 @Composable
-private fun FloatingNav(vm: MainViewModel, dock1: List<NavItem>, dock2: List<NavItem>, updates: Int, shown: Boolean, top: Boolean, modifier: Modifier) {
+private fun FloatingNav(vm: MainViewModel, dock1: List<NavItem>, dock2: List<NavItem>, updates: Int, shown: Boolean, top: Boolean, modifier: Modifier, applyEdgeAndSlide: Boolean = true) {
     val cs = MaterialTheme.colorScheme; val s = LocalS.current
+    val oled = s.effectiveOled(isSystemInDarkTheme())
     val dock = DOCKS.firstOrNull { it.id == s.navDock && it.unlocked(s) }?.id ?: "pill"
     val hasDock2 = s.dock2Enabled && dock2.isNotEmpty()
     val dockIdx = if (hasDock2) vm.activeDock.coerceIn(0, 1) else 0
@@ -298,25 +478,21 @@ private fun FloatingNav(vm: MainViewModel, dock1: List<NavItem>, dock2: List<Nav
     // Slides by its own height plus everything past it (system bar, margin, shadow), so no sliver stays on screen at any dock size or inset
     val dn = LocalDensity.current
     val past = if (top) WindowInsets.statusBarsIgnoringVisibility.getTop(dn) else WindowInsets.navigationBars.getBottom(dn)
-    val slide = Modifier.graphicsLayer { translationY = (if (top) -1 else 1) * drop * (size.height + past + 32.dp.toPx()) }
-    val edge = if (top) Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).padding(top = 8.dp) else Modifier.navigationBarsPadding().padding(bottom = 12.dp)
+    val slide = if (applyEdgeAndSlide) Modifier.graphicsLayer { translationY = (if (top) -1 else 1) * drop * (size.height + past + 32.dp.toPx()) } else Modifier
+    val edge = if (applyEdgeAndSlide) { if (top) Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).padding(top = 8.dp) else Modifier.navigationBarsPadding().padding(bottom = 12.dp) } else Modifier
     val navElev = if (s.perf == "lite") 2.dp else 8.dp
-    val swipePx = with(dn) { 26.dp.toPx() }
+    val swipePx = with(dn) { 24.dp.toPx() }
     if (dock == "bar") {
         // The classic bar spans the screen on phones; wide screens get it as a floating card, so it never stretches edge to edge
         val wide = LocalWidthClass.current.wide
-        var dragX by remember { mutableFloatStateOf(0f) }
-        val barSwipe = if (!hasDock2) Modifier else Modifier.pointerInput(hasDock2, dockIdx) {
-            detectHorizontalDragGestures(
-                onDragStart = { dragX = 0f },
-                onDragEnd = {
-                    if (dragX <= -swipePx) vm.switchDock(1 - dockIdx, fromBar = true)
-                    else if (dragX >= swipePx && dockIdx == 1) vm.switchDock(0, fromBar = true)
-                    dragX = 0f
-                },
-                onDragCancel = { dragX = 0f },
-            ) { c, d -> c.consume(); dragX += d }
-        }
+        val barSwipe = if (!hasDock2) Modifier else Modifier.dockSwipeGesture(
+            key1 = hasDock2,
+            key2 = dockIdx,
+            horizontal = true,
+            swipePx = swipePx,
+            allowNegative = true,
+            allowPositive = dockIdx == 1,
+        ) { vm.switchDock(1 - dockIdx, fromBar = true) }
         val m = if (wide) modifier.then(edge).then(slide).widthIn(max = 560.dp).shadow(navElev, RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp)).then(barSwipe)
         else modifier.then(slide).then(barSwipe)
         Box(m) {
@@ -328,7 +504,7 @@ private fun FloatingNav(vm: MainViewModel, dock1: List<NavItem>, dock2: List<Nav
             }, label = "bar_dock") { active ->
                 val activeItems = if (active == 1) dock2 else dock1
                 val tight = activeItems.size >= 6
-                NavigationBar(containerColor = if (s.isOled) Color.Black else cs.surfaceContainer, windowInsets = if (wide) WindowInsets(0) else NavigationBarDefaults.windowInsets) {
+                NavigationBar(containerColor = if (oled) Color.Black else cs.surfaceContainer, windowInsets = if (wide) WindowInsets(0) else NavigationBarDefaults.windowInsets) {
                     activeItems.forEach { n -> NavigationBarItem(vm.tab == n.tab, { vm.navTo(n.tab) }, { NavIcon(n, vm.tab == n.tab, updates) }, label = { Text(stringResource(n.label), maxLines = 1, overflow = TextOverflow.Ellipsis, style = if (tight) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium) }) }
                 }
             }
@@ -340,19 +516,14 @@ private fun FloatingNav(vm: MainViewModel, dock1: List<NavItem>, dock2: List<Nav
         }
         return
     }
-    var dragY by remember { mutableFloatStateOf(0f) }
-    val pillSwipe = if (!hasDock2) Modifier else Modifier.pointerInput(hasDock2, dockIdx, top) {
-        detectVerticalDragGestures(
-            onDragStart = { dragY = 0f },
-            onDragEnd = {
-                if (dragY <= -swipePx) vm.switchDock(1 - dockIdx, fromBar = false)
-                else if (dragY >= swipePx && dockIdx == 1) vm.switchDock(0, fromBar = false)
-                dragY = 0f
-            },
-            onDragCancel = { dragY = 0f },
-        ) { c, d -> c.consume(); dragY += d }
-    }
-    val oled = s.isOled
+    val pillSwipe = if (!hasDock2) Modifier else Modifier.dockSwipeGesture(
+        key1 = hasDock2,
+        key2 = dockIdx to top,
+        horizontal = false,
+        swipePx = swipePx,
+        allowNegative = !top || dockIdx == 1,
+        allowPositive = top || dockIdx == 1,
+    ) { vm.switchDock(1 - dockIdx, fromBar = false) }
     val frontColor = if (oled) Color.Black else cs.surfaceContainerHigh.copy(alpha = if (s.glassEffect) .96f else 1f)
     val backColor = if (oled) Color(0xFF121212) else cs.surfaceContainerHighest
     val dockShape = if (dock == "labels") RoundedCornerShape(28.dp) else Pill
@@ -475,12 +646,100 @@ private val DOCK_SHAPES = listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Clo
 @Composable
 private fun ExpressiveDock(vm: MainViewModel, items: List<NavItem>, updates: Int, modifier: Modifier) {
     val s = LocalS.current
-    HorizontalFloatingToolbar(true, modifier, colors = if (s.isOled) FloatingToolbarDefaults.standardFloatingToolbarColors(toolbarContainerColor = Color.Black)
+    val oled = s.effectiveOled(isSystemInDarkTheme())
+    HorizontalFloatingToolbar(true, modifier, colors = if (oled) FloatingToolbarDefaults.standardFloatingToolbarColors(toolbarContainerColor = Color.Black)
         else FloatingToolbarDefaults.standardFloatingToolbarColors()) {
         items.forEach { n ->
             val on = vm.tab == n.tab
             FilledIconToggleButton(on, { vm.navTo(n.tab) }, modifier = Modifier.size(if (items.size >= 6) 48.dp else 52.dp), shapes = IconButtonDefaults.toggleableShapes(),
                 colors = IconButtonDefaults.filledIconToggleButtonColors(containerColor = Color.Transparent)) { NavIcon(n, on, updates) }
+        }
+    }
+}
+
+/** Single optional circular action button placed directly after the floating dock. */
+@Composable
+private fun DockCircleButton(vm: MainViewModel, id: String, oled: Boolean, elevation: androidx.compose.ui.unit.Dp) {
+    val cs = MaterialTheme.colorScheme; val d = LocalD.current; val s = LocalS.current
+    val pending = vm.updates.count { it.id !in d.activeDownloads && it.id !in d.readyToInstall }
+    val queueCount = d.activeDownloads.size + d.readyToInstall.size + pending
+    val hasQuery = when (vm.tab) {
+        Tab.MYAPPS -> vm.libraryQuery.isNotBlank()
+        Tab.ORBIT -> vm.orbitQuery.isNotBlank()
+        Tab.SHIZU -> vm.shizuQuery.isNotBlank()
+        Tab.MAGISK -> vm.magiskQuery.isNotBlank()
+        Tab.ABOUT -> false
+        else -> d.tab(vm.tab.key()).query.isNotBlank()
+    }
+    val primaryTone = id == "submit" || (id == "search" && vm.dockSearchOpen)
+    val (icon, cdRes) = when (id) {
+        "search" -> (if (vm.dockSearchOpen) Sym.Close else Sym.Search) to R.string.quick_action_search
+        "submit" -> Sym.Add to R.string.store_submit_app
+        "downloads" -> Sym.Downloading to R.string.settings_downloads
+        "orbit_add" -> Sym.Orbit to R.string.orbit_add_to_orbit
+        "profile" -> Sym.Person to R.string.root_profile
+        else -> Sym.Settings to R.string.root_settings
+    }
+    val profileCd = stringResource(R.string.root_profile)
+    val profile = s.userProfile
+    val avatarUrl = profile?.avatarUrl?.ifEmpty { null } ?: profile?.avatarId?.let { aid -> CHARACTERS.firstOrNull { it.id == aid }?.url }
+    val bg = when {
+        primaryTone -> cs.primaryContainer
+        oled -> Color.Black
+        else -> cs.surfaceContainerHigh
+    }
+    val fg = if (primaryTone) cs.onPrimaryContainer else cs.onSurface
+    val border = if (oled && !primaryTone) androidx.compose.foundation.BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)) else null
+    Surface(
+        onClick = {
+            vm.haptic(H.LIGHT)
+            when (id) {
+                "search" -> {
+                    val next = !vm.dockSearchOpen
+                    vm.dockSearchOpen = next
+                    if (next) vm.searchFocusTick++
+                }
+                "submit" -> vm.open(Overlay.SUBMISSION)
+                "downloads" -> vm.open(Overlay.DOWNLOADS)
+                "orbit_add" -> { vm.navTo(Tab.ORBIT); vm.orbitAddRequest++ }
+                "settings" -> vm.openSettings()
+                "profile" -> vm.openProfileStats()
+            }
+        },
+        modifier = Modifier.size(56.dp),
+        shape = CircleShape,
+        color = bg,
+        contentColor = fg,
+        shadowElevation = elevation,
+        border = border,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            when {
+                id == "profile" -> Box(
+                    Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(cs.secondaryContainer)
+                        .semantics { contentDescription = profileCd },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!avatarUrl.isNullOrEmpty()) AsyncImage(pngAvatar(avatarUrl), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else Text(profile?.name?.firstOrNull()?.uppercase() ?: "U", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = cs.onSecondaryContainer)
+                }
+                id == "settings" && (queueCount > 0 || vm.storeUpdateAvailable) -> BadgedBox({
+                    when {
+                        queueCount > 0 -> Badge(Modifier.offset(x = 2.dp, y = (-2).dp), containerColor = cs.tertiaryContainer, contentColor = cs.onTertiaryContainer) { Text("$queueCount") }
+                        vm.storeUpdateAvailable -> Badge(Modifier.offset(x = 2.dp, y = (-2).dp)) { Text("!") }
+                    }
+                }) { Icon(icon, stringResource(cdRes), Modifier.size(24.dp)) }
+                id == "downloads" && queueCount > 0 -> BadgedBox({
+                    Badge(Modifier.offset(x = 2.dp, y = (-2).dp), containerColor = cs.tertiaryContainer, contentColor = cs.onTertiaryContainer) { Text("$queueCount") }
+                }) { Icon(icon, stringResource(cdRes), Modifier.size(22.dp)) }
+                id == "search" && hasQuery && !vm.dockSearchOpen -> BadgedBox({
+                    Badge(Modifier.size(8.dp).offset(x = 2.dp, y = (-2).dp), containerColor = cs.primary)
+                }) { Icon(icon, stringResource(cdRes), Modifier.size(24.dp)) }
+                else -> Icon(icon, stringResource(cdRes), Modifier.size(24.dp))
+            }
         }
     }
 }
@@ -518,37 +777,52 @@ fun Header(vm: MainViewModel) {
     val s = LocalS.current; val d = LocalD.current; val cs = MaterialTheme.colorScheme
     val subtitle = NAV.firstOrNull { it.tab == vm.tab }?.subtitle?.let { stringResource(it) } ?: ""
     Row(Modifier.fillMaxWidth().height(72.dp).padding(start = 16.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val searchInCircle = s.dockAction == "search" && vm.tab != Tab.ABOUT
         Box(Modifier.weight(1f)) {
-            if (vm.tab == Tab.ABOUT) Row(verticalAlignment = Alignment.CenterVertically) {
-                Logo(vm); Spacer(Modifier.width(12.dp)); Text(subtitle, style = MaterialTheme.typography.titleLargeEmphasized)
-            } else SearchPill(vm, subtitle)
+            if (vm.tab == Tab.ABOUT || searchInCircle) Row(verticalAlignment = Alignment.CenterVertically) {
+                val headTitle = if (searchInCircle) stringResource(R.string.vm_orion_store)
+                    else subtitle.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+                Logo(vm); Spacer(Modifier.width(12.dp)); Text(headTitle, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else SearchPill(vm, subtitle, focusSignal = vm.searchFocusTick)
         }
         AnimatedVisibility(vm.storeUpdateAvailable) {
             FilledTonalIconButton({ vm.fBypassed = false; vm.set { it.copy(postponedStoreUpdateUntil = 0L) }; vm.loadApps(true) }, shapes = IconButtonDefaults.shapes()) { Icon(Sym.SystemUpdate, stringResource(R.string.root_store_update)) }
         }
         if (Device.isTv) TvBetaPill(vm)
         if (vm.tab == Tab.ABOUT) IconButton({ vm.haptic(H.LIGHT); vm.open(Overlay.GUIDE) }) { Icon(Sym.MenuBook, stringResource(R.string.guide_know_orion)) }
-        // The pill carries the shield on store tabs; the Dev tab has no pill, so it sits here. The megaphone, when there is news, lives here too.
-        if (vm.tab == Tab.ABOUT) ShieldButton(vm)
+        // The pill carries the shield on store tabs; when search sits in the dock circle or on the Dev tab, keep shield here cleanly.
+        if (vm.tab == Tab.ABOUT || searchInCircle) ShieldButton(vm)
         else AnnouncementButton(vm)
-        // Updates already downloading or waiting to install are counted by those two sets; adding vm.updates.size counted them twice.
-        val pendingUpdates = vm.updates.count { it.id !in d.activeDownloads && it.id !in d.readyToInstall }
-        val queueCount = d.activeDownloads.size + d.readyToInstall.size + pendingUpdates
-        IconButton({ vm.openSettings() }) {
-            BadgedBox({
-                when {
-                    queueCount > 0 -> Badge(Modifier.offset(x = (-2).dp, y = 4.dp), containerColor = cs.tertiaryContainer, contentColor = cs.onTertiaryContainer) { Text("$queueCount") }
-                    vm.storeUpdateAvailable -> Badge(Modifier.offset(x = (-2).dp, y = 4.dp)) { Text("!") }
-                }
-            }) { Icon(Sym.Settings, stringResource(R.string.root_settings)) }
+        if (s.dockAction != "settings") {
+            // Updates already downloading or waiting to install are counted by those two sets; adding vm.updates.size counted them twice.
+            val pendingUpdates = vm.updates.count { it.id !in d.activeDownloads && it.id !in d.readyToInstall }
+            val queueCount = d.activeDownloads.size + d.readyToInstall.size + pendingUpdates
+            IconButton({ vm.openSettings() }) {
+                BadgedBox({
+                    when {
+                        queueCount > 0 -> Badge(Modifier.offset(x = (-2).dp, y = 4.dp), containerColor = cs.tertiaryContainer, contentColor = cs.onTertiaryContainer) { Text("$queueCount") }
+                        vm.storeUpdateAvailable -> Badge(Modifier.offset(x = (-2).dp, y = 4.dp)) { Text("!") }
+                    }
+                }) { Icon(Sym.Settings, stringResource(R.string.root_settings)) }
+            }
         }
-        val p = s.userProfile
-        // Keep the saved avatarId visible when avatarUrl is missing or empty
-        val headerAvatarUrl = p?.avatarUrl?.ifEmpty { null } ?: p?.avatarId?.let { id -> CHARACTERS.firstOrNull { it.id == id }?.url }
-        IconButton(vm::openProfileStats) {
-            Box(Modifier.size(34.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
-                if (!headerAvatarUrl.isNullOrEmpty()) AsyncImage(pngAvatar(headerAvatarUrl), stringResource(R.string.root_profile), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                else Text(p?.name?.firstOrNull()?.uppercase() ?: "U", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Black, color = cs.onSecondaryContainer)
+        if (s.dockAction != "profile") {
+            val p = s.userProfile
+            val profileCd = stringResource(R.string.root_profile)
+            // Keep the saved avatarId visible when avatarUrl is missing or empty
+            val headerAvatarUrl = p?.avatarUrl?.ifEmpty { null } ?: p?.avatarId?.let { id -> CHARACTERS.firstOrNull { it.id == id }?.url }
+            IconButton(vm::openProfileStats) {
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(cs.secondaryContainer)
+                        .semantics { contentDescription = profileCd },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!headerAvatarUrl.isNullOrEmpty()) AsyncImage(pngAvatar(headerAvatarUrl), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else Text(p?.name?.firstOrNull()?.uppercase() ?: "U", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Black, color = cs.onSecondaryContainer)
+                }
             }
         }
     }
@@ -581,8 +855,16 @@ private fun Logo(vm: MainViewModel) {
 }
 
 @Composable
-private fun SearchPill(vm: MainViewModel, scope: String) {
-    val cs = MaterialTheme.colorScheme
+private fun SearchPill(
+    vm: MainViewModel,
+    scope: String,
+    modifier: Modifier = Modifier,
+    focusSignal: Int = 0,
+    bottom: Boolean = false,
+    onCollapse: (() -> Unit)? = null,
+) {
+    val cs = MaterialTheme.colorScheme; val s = LocalS.current
+    val oled = s.effectiveOled(isSystemInDarkTheme())
     val lib = vm.tab == Tab.MYAPPS; val orbit = vm.tab == Tab.ORBIT; val shizu = vm.tab == Tab.SHIZU; val magisk = vm.tab == Tab.MAGISK
     // Read through LocalD: vm.tabState is a plain StateFlow read, invisible to Compose, so this skippable pill never saw the typed text.
     val q = when { lib -> vm.libraryQuery; orbit -> vm.orbitQuery; shizu -> vm.shizuQuery; magisk -> vm.magiskQuery; else -> LocalD.current.tab(vm.tab.key()).query }
@@ -593,26 +875,48 @@ private fun SearchPill(vm: MainViewModel, scope: String) {
     LaunchedEffect(q) { if (q != typed) typed = q }
     LaunchedEffect(typed) { if (typed != q) { kotlinx.coroutines.delay(120); set(typed) } }
     var searchFocused by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    val kb = LocalSoftwareKeyboardController.current
+    LaunchedEffect(focusSignal) {
+        if (focusSignal > 0) {
+            runCatching { focusRequester.requestFocus() }
+            kb?.show()
+        }
+    }
     // The pill stays on screen under an app's page with its focus, so leaving Orion and coming back made Android raise the keyboard over the page.
     val focusManager = LocalFocusManager.current
     LaunchedEffect(vm.selectedApp != null) { if (vm.selectedApp != null && searchFocused) focusManager.clearFocus() }
+    val bg = if (bottom && oled) Color.Black else cs.surfaceContainerHigh
+    val border = if (bottom && oled) androidx.compose.foundation.BorderStroke(1.dp, cs.outline.copy(alpha = 0.5f)) else null
+    val elev = if (bottom) (if (s.perf == "lite") 2.dp else 8.dp) else 0.dp
     // Capped so the pill keeps a search bar's proportions on tablets and TVs instead of running across the whole store
-    Row(Modifier.fillMaxWidth().widthIn(max = 680.dp).height(52.dp).clip(Pill).background(cs.surfaceContainerHigh).padding(start = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Logo(vm)
-        BasicTextField(typed, { typed = it }, Modifier.weight(1f).onFocusChanged { st ->
-            if (st.isFocused && !searchFocused) vm.sound(com.orion.store.platform.SoundEvent.SEARCH_ACTIVATE)
-            searchFocused = st.isFocused
-        }.padding(horizontal = 12.dp), singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary),
-            decorationBox = { field ->
-                Box(contentAlignment = Alignment.CenterStart) {
-                    if (typed.isEmpty()) Text(when { lib -> stringResource(R.string.root_search_my_apps); orbit -> stringResource(R.string.root_search_orbit); shizu -> stringResource(R.string.root_search_relay); magisk -> stringResource(R.string.root_search_magisk); else -> stringResource(R.string.root_search, scope) }, style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    field()
-                }
-            })
-        AnimatedContent(typed.isNotEmpty(), label = "trail") { typing ->
-            if (typing) IconButton({ typed = ""; set("") }) { Icon(Sym.Close, stringResource(R.string.guide_clear_search)) }
-            else ShieldButton(vm)
+    Surface(
+        modifier = modifier.fillMaxWidth().widthIn(max = 680.dp).height(52.dp),
+        shape = Pill,
+        color = bg,
+        shadowElevation = elev,
+        border = border,
+    ) {
+        Row(Modifier.fillMaxSize().padding(start = if (bottom) 14.dp else 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (bottom) Icon(Sym.Search, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+            else Logo(vm)
+            BasicTextField(typed, { typed = it }, Modifier.weight(1f).focusRequester(focusRequester).onFocusChanged { st ->
+                if (st.isFocused && !searchFocused) vm.sound(com.orion.store.platform.SoundEvent.SEARCH_ACTIVATE)
+                searchFocused = st.isFocused
+            }.padding(horizontal = 12.dp), singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary),
+                decorationBox = { field ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (typed.isEmpty()) Text(when { lib -> stringResource(R.string.root_search_my_apps); orbit -> stringResource(R.string.root_search_orbit); shizu -> stringResource(R.string.root_search_relay); magisk -> stringResource(R.string.root_search_magisk); else -> stringResource(R.string.root_search, scope) }, style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        field()
+                    }
+                })
+            AnimatedContent(typed.isNotEmpty(), label = "trail") { typing ->
+                if (typing) IconButton({ typed = ""; set("") }) { Icon(Sym.Close, stringResource(R.string.guide_clear_search)) }
+                else if (bottom && onCollapse != null) IconButton(onCollapse) { Icon(Sym.Close, stringResource(R.string.xtra_close)) }
+                else if (bottom) AnnouncementButton(vm)
+                else ShieldButton(vm)
+            }
         }
     }
 }
@@ -676,21 +980,27 @@ private fun AnnouncementButton(vm: MainViewModel) {
 private fun Overlays(vm: MainViewModel) {
     var lastApp by remember { mutableStateOf<AppItem?>(null) }
     vm.selectedApp?.let { lastApp = it }
-    val sp = MaterialTheme.motionScheme.defaultSpatialSpec<Float>(); val fx = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     // Under the app page, so an app opened from the chat lands on top and backing out returns to the conversation
     AnimatedVisibility(Overlay.AI in vm.overlays, enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
         Surface(Modifier.fillMaxSize().trapFocus(), color = MaterialTheme.colorScheme.surface) { AiScreen(vm) { vm.close(Overlay.AI) } }
     }
-    AnimatedVisibility(vm.selectedApp != null, enter = fadeIn(fx) + scaleIn(sp, .92f), exit = fadeOut(fx) + scaleOut(targetScale = .94f)) {
+    AnimatedVisibility(vm.selectedApp != null, enter = EnterTransition.None, exit = ExitTransition.None) {
         LaunchedEffect(vm.selectedApp, transition.currentState, transition.targetState) {
             if (vm.selectedApp == null && transition.currentState == EnterExitState.PostExit && transition.targetState == EnterExitState.PostExit) {
                 lastApp = null
                 vm.openFrom = null
             }
         }
-        val r by transition.animateDp(label = "r") { if (it == EnterExitState.Visible) 0.dp else 48.dp }
-        BackHandler { vm.selectedApp = null }
-        Surface(Modifier.fillMaxSize().trapFocus().graphicsLayer { clip = true; shape = RoundedCornerShape(r) }, color = MaterialTheme.colorScheme.surface) {
+        val duration = if (LocalS.current.calm) 0 else 220
+        val progress by transition.animateFloat(transitionSpec = { tween(duration, easing = LinearEasing) }, label = "app detail") {
+            if (it == EnterExitState.Visible) 1f else 0f
+        }
+        Surface(Modifier.fillMaxSize().trapFocus().graphicsLayer {
+            // Ease the shared progress so Back retraces the opening frames.
+            val p = FastOutSlowInEasing.transform(progress)
+            alpha = p; scaleX = .92f + .08f * p; scaleY = scaleX
+            clip = true; shape = RoundedCornerShape(48.dp * (1f - p))
+        }, color = MaterialTheme.colorScheme.surface) {
             lastApp?.let { app -> key(app.id) { DetailScreen(vm, app) } }
         }
     }

@@ -20,6 +20,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateSetOf
@@ -231,10 +232,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     var fStatus by mutableStateOf("inactive"); var fText by mutableStateOf(""); var fError by mutableStateOf("")
     var fProgress by mutableIntStateOf(0); var fExportPath by mutableStateOf(""); var fBypassed by mutableStateOf(false)
+    var fTotalBytes by mutableLongStateOf(0L); var fDownloadedBytes by mutableLongStateOf(0L)
+    var fChangelog by mutableStateOf(""); var fChangelogLoading by mutableStateOf(false)
+    var searchFocusTick by mutableIntStateOf(0); var orbitAddRequest by mutableIntStateOf(0)
+    var dockSearchOpen by mutableStateOf(false)
     var fResult by mutableStateOf<VtResult?>(null); var storeUpdateAvailable by mutableStateOf(false)
     var forcedTest by mutableStateOf<String?>(null)
     val forcedVt = VtScan(tracker, "__orion_store_self_update__", ctx.getString(R.string.vm_orion_store), app.packageName, s.virusTotalApiKey)
-    private var forcedUrl = ""; private var pendingScanAfterKey = false; private var forcedJob: Job? = null; private var forcedMobileApproved = false
+    private var forcedUrl = ""; private var forcedMetaVersion = ""; private var pendingScanAfterKey = false; private var forcedJob: Job? = null; private var forcedMetaJob: Job? = null; private var forcedMobileApproved = false
 
     private val expectations = mutableMapOf<String, InstallExpectation>()
     private val reconcileMutex = kotlinx.coroutines.sync.Mutex()
@@ -524,7 +529,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         a.ignoredUpdates == b.ignoredUpdates && a.hiddenApps == b.hiddenApps && a.appManage == b.appManage &&
                         a.skipOtherStores == b.skipOtherStores && a.stableOnly == b.stableOnly && a.includePreReleases == b.includePreReleases &&
                         a.orbitIncludePre == b.orbitIncludePre && a.orbitMinAgeDays == b.orbitMinAgeDays &&
-                        a.autoUpdateEnabled == b.autoUpdateEnabled && a.wifiOnly == b.wifiOnly && a.autoWifiOnly == b.autoWifiOnly && a.autoSkip == b.autoSkip
+                        a.autoUpdateEnabled == b.autoUpdateEnabled && a.autoUpdateScope == b.autoUpdateScope && a.wifiOnly == b.wifiOnly && a.autoWifiOnly == b.autoWifiOnly && a.autoSkip == b.autoSkip
                 },
                 data.map { Triple(it.apps, it.importedApps, it.orbit) }.distinctUntilChanged(),
                 snapshotFlow { installedPackagesMap },
@@ -572,7 +577,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (startupReady && prevIds != null && (curIds - prevIds).isNotEmpty()) sound(SoundEvent.UPDATE_AVAILABLE)
                 val mobileOk = onWifi() || (!s.wifiOnly && !s.autoWifiOnly)
-                if (s.autoUpdateEnabled && mobileOk) u.filter { it.installsHere() && it.id !in s.autoSkip && it.id !in d.activeDownloads && it.id !in d.readyToInstall && it.id !in initializing }.forEach { download(it, auto = true) }
+                if (s.autoUpdateEnabled && mobileOk) filterAutoUpdateApps(u, s.autoUpdateScope).filter { it.installsHere() && it.id !in s.autoSkip && it.id !in d.activeDownloads && it.id !in d.readyToInstall && it.id !in initializing }.forEach { download(it, auto = true) }
             }
         }
         viewModelScope.launch {
@@ -1464,6 +1469,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         storeUpdateAvailable = true
         forcedUrl = if (onBeta) betaBlock?.downloadUrl.orEmpty() else c.storeDownloadUrl.orEmpty()
         if (forcedUrl.isEmpty()) { fStatus = "inactive"; clearSnap(); return }
+        val configNotes = (if (onBeta) betaBlock?.changelog else c.changelog)?.takeIf { it.isNotBlank() }
+        fetchStoreUpdateDetails(latest, forcedUrl, configNotes)
         if (isStoreUpdatePostponed(STORE_VERSION, c.minStoreVersion, s.postponedStoreUpdateUntil, now())) {
             fStatus = "inactive"; fText = ""; return
         }
@@ -1484,17 +1491,69 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         fStatus = "downloading"; fText = ctx.getString(R.string.vm_downloading_the_latest_orion_build); forcedDownload()
     }
 
+    private fun fetchStoreUpdateDetails(target: String, url: String, configNotes: String?) {
+        if (forcedMetaVersion != target) {
+            forcedMetaVersion = target
+            fTotalBytes = 0L
+            fChangelog = ""
+        }
+        forcedMetaJob?.cancel()
+        forcedMetaJob = viewModelScope.launch {
+            if (fTotalBytes <= 0L) {
+                val size = runCatching { Downloads.probeSize(url) }.getOrNull()
+                if (size != null && size > 0L) fTotalBytes = size
+            }
+            if (!configNotes.isNullOrBlank()) {
+                fChangelog = cleanNotes(configNotes)
+                fChangelogLoading = false
+                return@launch
+            }
+            if (fChangelog.isNotBlank()) return@launch
+            fChangelogLoading = true
+            val found = withContext(Dispatchers.IO) {
+                val f = File(ctx.filesDir, "releases.json")
+                fun extractRawBody(raw: String): String? = runCatching {
+                    val arr = json.parseToJsonElement(raw) as? JsonArray ?: return@runCatching null
+                    val targetClean = target.removePrefix("v").trim()
+                    val match = arr.firstOrNull { el ->
+                        val o = el.jsonObject
+                        val tag = (o["tag_name"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.removePrefix("v")?.trim().orEmpty()
+                        tag.equals(targetClean, ignoreCase = true)
+                    } ?: arr.firstOrNull()
+                    val body = (match?.jsonObject?.get("body") as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+                    cleanNotes(body).takeIf { it.isNotBlank() }
+                }.getOrNull()
+                val cached = runCatching { if (f.exists()) f.readText() else "" }.getOrDefault("")
+                if (cached.isNotBlank() && System.currentTimeMillis() - f.lastModified() <= 30 * 60_000L) {
+                    extractRawBody(cached)?.let { return@withContext it }
+                }
+                val live = runCatching {
+                    Net.text(Defaults.RELEASES_API, mapOf("Accept" to "application/vnd.github+json"))
+                }.getOrNull()
+                if (!live.isNullOrBlank()) {
+                    runCatching { f.writeText(live) }
+                    extractRawBody(live)?.let { return@withContext it }
+                }
+                if (cached.isNotBlank()) extractRawBody(cached) else null
+            }
+            if (!found.isNullOrBlank()) fChangelog = found
+            fChangelogLoading = false
+        }
+    }
+
     private fun forcedDownload() {
         forcedJob?.cancel()
         forcedJob = viewModelScope.launch {
             val name = s.forcedStoreUpdate?.downloadFileName ?: return@launch
             if (forcedUrl.isEmpty()) { fStatus = "download_failed"; fError = ctx.getString(R.string.vm_no_download_url_found_for_this); return@launch }
-            fError = ""; fProgress = 0
+            fError = ""; fProgress = 0; fDownloadedBytes = 0L
             if (runCatching { Downloads.start(forcedUrl, name, urgent = true) }.isFailure) { fStatus = "download_failed"; fError = ctx.getString(R.string.vm_download_failed_check_your_connection_and); return@launch }
             sound(SoundEvent.DOWNLOAD_START)
             while (true) {
                 delay(800)
                 val dl = Downloads.status(name); fProgress = dl.progress
+                fDownloadedBytes = dl.downloadedBytes
+                if (dl.totalBytes > 0L) fTotalBytes = dl.totalBytes
                 if (dl.status == DlStatus.RUNNING) continue
                 Downloads.forget(name)
                 if (dl.status == DlStatus.SUCCESSFUL) {
@@ -2096,6 +2155,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 packageOwners = if (pkgKey.isNotEmpty()) st.packageOwners + (pkgKey to app.id) else st.packageOwners,
                 installProvenance = if (pkgKey.isNotEmpty()) st.installProvenance + (pkgKey to app.id) else st.installProvenance,
                 installSources = st.installSources + (app.id to tracker.installerOf(pkgKey)),
+                // Installing from the catalog page again takes the app back from Orbit
+                orbitHandOffs = st.orbitHandOffs.filterValues { it != app.id },
                 resolvedPackageNames = if (pkgKey.isNotEmpty()) st.resolvedPackageNames + (app.id to pkgKey) else st.resolvedPackageNames,
             )
         }
@@ -2259,6 +2320,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             sources to detailed
         }
         if (detailedInfo.isNotEmpty()) installedPackagesMap = installedPackagesMap + detailedInfo
+        val orbitIds = Store.data.value.orbit.mapTo(HashSet()) { it.id }
+        val handedOff = st.orbitHandOffs.filterKeys { it in orbitIds }.values.toSet()
         val resolvedInfo = info.mapValues { (k, v) -> detailedInfo[k] ?: v }
         val ver = st.installedVersions.toMutableMap(); val res = st.resolvedPackageNames.toMutableMap(); val own = st.packageOwners.toMutableMap()
         val from = st.installSources.toMutableMap()
@@ -2278,7 +2341,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val kept = owner ?: own[k]?.takeIf { id -> g.any { it.id == id } }
                 if (kept != null) own[k] = kept else own -= k
                 g.forEach { app ->
-                    val show = app.id == kept || Orbit.owns(app.id) || (kept == null && app.id in st.installedVersions)
+                    // An app handed off to Orbit stays with its Orbit entry, even when the two name different packages
+                    val show = app.id !in handedOff && (app.id == kept || Orbit.owns(app.id) || (kept == null && app.id in st.installedVersions))
                     if (show) { ver[app.id] = v; res[app.id] = hit; from[app.id] = src[hit].orEmpty(); out[app.id] = true to v }
                     else { ver -= app.id; from -= app.id; if (expectations[k]?.appId != app.id) res -= app.id; out[app.id] = false to "" }
                 }
@@ -2771,6 +2835,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         val u = url.toUri()
         if (u.scheme == "orionstore" || u.scheme == "obtainium") { deepLink(u); return }
+        // Obtainium redirect wrappers carry an explicit Orbit import target and do not need the catalog loaded first (#418).
+        if (listOf("obtainium://app/", "obtainium://add/", "obtainium%3a%2f%2fapp%2f", "obtainium%3a%2f%2fadd%2f").any { url.contains(it, ignoreCase = true) }) {
+            Orbit.parseImport(url, now()).takeIf { it.isNotEmpty() }?.let { orbitIncoming = it; tab = Tab.ORBIT; return }
+        }
         whenLoaded {
             val badgeId = u.takeIf { it.host.orEmpty().contains("rookieenough.github.io", true) && "/Orion-Data/app" in it.path.orEmpty() }
                 ?.getQueryParameter("id")?.takeIf { it.isNotBlank() }
@@ -2879,13 +2947,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val existing = Orbit.findForCatalog(d.orbit, app)
         val entry = existing ?: run {
             val baseEntry = Orbit.fromCatalogApp(app, now()) ?: run { toast(ctx.getString(R.string.vm_has_no_trackable_source, app.name)); return }
-            val created = if (app.id.startsWith("magisk:")) baseEntry.copy(apkFilter = "\\.zip$", assetMode = "zip") else baseEntry
+            val created = if (app.id.startsWith("magisk:")) baseEntry.copy(apkFilter = "\\.zip$", assetMode = "zip") else {
+                val (arch, abis) = tracker.deviceArch()
+                Orbit.keepFlavor(baseEntry, app, s.streamFor(app), s.installedBuilds[app.id], pkgInfoFor(app)?.baseApkSize ?: 0L, s, arch, abis)
+            }
             Orbit.refused(created.url, created.name, created.packageName.orEmpty(), created.author)?.let { orbitRefuse(it); return }
             orbitSave(created)
             created
         }
-        val prevManage = s.appManage[app.id]
-        set { transferCatalogOwnership(it, app.id, entry.id) }
+        // An entry added by link may not know its package yet, and without one it could not take the install over
+        if (entry.packageName.isNullOrBlank() && !app.packageName.isNullOrBlank())
+            upd { st -> st.copy(orbit = st.orbit.map { if (it.id == entry.id) it.copy(packageName = app.packageName) else it }) }
+        set { transferCatalogOwnership(it, app.id, entry.id, app.packageName) }
+        scheduleInstalledSync()
         haptic(H.SUCCESS)
         toast(ctx.getString(R.string.vm_handed_off_to_orbit, entry.name.ifBlank { app.name }))
         if (existing == null) viewModelScope.launch {
@@ -2893,7 +2967,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (d.orbit.none { it.id == entry.id }) return@launch
             Orbit.refused(probed.url, probed.name, probed.packageName.orEmpty(), probed.author)?.let {
                 orbitRemove(entry.id)
-                set { st -> st.copy(appManage = if (prevManage == null) st.appManage - app.id - entry.id else (st.appManage - entry.id) + (app.id to prevManage)) }
                 orbitRefuse(it)
                 return@launch
             }
@@ -2945,12 +3018,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun orbitRemove(id: String) = orbitRemoveMany(listOf(id))
 
+    /** The catalog app behind each of these Orbit entries that was handed off, to give the install back to. Hand offs made before
+     *  they were recorded are known by the marks they left: the Orbit entry managed by choice, the catalog one not (#396). */
+    private fun handOffsOf(ids: Set<String>): List<Pair<String, AppItem>> {
+        val st = s
+        val marked = ids.filter { it in st.orbitHandOffs || st.appManage[it] == true }
+        if (marked.isEmpty()) return emptyList()
+        val apps = installedUniverse().filter { !Orbit.owns(it.id) }
+        return marked.mapNotNull { id ->
+            val app = st.orbitHandOffs[id]?.let { cat -> apps.firstOrNull { it.id == cat } ?: AppItem(id = cat) }
+                ?: d.orbit.firstOrNull { it.id == id }?.let { o -> apps.firstOrNull { st.appManage[it.id] == false && Orbit.sameCatalog(o, it) } }
+            app?.let { id to it }
+        }
+    }
+
     /** Removes several Orbit entries in one state change (#327): picking a few hundred and deleting them one by one was the
      *  only option, and each removal rewrote the whole list and pruned icons again. */
     fun orbitRemoveMany(ids: Collection<String>) {
         if (ids.isEmpty()) return
         val drop = ids.toSet()
+        val handedBack = handOffsOf(drop)
         upd { st -> st.copy(orbit = st.orbit.filter { it.id !in drop }) }
+        if (handedBack.isNotEmpty()) {
+            set { st -> handedBack.fold(st) { acc, (orbitId, a) -> restoreCatalogOwnership(acc, a.id, orbitId, a.packageName) } }
+            scheduleInstalledSync()
+        }
         viewModelScope.launch(Dispatchers.IO) { pruneOrbitIcons() }
         haptic(H.MEDIUM)
     }
@@ -3563,15 +3655,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     // endregion
 
+    fun magiskModuleFor(appId: String): MagiskModule? {
+        val raw = appId.removePrefix("magisk:")
+        return magiskCache?.modules?.firstOrNull { it.id == raw }
+    }
+
+    fun dismissDockCoach() {
+        if (!dockCoach) return
+        dockCoach = false
+        set { it.copy(doubleDockGuideSeen = true) }
+    }
+
     fun switchDock(target: Int, fromBar: Boolean = false) {
         val next = target.coerceIn(0, 1)
         if (!s.dock2Enabled && next == 1) return
         if (activeDock != next) {
             activeDock = next
+            val firstKey = firstTabKeyForDock(s, next)
+            val firstTab = firstKey?.let { key -> Tab.entries.firstOrNull { it.name.equals(key, ignoreCase = true) } }
+            if (firstTab != null && firstTab != tab) {
+                val was = tab
+                val carried = if (was.platform != null && firstTab.platform != null) tabState.query else ""
+                tab = firstTab
+                if (carried.isNotEmpty()) tabUpd { it.copy(query = carried) }
+                if (firstTab == Tab.SHIZU) ensureShizuLoaded()
+                if (firstTab == Tab.ORBIT) maybeRefreshOrbit(minAgeMs = 2 * 60_000L)
+                if (firstTab.platform != null) followTab()
+            }
             haptic(H.SELECTION, click = false)
             sound(if (fromBar) SoundEvent.DOCK_SWIPE_LEFT else SoundEvent.DOCK_SWIPE_UP)
-            // A successful switch is the only thing that ends the coach: the gesture is learned by doing it.
-            if (dockCoach) { dockCoach = false; set { it.copy(doubleDockGuideSeen = true) }; haptic(H.SUCCESS) }
+            if (dockCoach) { dismissDockCoach(); haptic(H.SUCCESS) }
         }
     }
 
@@ -3643,6 +3756,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun categoryNavigate(c: String) {
         haptic(H.SELECTION); clearExpanded(); returnToExpanded = null
         tabUpd { it.copy(category = c, sort = if (it.sort == SortOption.HOME) SortOption.NEWEST else it.sort) }
+    }
+    fun openMusicCategory() {
+        navTo(Tab.ANDROID)
+        clearExpanded(); returnToExpanded = null
+        tabUpd { it.copy(query = "", category = "Music", sort = if (it.sort == SortOption.HOME) SortOption.NEWEST else it.sort) }
     }
     fun sort(o: SortOption) {
         clearExpanded()

@@ -780,7 +780,7 @@ class LogicTest {
         assertEquals(Orbit.humanBytes("31.94 MB"), Orbit.apkMirrorVersionSizes(mirror)["1.9.44"])
         assertEquals(Orbit.humanBytes("31.94 MB"), Orbit.apkMirrorSize(mirror))
         assertEquals("Orbit can't maintain ReVanced apps. Follow Morphe instead.", Orbit.refused("https://github.com/revanced/revanced-manager"))
-        assertEquals("Orbit can't maintain Metrolist. Follow ArchiveTune or BiTChord instead.", Orbit.refused("https://github.com/mostafaalagamy/Metrolist", "Metrolist"))
+        assertEquals("Orion does not want Metrolist to be added on Orion.", Orbit.refused("https://github.com/mostafaalagamy/Metrolist", "Metrolist"))
         assertEquals(null, Orbit.refused("https://github.com/MorpheApp/morphe", "Morphe"))
         assertEquals(null, Orbit.refused("https://github.com/MorpheApp/MicroG-RE", "MicroG RE", "app.revanced.android.gms", "MorpheApp"))
         assertEquals(null, Orbit.refused("", "", "app.revanced.android.gms"))
@@ -3583,5 +3583,284 @@ class LogicTest {
         val cf = java.security.cert.CertificateFactory.getInstance("X.509")
         val certs = pem.inputStream().use { cf.generateCertificates(it) }
         assertTrue("Expected bundled root certificates, got ${certs.size}", certs.size >= 10)
+    }
+
+    @Test fun tokenVaultRoundTripsWrongPassphraseAndTamper() {
+        val src = Settings(
+            githubToken = "ghp_secret_123",
+            gitlabToken = "glpat_456",
+            codebergToken = "cb_789",
+            repoTokens = mapOf("github.com/org/private" to "ghp_scoped"),
+        )
+        assertTrue(TokenVault.hasTokens(src))
+        assertFalse(TokenVault.hasTokens(Settings()))
+        assertNull(TokenVault.encrypt(src, "   "))
+        assertNull(TokenVault.encrypt(Settings(), "passphrase"))
+
+        val bundle = TokenVault.encrypt(src, "correct horse battery staple")!!
+        val restored = TokenVault.decrypt(bundle, "correct horse battery staple")
+        assertEquals("ghp_secret_123", restored.githubToken)
+        assertEquals("glpat_456", restored.gitlabToken)
+        assertEquals("cb_789", restored.codebergToken)
+        assertEquals("ghp_scoped", restored.repoTokens["github.com/org/private"])
+
+        val applied = TokenVault.applyTokens(Settings(repoTokens = mapOf("gitlab.com/a/b" to "keep")), restored)
+        assertEquals("ghp_secret_123", applied.githubToken)
+        assertEquals("keep", applied.repoTokens["gitlab.com/a/b"])
+        assertEquals("ghp_scoped", applied.repoTokens["github.com/org/private"])
+
+        // Wrong passphrase must fail GCM verification
+        assertTrue(runCatching { TokenVault.decrypt(bundle, "wrong password") }.isFailure)
+        // Tampered ciphertext must fail GCM verification
+        val rawCt = TokenVault.b64Decode(bundle.ct)
+        rawCt[0] = (rawCt[0].toInt() xor 0xFF).toByte()
+        val tampered = bundle.copy(ct = TokenVault.b64Encode(rawCt))
+        assertTrue(runCatching { TokenVault.decrypt(tampered, "correct horse battery staple") }.isFailure)
+    }
+
+    @Test fun magiskCompatibilityChecksApiAndTv() {
+        val apiMod = MagiskModule(id = "mod_a", name = "Audio Fix", minApi = 28, maxApi = 34)
+        assertEquals(MagiskCompat.COMPATIBLE, magiskCompatibility(apiMod, sdk = 33, isTv = false).status)
+        assertEquals(MagiskCompat.UNSUPPORTED, magiskCompatibility(apiMod, sdk = 26, isTv = false).status)
+        assertEquals(MagiskCompat.UNSUPPORTED, magiskCompatibility(apiMod, sdk = 35, isTv = false).status)
+
+        val unknownMod = MagiskModule(id = "mod_b", name = "Tweaks", description = "General kernel tweak")
+        assertEquals(MagiskCompat.UNKNOWN, magiskCompatibility(unknownMod, sdk = 34, isTv = false).status)
+        assertEquals(MagiskCompat.UNKNOWN, magiskCompatibility(unknownMod, sdk = 34, isTv = true).status)
+
+        val tvOk = MagiskModule(id = "tv_mod", name = "ATV Optimizer", description = "Built for Android TV leanback")
+        assertEquals(MagiskCompat.COMPATIBLE, magiskCompatibility(tvOk, sdk = 33, isTv = true).status)
+
+        val tvNo = MagiskModule(id = "fp_mod", name = "Fingerprint Boost", description = "Improves fingerprint sensor speed")
+        assertEquals(MagiskCompat.UNSUPPORTED, magiskCompatibility(tvNo, sdk = 33, isTv = true).status)
+    }
+
+    @Test fun autoUpdateScopeFiltersCatalogAndOrbit() {
+        val cat = AppItem(id = "newpipe", name = "NewPipe")
+        val orb = AppItem(id = "orbit:abc123", name = "Custom App")
+        val both = listOf(cat, orb)
+        assertEquals(listOf(cat, orb), filterAutoUpdateApps(both, "both"))
+        assertEquals(listOf(cat), filterAutoUpdateApps(both, "library"))
+        assertEquals(listOf(orb), filterAutoUpdateApps(both, "orbit"))
+    }
+
+    @Test fun formatDownloadProgressIncludesMbAndPercent() {
+        assertEquals("10.0 MB / 40.0 MB · 25%", formatDownloadProgress(10L * 1_048_576L, 40L * 1_048_576L, 25))
+        assertEquals("5.0 MB", formatDownloadProgress(5L * 1_048_576L, 0L, -1))
+        assertEquals("72%", formatDownloadProgress(0L, 0L, 72))
+    }
+
+    @Test fun effectiveThemeHonorsSystemDarkSelection() {
+        val sysOled = Settings(theme = "system", isOled = false, systemDarkTheme = "oled")
+        assertEquals("light", sysOled.effectiveTheme(systemDark = false))
+        assertEquals("oled", sysOled.effectiveTheme(systemDark = true))
+        assertTrue(sysOled.effectiveOled(systemDark = true))
+        assertFalse(sysOled.effectiveOled(systemDark = false))
+
+        val sysDusk = Settings(theme = "system", isOled = false, systemDarkTheme = "dusk")
+        assertEquals("dusk", sysDusk.effectiveTheme(systemDark = true))
+        assertFalse(sysDusk.effectiveOled(systemDark = true))
+    }
+
+    @Test fun firstTabKeyForDockAndQuickActions() {
+        val s = Settings(dock2Enabled = true, dock1Tabs = listOf("android", "pc", "about"), dock2Tabs = listOf("orbit", "myapps"), hiddenTabs = listOf("android"))
+        assertEquals("pc", firstTabKeyForDock(s, 0))
+        assertEquals("orbit", firstTabKeyForDock(s, 1))
+
+        assertEquals("none", s.dockAction)
+        assertEquals("search", s.withDockAction("search").dockAction)
+        assertEquals("submit", s.withDockAction("submit").dockAction)
+        assertEquals("downloads", s.withDockAction("downloads").dockAction)
+        assertEquals("none", s.withDockAction("invalid_action").dockAction)
+    }
+
+    @Test fun missingSubmissionFieldsDetectsOnlyUnfilledRequiredFields() {
+        assertTrue(
+            missingSubmissionFields(
+                android = true, tv = false,
+                repoUrl = "https://github.com/a/b", downloadUrl = "",
+                name = "App", description = "Desc", icon = "https://icon",
+                packageName = "com.a.b", shotsCount = 3, allowNoShots = false,
+            ).isEmpty()
+        )
+        assertEquals(
+            listOf(SubmissionMissingField.PACKAGE_NAME, SubmissionMissingField.SCREENSHOTS),
+            missingSubmissionFields(
+                android = true, tv = false,
+                repoUrl = "https://github.com/a/b", downloadUrl = "",
+                name = "App", description = "Desc", icon = "https://icon",
+                packageName = "", shotsCount = 1, allowNoShots = false,
+            ),
+        )
+        assertTrue(
+            missingSubmissionFields(
+                android = false, tv = true,
+                repoUrl = "", downloadUrl = "https://example.com/tv.apk",
+                name = "TV App", description = "Desc", icon = "https://icon",
+                packageName = "", shotsCount = 0, allowNoShots = true,
+            ).isEmpty()
+        )
+    }
+
+    @Test fun gitHashShapedLikeACounterIsStillAHash() {
+        // Issue #399: this entinyGram build's hash is one letter and then only digits, the shape of a
+        // counter tag ("T115"), so it ranked below its own release and the update never went away.
+        assertEquals(0, compareVersions("13.4.6", "13.4.6-c402281"))
+        assertEquals(0, compareVersions("13.4.6-c402281", "13.4.6"))
+        assertTrue(isSameVersion("13.4.6", "13.4.6-c402281"))
+        assertTrue(isSameVersion("13.4.6", "13.4.6-ab12345"))
+        // Real counters keep ordering builds.
+        assertTrue(compareVersions("13.4.6-T115", "13.4.6-T112") > 0)
+        assertTrue(compareVersions("13.4.6-T115", "13.4.6") < 0)
+        assertTrue(compareVersions("13.4.6-c12", "13.4.6") < 0)
+        assertTrue(compareVersions("13.4.6-r1234567", "13.4.6") < 0)
+
+        val apk = AppVariant("arm64-v8a", "https://x/e.apk", 100L, "entinyGram-13.4.6.apk")
+        val rel2 = VersionOption("Stable", "13.4.6", "2026-12-14T12:46:54Z", listOf(apk), tag = "v13.4.6-release.2")
+        val rel3 = VersionOption("Stable", "13.4.6", "2026-12-24T20:30:43Z", listOf(apk.copy(size = 120L, name = "entinygram-arm64-13.4.6-2026122400.apk")), tag = "v13.4.6-release.3")
+        val app = AppItem(
+            id = "entinygram", name = "entinyGram", packageName = "ua.entaytion.entinygram", latestVersion = "13.4.6",
+            availableVersions = listOf(rel2),
+        )
+        val record = InstalledBuild(versionName = "13.4.6-c402281", offered = "13.4.6", releaseDate = "2026-12-14T12:46:54Z")
+        // Same release.2 installed -> never loops.
+        assertFalse(hasAvailableUpdate(app, "13.4.6-c402281"))
+        assertFalse(hasAvailableUpdate(app, "13.4.6-c402281", build = record))
+        assertFalse(hasAvailableUpdate(app, "13.4.6-c402281", installedLastUpdateTime = parseReleaseEpochMs("2026-12-15T00:00:00Z")))
+
+        // Newer release.3 on the same base version 13.4.6 with a newer commit/date -> shows update, then stops after install.
+        val appWithRel3 = app.copy(availableVersions = listOf(rel3, rel2))
+        assertTrue(hasAvailableUpdate(appWithRel3, "13.4.6-c402281", build = record))
+        assertTrue(hasAvailableUpdate(appWithRel3, "13.4.6-c402281", installedLastUpdateTime = parseReleaseEpochMs("2026-12-15T00:00:00Z")))
+        val updatedRecord = InstalledBuild(versionName = "13.4.6-a1b2c3d", offered = "13.4.6", releaseDate = "2026-12-24T20:30:43Z")
+        assertFalse(hasAvailableUpdate(appWithRel3, "13.4.6-a1b2c3d", build = updatedRecord))
+        assertFalse(hasAvailableUpdate(appWithRel3, "13.4.6-a1b2c3d", installedLastUpdateTime = parseReleaseEpochMs("2026-12-25T00:00:00Z")))
+
+        // The Updates list (availableUpdates) must agree with DetailScreen without requiring patched-build rebuildVerdicts.
+        val sRel2 = Settings(
+            installedVersions = mapOf(app.id to "13.4.6-c402281"),
+            installedBuilds = mapOf(app.id to record),
+            enableRebuildDateCheck = true,
+        )
+        assertEquals(listOf(app.id), availableUpdates(listOf(appWithRel3), sRel2, 1L).map { it.id })
+        val sRel3 = sRel2.copy(
+            installedVersions = mapOf(app.id to "13.4.6-a1b2c3d"),
+            installedBuilds = mapOf(app.id to updatedRecord),
+        )
+        assertEquals(emptyList<String>(), availableUpdates(listOf(appWithRel3), sRel3, 1L).map { it.id })
+
+        // Two git hashes never sort alphabetically; newer date with a different hash still flags an update.
+        assertEquals(0, compareVersions("13.4.6-a111111", "13.4.6-c402281"))
+        val hashApp = app.copy(availableVersions = listOf(rel3.copy(version = "13.4.6-a111111")))
+        assertTrue(hasAvailableUpdate(hashApp, "13.4.6-c402281", build = record))
+        assertFalse(hasAvailableUpdate(hashApp, "13.4.6-a111111", build = record))
+
+        val next = app.copy(availableVersions = listOf(VersionOption("Stable", "13.4.7", "2026-12-20T00:00:00Z", listOf(apk), tag = "v13.4.7-release.1")) + app.availableVersions)
+        assertTrue(hasAvailableUpdate(next, "13.4.6-c402281"))
+        assertTrue(hasAvailableUpdate(next, "13.4.6-c402281", build = record))
+    }
+
+    @Test fun handOffLeavesTheSameStateAsAnOrbitInstall() {
+        // Issue #396: the catalog entry was parked under Not managed and still read as installed.
+        val before = Settings(
+            installedVersions = mapOf("cat1" to "8.1.1"),
+            installedBuilds = mapOf("cat1" to InstalledBuild("8.1.1", "8.1.1", "2026-12-01", sourceAppId = "cat1", variantKey = "Universal · github")),
+            installSources = mapOf("cat1" to "com.orion.store"),
+            resolvedPackageNames = mapOf("cat1" to "com.demo.app"),
+            packageOwners = mapOf("com.demo.app" to "cat1"),
+            installProvenance = mapOf("com.demo.app" to "cat1"),
+        )
+        val after = transferCatalogOwnership(before, "cat1", "orbit:1", "com.demo.app")
+        assertEquals(mapOf("orbit:1" to "8.1.1"), after.installedVersions)
+        assertEquals("orbit:1", after.installedBuilds["orbit:1"]?.sourceAppId)
+        assertFalse("cat1" in after.installedBuilds)
+        assertEquals("orbit:1", after.installProvenance["com.demo.app"])
+        assertEquals("orbit:1", after.packageOwners["com.demo.app"])
+        assertTrue(after.appManage.isEmpty())
+        assertEquals(before, restoreCatalogOwnership(after, "cat1", "orbit:1", "com.demo.app"))
+    }
+
+    @Test fun removingAnOlderHandOffClearsItsNotManagedMark() {
+        val old = Settings(
+            installedVersions = mapOf("cat1" to "1.0", "orbit:1" to "1.0"),
+            appManage = mapOf("cat1" to false, "orbit:1" to true, "other" to false),
+        )
+        val after = restoreCatalogOwnership(old, "cat1", "orbit:1", "com.demo.app")
+        assertEquals(mapOf("cat1" to "1.0"), after.installedVersions)
+        assertEquals(mapOf("other" to false), after.appManage)
+    }
+
+    @Test fun flavorFilterKeepsOnlyThePickedFlavor() {
+        fun files(vararg n: String) = n.map { AppVariant(CatalogProcessor.determineArch(it), "https://x/$it", 1L, it) }
+        val shell = files("aShellYou-v8.1.1-fdroid-release.apk", "aShellYou-v8.1.1-github-release.apk")
+        assertEquals("aShellYou.*github", flavorFilter("aShellYou", shell[1], shell))
+        assertEquals("aShellYou.*fdroid", flavorFilter("aShellYou", shell[0], shell))
+        assertEquals("github", flavorFilter("", shell[1], shell))
+        val plain = files("demo-2.0.apk", "demo-2.0-foss.apk")
+        val rx = Regex(flavorFilter("demo", plain[0], plain), RegexOption.IGNORE_CASE)
+        assertTrue(rx.containsMatchIn("demo-3.0.apk"))
+        assertFalse(rx.containsMatchIn("demo-3.0-foss.apk"))
+        val abis = files("demo-arm64-v8a.apk", "demo-armeabi-v7a.apk")
+        assertEquals("demo", flavorFilter("demo", abis[0], abis))
+        val versions = files("demo-build12.apk", "demo-build13.apk")
+        assertEquals("demo", flavorFilter("demo", versions[0], versions))
+    }
+
+    @Test fun handOffKeepsTheInstalledFlavor() {
+        val fdroid = AppVariant("Universal", "https://x/f.apk", 23L, "aShellYou-v8.1.1-fdroid-release.apk")
+        val github = AppVariant("Universal", "https://x/g.apk", 25L, "aShellYou-v8.1.1-github-release.apk")
+        val app = AppItem(id = "ashell", name = "aShell You", githubRepo = "DP-Hridayan/aShellYou", releaseKeyword = "aShellYou", packageName = "in.hridayan.ashell",
+            availableVersions = listOf(VersionOption("Stable", "8.1.1", "2026-12-01", listOf(github, fdroid), "v8.1.1")))
+        val entry = Orbit.fromCatalogApp(app, 1L)!!
+        fun keep(build: InstalledBuild?, size: Long) = Orbit.keepFlavor(entry, app, "Stable", build, size, Settings(), "arm64-v8a", listOf("arm64-v8a"))
+        assertEquals("aShellYou.*github", keep(null, 0L).apkFilter)
+        assertEquals(listOf(github), keep(null, 0L).versions.single().variants)
+        assertEquals("aShellYou.*fdroid", keep(null, 23L).apkFilter)
+        assertEquals("aShellYou.*fdroid", keep(InstalledBuild("8.1.1", variantKey = "Universal · fdroid"), 0L).apkFilter)
+        val rel = CatalogProcessor.Release(tag = "v8.1.2", name = "v8.1.2", prerelease = false, date = "2026-12-20T00:00:00Z",
+            assets = listOf(Triple("aShellYou-v8.1.2-fdroid-release.apk", "https://x/f2.apk", 23L), Triple("aShellYou-v8.1.2-github-release.apk", "https://x/g2.apk", 25L)))
+        assertEquals(listOf("https://x/g2.apk"), Orbit.versionsOf(keep(null, 0L), listOf(rel)).single().variants.map { it.url })
+    }
+
+    @Test fun obtainiumAddLinksAndThirdPartyForkNamesWork() {
+        // Issue #418: obtainium://add/<url> and directory redirect wrapper
+        val raw = "obtainium://add/https://github.com/IacobIonut01/ReFra"
+        assertEquals("https://github.com/IacobIonut01/ReFra", Orbit.parseImport(raw, 10L).single().url)
+        val wrapped = "https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/IacobIonut01/ReFra"
+        assertEquals("https://github.com/IacobIonut01/ReFra", Orbit.parseImport(wrapped, 10L).single().url)
+        val encoded = "https://apps.obtainium.imranr.dev/redirect?r=" + java.net.URLEncoder.encode(raw, "UTF-8")
+        assertEquals("https://github.com/IacobIonut01/ReFra", Orbit.parseImport(encoded, 10L).single().url)
+        val encodedInner = "obtainium://add/" + java.net.URLEncoder.encode("https://github.com/IacobIonut01/ReFra", "UTF-8")
+        assertEquals("https://github.com/IacobIonut01/ReFra", Orbit.parseImport(encodedInner, 10L).single().url)
+        // Reverted #293: names starting with "revanced " are refused again.
+        assertEquals("Orbit can't maintain ReVanced apps. Follow Morphe instead.", Orbit.refused("https://github.com/trmdi/revanced-magisk-module", "Revanced Magisk Module", "", "trmdi"))
+        assertEquals("Orbit can't maintain ReVanced apps. Follow Morphe instead.", Orbit.refused("https://github.com/revanced/revanced-manager", "ReVanced Manager", "", "revanced"))
+    }
+
+    @Test fun detailCopyHelpersAndSourceRepoUrl() {
+        // PR #387 & #390
+        assertEquals("Demo v1.2.3", formatAppCopyVersion("Demo", "v1.2.3", "2.0.0"))
+        assertEquals("Demo v2.0.0", formatAppCopyVersion("Demo", null, "v2.0.0"))
+        assertEquals("Demo", formatAppCopyVersion("Demo", "", ""))
+        assertEquals("https://github.com/owner/repo", sourceRepoWebUrl(AppItem(id = "a", name = "A", githubRepo = "owner/repo")))
+        assertEquals("https://gitlab.example.com/group/app", sourceRepoWebUrl(AppItem(id = "b", name = "B", gitlabRepo = "group/app", gitlabDomain = "gitlab.example.com")))
+        assertEquals("https://codeberg.org/user/tool", sourceRepoWebUrl(AppItem(id = "c", name = "C", codebergRepo = "user/tool")))
+        assertNull(sourceRepoWebUrl(AppItem(id = "d", name = "D")))
+    }
+
+    @Test fun playProtectBlocksAndMangledObtainiumAddLinks() {
+        // PR #421 / #398: Play Protect blocks are actionable failures, not silent cancels.
+        assertTrue(isActionableInstallFailure("INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed for file"))
+        assertTrue(isActionableInstallFailure("INSTALL_FAILED_VERIFICATION_TIMEOUT"))
+        assertEquals("INSTALL_FAILED_VERIFICATION_TIMEOUT", verifierBlock(-21))
+        assertEquals("INSTALL_FAILED_VERIFICATION_FAILURE", verifierBlock(-22))
+        assertNull(verifierBlock(0))
+        assertNull(verifierBlock(-115))
+
+        // PR #420 / #418: single-slash mangled URLs and mixed multi-line pastes.
+        val repo = "https://github.com/IacobIonut01/ReFra"
+        assertEquals(listOf(repo), Orbit.parseImport("obtainium://add/https:/github.com/IacobIonut01/ReFra", 0).map { it.url })
+        assertEquals(listOf(repo, "https://codeberg.org/a/b"), Orbit.parseImport("obtainium://add/$repo\nhttps://codeberg.org/a/b", 0).map { it.url })
+        assertTrue(Orbit.parseImport("obtainium://add/file:///sdcard/x", 0).isEmpty())
     }
 }

@@ -16,6 +16,10 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -63,8 +67,32 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleRelease --no-daemon
 
-      - name: Upload APK
+      - name: Check release APK
+        run: |
+          test -f app/build/outputs/apk/release/app-release.apk
+          test -s app/build/outputs/apk/release/app-release.apk
+
+      - name: Attest release APK
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: app/build/outputs/apk/release/app-release.apk
+
+      - name: Save provenance bundle
+        env:
+          PROVENANCE_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          test -f app/build/outputs/apk/release/app-release.apk
+          test -s app/build/outputs/apk/release/app-release.apk
+          test -f "$PROVENANCE_BUNDLE"
+          test -s "$PROVENANCE_BUNDLE"
+          cp -- "$PROVENANCE_BUNDLE" app/build/outputs/apk/release/app-release.apk.attestation.json
+
+      - name: Upload APK and provenance
         uses: actions/upload-artifact@v4
         with:
           name: orion-store-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/release/app-release.apk.attestation.json
+          if-no-files-found: error
