@@ -265,6 +265,34 @@ class RecentFixesVerificationTest {
         assertEquals(target, vm.orbitIncoming?.singleOrNull()?.url)
     }
 
+    @Test fun obtainiumOpenAndRefreshActOnAppsInOrbit() {
+        val one = OrbitApp("orbit:one", "https://github.com/a/one", name = "One", packageName = "com.a.one")
+        // Added by link: the package is only known from the installed APK
+        val two = OrbitApp("orbit:two", "https://github.com/a/two", name = "Two")
+        val vm = createVm()
+        Store.data.update { it.copy(orbit = listOf(one, two)) }
+        vm.set { it.copy(resolvedPackageNames = it.resolvedPackageNames + (two.id to "com.a.two")) }
+        fun link(l: String) { vm.selectedApp = null; vm.tab = Tab.ANDROID; vm.deepLink(Uri.parse(l)) }
+
+        link("obtainium://open?id=com.a.one")
+        assertEquals(Tab.ORBIT, vm.tab); assertEquals(one.id, vm.selectedApp?.id)
+        link("obtainium://open?id=com.a.two")
+        assertEquals(two.id, vm.selectedApp?.id)
+        // Not in Orbit, or no id: stays where the user was
+        listOf("obtainium://open?id=com.a.three", "obtainium://open", "obtainium://refresh?id=com.a.three").forEach {
+            link(it)
+            assertEquals(it, Tab.ANDROID, vm.tab); assertNull(it, vm.selectedApp); assertEquals(it, false, vm.orbitRefreshing)
+        }
+        assertNull(vm.orbitIncoming)
+
+        link("obtainium://refresh?id=com.a.one")
+        assertEquals(Tab.ORBIT, vm.tab); assertTrue(vm.orbitRefreshing)
+        val vmAll = createVm()
+        vmAll.tab = Tab.ANDROID
+        vmAll.deepLink(Uri.parse("obtainium://refresh"))
+        assertEquals(Tab.ORBIT, vmAll.tab); assertTrue(vmAll.orbitRefreshing)
+    }
+
     @Test fun dockCoachNeverSoftLocksAndSwipeUpSwitchesImmediately() {
         val vm = createVm()
         vm.set {

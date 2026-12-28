@@ -1678,6 +1678,14 @@ object Orbit {
     /** True when [url] is or wraps an obtainium:// link that adds apps. */
     fun carriesObtainiumLink(url: String) = WRAPPED_LINK.containsMatchIn(url)
 
+    /** The Orbit entries an Obtainium id points at. Obtainium names apps by package, which Orion may have learned from the installed
+     *  APK ([resolved], by entry id). One package can be followed from several sources. */
+    fun entriesFor(list: List<OrbitApp>, id: String, resolved: Map<String, String> = emptyMap()): List<OrbitApp> {
+        val pkg = normalizePackageName(id)
+        if (pkg.isEmpty()) return emptyList()
+        return list.filter { normalizePackageName(it.packageName) == pkg || normalizePackageName(resolved[it.id]) == pkg }
+    }
+
     private fun decodeLink(s: String) = runCatching { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") }.getOrNull()
 
     /** The source page inside an obtainium://add/<url> or obtainium://add?url=<url> link, which carries a plain link instead of an
