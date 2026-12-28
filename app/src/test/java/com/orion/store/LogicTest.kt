@@ -3292,6 +3292,43 @@ class LogicTest {
         assertTrue(urls("obtainium://add/file:///sdcard/x").isEmpty())
     }
 
+    @Test fun obtainiumAddLinksCarryTheUrlAsAParameter() {
+        // Obtainium documents add?url=<url> as the same link as add/<url>.
+        val repo = "https://github.com/IacobIonut01/ReFra"
+        val enc = "https%3A%2F%2Fgithub.com%2FIacobIonut01%2FReFra"
+        fun urls(t: String) = Orbit.parseImport(t, 0).map { it.url }
+        assertEquals(listOf(repo), urls("obtainium://add?url=$repo"))
+        assertEquals(listOf(repo), urls("obtainium://add?url=$enc"))
+        assertEquals(listOf(repo), urls("obtainium://add/?url=$enc"))
+        assertEquals(listOf(repo), urls("obtainium://add?from=readme&url=$enc&x=1"))
+        assertEquals(listOf(repo), urls("https://apps.obtainium.imranr.dev/redirect?r=obtainium://add?url=$enc"))
+        val whole = java.net.URLEncoder.encode("obtainium://add?url=$enc", "UTF-8")
+        assertEquals(listOf(repo), urls("https://apps.obtainium.imranr.dev/redirect?r=$whole&x=1"))
+        // The page's own parameters stay, whichever form carries it.
+        assertEquals(listOf("https://example.com/get?app=a&v=2"), urls("obtainium://add?url=https%3A%2F%2Fexample.com%2Fget%3Fapp%3Da%26v%3D2"))
+        assertEquals(listOf("https://example.com/get?url=a"), urls("obtainium://add/https://example.com/get?url=a"))
+        assertTrue(urls("obtainium://add?url=").isEmpty())
+        assertTrue(urls("obtainium://add?name=x").isEmpty())
+        assertTrue(urls("obtainium://address?url=$enc").isEmpty())
+    }
+
+    @Test fun obtainiumAppsLinksCarryAList() {
+        val list = """[{"id":"com.a.one","url":"https://github.com/a/one","name":"One [beta]"},{"id":"com.b.two","url":"https://codeberg.org/b/two","name":"Two + more"}]"""
+        val enc = java.net.URLEncoder.encode(list, "UTF-8").replace("+", "%20")
+        val apps = Orbit.parseImport("obtainium://apps/$enc", 0)
+        assertEquals(listOf("com.a.one", "com.b.two"), apps.map { it.packageName })
+        assertEquals(listOf("One [beta]", "Two + more"), apps.map { it.name })
+        // The same entries as pasting the list itself, in every form Obtainium takes.
+        assertEquals(Orbit.parseImport(list, 0), apps)
+        assertEquals(apps, Orbit.parseImport("obtainium://apps?url=$enc", 0))
+        assertEquals(apps, Orbit.parseImport("https://apps.obtainium.imranr.dev/redirect?r=obtainium://apps/$enc", 0))
+        val one = java.net.URLEncoder.encode("""{"id":"com.a.one","url":"https://github.com/a/one"}""", "UTF-8")
+        assertEquals("com.a.one", Orbit.parseImport("obtainium://app?url=$one", 0).single().packageName)
+        assertTrue(Orbit.parseImport("obtainium://apps/%5B%5D", 0).isEmpty())
+        assertTrue(Orbit.parseImport("obtainium://apps/%5B%7Bbroken%5D", 0).isEmpty())
+        assertTrue(Orbit.parseImport("obtainium://apps/", 0).isEmpty())
+    }
+
     @Test fun obtainiumLinksForOneRepoStaySeparateApps() {
         fun config(pkg: String, name: String, filter: String) = kotlinx.serialization.json.buildJsonObject {
             put("id", kotlinx.serialization.json.JsonPrimitive(pkg))
