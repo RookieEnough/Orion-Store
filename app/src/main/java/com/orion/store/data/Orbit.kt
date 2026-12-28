@@ -1662,7 +1662,19 @@ object Orbit {
             trackOnly = flag("trackOnly"), minAgeDays = age)
     }
 
-    /** Whatever the user brings: an Obtainium export file, a JSON list, one app, or obtainium://app/ and directory redirect links. */
+    private val ADD_LINK = Regex("""obtainium(?:://|%3A%2F%2F)add(?:/|%2F)(\S+)""", RegexOption.IGNORE_CASE)
+
+    /** The source page inside an obtainium://add/ link, which carries a plain link instead of an app's JSON (#418). It can be
+     *  URL-encoded, sit in the directory's redirect link, or have lost a slash on the way ("https:/github.com/..."). */
+    private fun addLinkUrl(line: String): String? {
+        val raw = ADD_LINK.find(line)?.groupValues?.get(1) ?: return null
+        val url = if (Regex("^https?%3A", RegexOption.IGNORE_CASE).containsMatchIn(raw)) runCatching { java.net.URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8") }.getOrNull() ?: return null else raw
+        val m = Regex("^(https?):/+(.+)$", RegexOption.IGNORE_CASE).find(url) ?: return null
+        return "${m.groupValues[1].lowercase()}://${m.groupValues[2]}"
+    }
+
+    /** Whatever the user brings: an Obtainium export file, a JSON list, one app, plain links, or obtainium://app/, obtainium://add/
+     *  and directory redirect links. */
     fun parseImport(text: String, now: Long): List<OrbitApp> {
         val t = text.trim()
         // The JSON rides URL-encoded after obtainium://app/ (alone, or inside the directory's redirect link); names can hold spaces once decoded
@@ -1671,7 +1683,8 @@ object Orbit {
                 ?.let { d -> d.substring(0, d.lastIndexOf('}') + 1).takeIf { it.startsWith("{") } }
         }
         if (link != null) return listOfNotNull(runCatching { json.parseToJsonElement(link) as JsonObject }.getOrNull()?.let { fromObtainium(it, now) })
-        val root = runCatching { json.parseToJsonElement(t) }.getOrNull() ?: return t.lines().map { it.trim() }.filter { it.startsWith("http") }.map { OrbitApp(idFor(it), it, addedAt = now) }
+        val root = runCatching { json.parseToJsonElement(t) }.getOrNull() ?: return t.lines().map { it.trim() }
+            .mapNotNull { addLinkUrl(it) ?: it.takeIf { l -> l.startsWith("http") } }.map { OrbitApp(idFor(it), it, addedAt = now) }
         val arr = when (root) { is JsonArray -> root; is JsonObject -> (root["apps"] as? JsonArray) ?: JsonArray(listOf(root)); else -> JsonArray(emptyList()) }
         return arr.mapNotNull { (it as? JsonObject)?.let { o -> fromObtainium(o, now) } }.distinctBy { it.id }
     }

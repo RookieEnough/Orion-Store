@@ -3275,6 +3275,23 @@ class LogicTest {
         val dupe = planUpdateAll(listOf(yt, yt.copy(name = "dupe")), readyIds = listOf(yt.id), downloadingIds = emptyList())
         assertEquals(1, dupe.install.size)
     }
+    @Test fun obtainiumAddLinksCarryAPlainUrl() {
+        // Issue #418: only obtainium://app/ links, which hold an app's JSON, were read.
+        val repo = "https://github.com/IacobIonut01/ReFra"
+        fun urls(t: String) = Orbit.parseImport(t, 0).map { it.url }
+        assertEquals(listOf(repo), urls("obtainium://add/$repo"))
+        assertEquals(listOf(repo), urls("https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/$repo"))
+        assertEquals(listOf(repo), urls("obtainium://add/https%3A%2F%2Fgithub.com%2FIacobIonut01%2FReFra"))
+        assertEquals(listOf(repo), urls("https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fadd%2Fhttps%3A%2F%2Fgithub.com%2FIacobIonut01%2FReFra"))
+        assertEquals(listOf(repo), urls("obtainium://add/https:/github.com/IacobIonut01/ReFra"))
+        // The same entry as the plain link gives, and several lines can be pasted at once.
+        assertEquals(Orbit.parseImport(repo, 0), Orbit.parseImport("obtainium://add/$repo", 0))
+        assertEquals(listOf(repo, "https://codeberg.org/a/b"), urls("obtainium://add/$repo\nhttps://codeberg.org/a/b"))
+        // Nothing to add, or not a web page.
+        assertTrue(urls("obtainium://add/").isEmpty())
+        assertTrue(urls("obtainium://add/file:///sdcard/x").isEmpty())
+    }
+
     @Test fun obtainiumLinksForOneRepoStaySeparateApps() {
         fun config(pkg: String, name: String, filter: String) = kotlinx.serialization.json.buildJsonObject {
             put("id", kotlinx.serialization.json.JsonPrimitive(pkg))
