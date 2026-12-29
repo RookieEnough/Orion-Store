@@ -2536,6 +2536,9 @@
     <string name="magisk_api_level">API %1$d</string>
     <string name="magisk_could_not_load">Couldn\'t load Magisk Store</string>
     <string name="magisk_dir_not_found">Module directory not found</string>
+    <string name="magisk_flash_confirm_body">Root modules run with full access to your device. Only continue if you trust where this one comes from.</string>
+    <string name="magisk_flash_confirm_module">Module: %1$s\nID: %2$s\nVersion: %3$s</string>
+    <string name="magisk_flash_confirm_title">Flash %1$s?</string>
     <string name="magisk_flash_failed">Module flash failed (%1$d)</string>
     <string name="magisk_flash_installed">Module installed. Reboot your device to activate changes.</string>
     <string name="magisk_handpicked_subtitle">Hand-picked Magisk modules</string>
@@ -2545,6 +2548,8 @@
     <string name="magisk_no_favorites">No favorites in Magisk Store</string>
     <string name="magisk_no_favorites_body">Tap the heart inside any module or use the ⋮ menu to wishlist it.</string>
     <string name="magisk_no_matched">No Magisk modules matched</string>
+    <string name="magisk_not_a_module_body">The ZIP downloaded for %1$s has no valid module.prop file, so it can\'t be flashed. Nothing was changed on your device.</string>
+    <string name="magisk_not_a_module_title">Not a root module</string>
     <string name="magisk_root_flash_ready">Root flash ready</string>
     <string name="magisk_sort_modules">Sort Magisk modules</string>
     <string name="magisk_sort_verified">Verified First</string>

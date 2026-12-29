@@ -295,6 +295,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var installedMagisk by mutableStateOf<Map<String, InstalledMagiskModule>>(emptyMap())
     var installedPackagesMap by mutableStateOf<Map<String, PkgInfo>>(emptyMap())
     var flashingId by mutableStateOf<String?>(null)
+    /** A downloaded root module waiting for the user's yes. Modules run as root, so none is flashed without asking. */
+    data class FlashAsk(val app: AppItem, val file: String, val module: MagiskRepo.ZipModule)
+    /** A list, because "Update all" can reach several modules. They are asked about one at a time. */
+    var flashAsk by mutableStateOf<List<FlashAsk>>(emptyList())
     var orbitQuery by mutableStateOf("")
     var orbitRefreshing by mutableStateOf(false)
     /** An add request from outside (an obtainium:// link): the Orbit tab opens its add sheet with these entries. */
@@ -2014,7 +2018,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** [opts]: pm install options picked on the options sheet, which always installs through root or Shizuku. */
     fun installFile(app0: AppItem, file: String, regular: Boolean = false, force: Boolean = false, opts: Collection<String>? = null): kotlinx.coroutines.Job = viewModelScope.launch {
         if (file.endsWith(".zip", true)) {
-            flashMagiskZipInternal(app0, file)
+            askToFlash(app0, file)
             return@launch
         }
         val resolvedFile = withContext(Dispatchers.IO) { Downloads.file(file) }
@@ -2646,7 +2650,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val file = d.readyToInstall[app.id] ?: continue
                 installFile(app, file, opts = if (s.installOptions) s.installFlags else null).join()
                 // Let the previous install settle (verification included) before opening the installer for the next one.
-                withTimeoutOrNull(120_000) { while (scanningId != null || installingId != null) delay(400) }
+                withTimeoutOrNull(120_000) { while (scanningId != null || installingId != null || flashingId != null || flashAsk.isNotEmpty()) delay(400) }
                 delay(600)
             }
             toast(ctx.getString(R.string.vm_all_updates_completed)); haptic(H.SUCCESS)
@@ -3598,10 +3602,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun flashMagiskZip(app: AppItem, fileName: String) = viewModelScope.launch {
-        flashMagiskZipInternal(app, fileName)
+        askToFlash(app, fileName)
     }
 
-    private suspend fun flashMagiskZipInternal(app: AppItem, fileName: String) {
+    /** Checks that the file is a root module, then asks. [confirmFlash] does the flashing. */
+    private suspend fun askToFlash(app: AppItem, fileName: String) {
         if (!s.rootMode) {
             toast(ctx.getString(R.string.vm_magisk_enable_root_hint), 5000, ctx.getString(R.string.detail_export_zip)) {
                 exportApk(app, fileName)
@@ -3610,6 +3615,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val f = Downloads.file(fileName)
         if (f == null || !f.exists()) { error(ctx.getString(R.string.vm_magisk_zip_missing)); return }
+        val module = withContext(Dispatchers.IO) { MagiskRepo.moduleInZip(f) }
+        if (module == null) {
+            haptic(H.WARNING); sound(SoundEvent.INSTALL_BLOCKED)
+            installIssue = InstallIssue(app, ctx.getString(R.string.magisk_not_a_module_title), ctx.getString(R.string.magisk_not_a_module_body, app.name))
+            return
+        }
+        flashAsk = flashAsk.filterNot { it.app.id == app.id } + FlashAsk(app, fileName, module)
+    }
+
+    fun dismissFlash(ask: FlashAsk) { flashAsk = flashAsk - ask }
+
+    fun confirmFlash(ask: FlashAsk) = viewModelScope.launch {
+        val (app, fileName) = ask
+        dismissFlash(ask)
+        val f = Downloads.file(fileName)
+        if (f == null || !f.exists()) { error(ctx.getString(R.string.vm_magisk_zip_missing)); return@launch }
         flashingId = app.id; haptic(H.HEAVY)
         val res = MagiskRepo.flashModuleZip(ctx, f)
         flashingId = null

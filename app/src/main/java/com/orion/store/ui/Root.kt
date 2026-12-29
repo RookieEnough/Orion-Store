@@ -1071,6 +1071,19 @@ private fun Overlays(vm: MainViewModel) {
             confirmButton = { TextButton({ if (always) vm.set { it.copy(offWifiInstall = "installer") }; close(); vm.installFile(f.app, f.file, regular = true) }) { Text(stringResource(R.string.vm_use_installer)) } },
             dismissButton = { TextButton(::close) { Text(stringResource(R.string.common_cancel)) } })
     }
+    // The next question waits until the current module is done, so two are never flashed at once
+    vm.flashAsk.firstOrNull()?.takeIf { vm.flashingId == null }?.let { ask ->
+        AlertDialog({ vm.dismissFlash(ask) }, icon = { Icon(Sym.BoltFilled, null) },
+            title = { Text(stringResource(R.string.magisk_flash_confirm_title, ask.app.name)) },
+            text = {
+                Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.magisk_flash_confirm_body))
+                    Text(stringResource(R.string.magisk_flash_confirm_module, ask.module.name, ask.module.id, ask.module.version.ifBlank { "-" }))
+                }
+            },
+            confirmButton = { TextButton({ vm.confirmFlash(ask) }) { Text(stringResource(R.string.detail_flash_module)) } },
+            dismissButton = { TextButton({ vm.dismissFlash(ask) }) { Text(stringResource(R.string.common_cancel)) } })
+    }
     vm.installIssue?.let { i ->
         fun close() { vm.installIssue = null }
         AlertDialog(::close, icon = { Icon(Sym.ErrorOutline, null) }, title = { Text(i.title) },

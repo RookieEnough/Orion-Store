@@ -20,8 +20,11 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipFile
 
 @Serializable
 data class MagiskVersion(
@@ -509,6 +512,30 @@ object MagiskRepo {
             flush()
             map
         }.getOrDefault(emptyMap())
+    }
+
+    /** What a module says about itself in its module.prop. */
+    data class ZipModule(val id: String, val name: String, val version: String)
+
+    /** The root module inside [zip], or null when the file is not one: every root manager needs a module.prop with an id at the top of the zip. */
+    fun moduleInZip(zip: File): ZipModule? = runCatching {
+        ZipFile(zip).use { z ->
+            val entry = z.getEntry("module.prop") ?: return null
+            val bytes = z.getInputStream(entry).use { it.readNBytesCompat(64 * 1024) }
+            val props = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF").lineSequence().filter { '=' in it }
+                .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
+            // Shown in a dialog the user decides on, so it stays short and on one line
+            fun text(key: String) = props[key].orEmpty().filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }.take(80)
+            val id = text("id").ifBlank { return null }
+            ZipModule(id, text("name").ifBlank { id }, text("version"))
+        }
+    }.getOrNull()
+
+    /** InputStream.readNBytes needs Android 13. */
+    private fun InputStream.readNBytesCompat(max: Int): ByteArray {
+        val out = ByteArrayOutputStream(); val buf = ByteArray(8192)
+        while (out.size() < max) { val n = read(buf, 0, minOf(buf.size, max - out.size())); if (n < 0) break; out.write(buf, 0, n) }
+        return out.toByteArray()
     }
 
     suspend fun flashModuleZip(ctx: Context, zipFile: File): Result<String> = withContext(Dispatchers.IO) {
