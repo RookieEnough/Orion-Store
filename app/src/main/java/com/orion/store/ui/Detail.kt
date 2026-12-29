@@ -77,8 +77,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val MICROG_PKGS = listOf("app.revanced.android.gms", "com.mgoogle.android.gms")
-
 @Composable
 private fun streamColor(t: String) = when (t) {
     "Stable" -> Safe; "Beta" -> MaterialTheme.colorScheme.primary
@@ -173,7 +171,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
     LaunchedEffect(cleanup) { if (cleanup != null) { if (!handled) cleanupPrompt = true } else { cleanupPrompt = false; handled = false } }
 
     fun microGThen(u: String?) {
-        if (app.id in Defaults.MICROG_DEPENDENT_APPS && ready == null && MICROG_PKGS.none { runCatching { vm.tracker.appInfo(it).installed }.getOrDefault(false) }) { microG = true; return }
+        if (app.id in Defaults.MICROG_DEPENDENT_APPS && ready == null && MICROG_PACKAGES.none { runCatching { vm.tracker.appInfo(it).installed }.getOrDefault(false) }) { microG = true; return }
         vm.download(app, u)
     }
     fun proceed(v: VersionOption, allowLockedSkip: Boolean = true) {

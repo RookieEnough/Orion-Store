@@ -2413,6 +2413,22 @@ fun packageInstallsSideBySide(apkPackage: String?, trackedPackages: List<String>
     if (tracked.any { it == apk || apk.startsWith("$it.") || it.startsWith("$apk.") }) return null
     return tracked.filter { it != apk }.firstOrNull(isInstalled)
 }
+
+/** The names MicroG has had. Version 8 moved from `app.revanced` to `app.morphe`, and Android sees the two as different apps. */
+const val MICROG_NEW = "app.morphe.android.gms"
+const val MICROG_OLD = "app.revanced.android.gms"
+val MICROG_PACKAGES = listOf(MICROG_NEW, MICROG_OLD, "com.mgoogle.android.gms")
+
+/** The MicroG a build signs in through, or null when it uses none. A patched app asks for the push permission of its own MicroG
+ *  (`app.morphe.android.c2dm.permission.RECEIVE`), so this holds for each build, also when two versions of one app differ. */
+fun microGNeeded(permissions: Collection<String>): String? =
+    listOf(MICROG_NEW, MICROG_OLD).firstOrNull { it.removeSuffix("gms") + "c2dm.permission.RECEIVE" in permissions }
+
+/** The MicroG to warn about before installing a build, or null when there is nothing to say: the build needs none, it is MicroG
+ *  itself, the right one is installed, or the installed version of the app ([current]) already needs the same one. */
+fun missingMicroG(apkPackage: String?, needed: String?, current: String?, isInstalled: (String) -> Boolean): String? =
+    needed?.takeIf { normalizePackageName(apkPackage) !in MICROG_PACKAGES && it != current && !isInstalled(it) }
+
 fun clipNotes(md: String, max: Int = 2000): String {
     if (md.length <= max) return md
     val head = md.substring(0, max)

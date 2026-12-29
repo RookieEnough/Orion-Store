@@ -187,6 +187,8 @@ object Defaults {
     val MIRROR_LABELS = listOf("GitHub", "GitLab", "Codeberg", "JSDelivr")
     val MICROG_DEPENDENT_APPS = setOf("youtube-revanced", "yt-music-revanced", "google-photos-revanced")
     const val MICROG_INFO_URL = "https://github.com/microg/GmsCore/wiki"
+    /** The last release under the old package name. The catalog keeps only the newest dozen, so it is opened on GitHub. */
+    const val MICROG_OLD_URL = "https://github.com/MorpheApp/MicroG-RE/releases/tag/7.6.2"
     val DEV_SOCIALS = SocialLinks("https://github.com/RookieEnough", "https://x.com/_Rookie_Z", "https://discord.com/invite/CrM6y4ujnq", "https://www.buymeacoffee.com/rookiez")
     val DONATION = DonationConfig("https://ko-fi.com/rookie_z", "rookiez@ptyes", "paypal.me/RookieEnough")
     val DEV_PROFILE = DevProfile("RookieZ", "https://i.pinimg.com/originals/12/79/48/127948a3253396796874286570740594.jpg", "Building the open web, one commit at a time. No ads, no tracking, just code.")

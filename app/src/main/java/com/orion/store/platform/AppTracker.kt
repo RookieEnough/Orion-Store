@@ -27,6 +27,8 @@ import com.orion.store.data.Clash
 import com.orion.store.data.Net
 import com.orion.store.data.installArgs
 import com.orion.store.data.isVersionCodeDowngrade
+import com.orion.store.data.microGNeeded
+import com.orion.store.data.missingMicroG
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -213,6 +215,15 @@ class AppTracker(val ctx: Context) {
     }.getOrNull()
 
     fun archivePackage(f: File): String? = (if (isValidApk(f)) f else Bundles.parts(ctx, f).firstOrNull())?.let { runCatching { pm.getPackageArchiveInfo(it.absolutePath, 0)?.packageName }.getOrNull() }
+
+    /** The MicroG package [f] needs and the phone lacks, or null. See [missingMicroG]. */
+    fun missingMicroG(f: File): String? = runCatching {
+        val apkFile = if (isValidApk(f)) f else Bundles.parts(ctx, f).firstOrNull() ?: return null
+        val apk = pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_PERMISSIONS) ?: return null
+        val cur = runCatching { pm.getPackageInfo(apk.packageName, PackageManager.GET_PERMISSIONS) }.getOrNull()
+        fun needs(pi: PackageInfo?) = microGNeeded(pi?.requestedPermissions.orEmpty().filterNotNull())
+        missingMicroG(apk.packageName, needs(apk), needs(cur)) { appInfo(it).installed }
+    }.getOrNull()
 
     /** Returns `(packageName, archiveVersionCode to installedVersionCode)` when [f] has a lower versionCode than the installed package. */
     fun downgradeOf(f: File): Pair<String, Pair<Long, Long>>? = runCatching {
