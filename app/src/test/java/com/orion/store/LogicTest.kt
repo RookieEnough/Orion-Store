@@ -3806,6 +3806,34 @@ class LogicTest {
         assertEquals("demo", flavorFilter("demo", versions[0], versions))
     }
 
+    @Test fun flavorFilterWorksBesideArchitecturesAndBundles() {
+        fun files(vararg n: String) = n.map { AppVariant(CatalogProcessor.determineArch(it), "https://x/$it", 1L, it) }
+        fun hits(filter: String, all: List<AppVariant>) = Regex(filter, RegexOption.IGNORE_CASE).let { rx -> all.map { it.name }.filter(rx::containsMatchIn) }
+        // #425: YTDLnis 1.9.2, where the flavor sits next to an architecture that has digits in it
+        val yt = files("YTDLnis-1.9.2-arm64-v8a-release-github.apk", "YTDLnis-1.9.2-armeabi-v7a-release-github.apk", "YTDLnis-1.9.2-fdroid-arm64-v8a-release.apk",
+            "YTDLnis-1.9.2-fdroid-armeabi-v7a-release.apk", "YTDLnis-1.9.2-fdroid-x86-release.apk", "YTDLnis-1.9.2-fdroid-x86_64-release.apk", "YTDLnis-1.9.2-izzy-arm64-v8a-release.apk",
+            "YTDLnis-1.9.2-universal-release-github.apk", "YTDLnis-1.9.2-x86-release-github.apk", "YTDLnis-1.9.2-x86_64-release-github.apk")
+        yt.forEach { v ->
+            val flavor = listOf("github", "fdroid", "izzy").first { it in v.name }
+            assertEquals(v.name, "YTDLnis.*$flavor", flavorFilter("YTDLnis", v, yt))
+        }
+        assertEquals(5, hits("YTDLnis.*github", yt).size)
+
+        // #425: IronFox 162.0.1 ships a split bundle, and "apk" matches ".apks" too
+        val fox = files("ironfox-162.0.1.apks", "ironfox-162.0.1-universal.apk", "ironfox-162.0.1-x86_64.apk", "ironfox-162.0.1-armeabi-v7a.apk", "ironfox-162.0.1-arm64-v8a.apk")
+        fox.drop(1).forEach { v ->
+            assertEquals(v.name, "\\.apk$", flavorFilter("apk", v, fox))
+            assertEquals(v.name, "ironfox.*\\.apk$", flavorFilter("ironfox", v, fox))
+        }
+        assertEquals(fox.drop(1).map { it.name }, hits("\\.apk$", fox))
+        // Someone who picked the bundle keeps it, and without a bundle the keyword stays as it is
+        assertEquals("\\.apks$", flavorFilter("apk", fox[0], fox))
+        assertEquals("apk", flavorFilter("apk", fox[4], fox.drop(1)))
+        // Both at once
+        val both = files("demo-foss-arm64-v8a.apk", "demo-full-arm64-v8a.apk", "demo-full.apks")
+        assertEquals(listOf("demo-full-arm64-v8a.apk"), hits(flavorFilter("demo", both[1], both), both))
+    }
+
     @Test fun handOffKeepsTheInstalledFlavor() {
         val fdroid = AppVariant("Universal", "https://x/f.apk", 23L, "aShellYou-v8.1.1-fdroid-release.apk")
         val github = AppVariant("Universal", "https://x/g.apk", 25L, "aShellYou-v8.1.1-github-release.apk")
