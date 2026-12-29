@@ -25,8 +25,10 @@ import androidx.core.net.toUri
 import com.orion.store.R
 import com.orion.store.data.Clash
 import com.orion.store.data.Net
+import com.orion.store.data.extractedApkName
 import com.orion.store.data.installArgs
 import com.orion.store.data.isVersionCodeDowngrade
+import com.orion.store.data.shQuote
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -439,7 +441,7 @@ class AppTracker(val ctx: Context) {
     /** Root: reinstalls an app's own APKs with Orion as installer. Same signature and version, so data stays; Orion then owns its updates. */
     suspend fun adopt(pkg: String) = withContext(Dispatchers.IO) {
         val dir = File(pm.getApplicationInfo(pkg, 0).sourceDir).parent ?: throw NativeError(ctx.getString(R.string.apptracker_no_apk_path))
-        val p = sh("pm install -r -i ${ctx.packageName} \"$dir\"/*.apk")
+        val p = sh("pm install -r -i ${ctx.packageName} ${shQuote(dir)}/*.apk")
         val code = p.waitFor(); if (code != 0) throw NativeError(ctx.getString(R.string.apptracker_adopt_failed_code, code, p.err()))
     }
 
@@ -570,17 +572,17 @@ class AppTracker(val ctx: Context) {
     }
 
     suspend fun revokePermission(pkg: String, perm: String) = withContext(Dispatchers.IO) {
-        requireShizuku(); if (sh("pm revoke $pkg $perm").waitFor() != 0) throw NativeError(ctx.getString(R.string.apptracker_revoke_failed_app_might_crash_or))
+        requireShizuku(); if (sh("pm revoke ${shQuote(pkg)} ${shQuote(perm)}").waitFor() != 0) throw NativeError(ctx.getString(R.string.apptracker_revoke_failed_app_might_crash_or))
     }
 
     @Suppress("DEPRECATION")
     suspend fun extractApk(pkg: String): String = withContext(Dispatchers.IO) {
         try {
             val pi = pm.getPackageInfo(pkg, 0); val ai = pi.applicationInfo!!
-            val name = pm.getApplicationLabel(ai).toString().replace(Regex("[^a-zA-Z0-9]"), "_") + "_" + pi.versionName + ".apk"
+            val name = extractedApkName(pm.getApplicationLabel(ai).toString(), pi.versionName)
             val pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             val dest = File(pub, name)
-            if (elevatedReady() && runCatching { sh("cp \"${ai.sourceDir}\" \"${dest.absolutePath}\"").waitFor() == 0 }.getOrDefault(false)) return@withContext dest.absolutePath
+            if (elevatedReady() && runCatching { sh("cp ${shQuote(ai.sourceDir)} ${shQuote(dest.absolutePath)}").waitFor() == 0 }.getOrDefault(false)) return@withContext dest.absolutePath
             // Note: falls back to app-private Downloads when public storage is not writable (scoped storage), path stays readable for hashing
             val out = runCatching { File(ai.sourceDir).copyTo(dest, true) }.getOrElse { File(ai.sourceDir).copyTo(File(Downloads.dir(), name), true) }
             out.absolutePath
