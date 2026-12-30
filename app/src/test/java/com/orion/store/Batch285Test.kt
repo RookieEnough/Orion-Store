@@ -9,6 +9,7 @@ import com.orion.store.platform.OrionSounds
 import com.orion.store.platform.SoundEvent
 import com.orion.store.ui.MainViewModel
 import com.orion.store.ui.identityExport
+import com.orion.store.ui.identityHasEncryptedTokens
 import com.orion.store.ui.identityImport
 import com.orion.store.ui.packOrbitIcons
 import com.orion.store.ui.shouldShowDoubleDockGuide
@@ -723,5 +724,34 @@ class Batch285Test {
             val hits = ctx.packageManager.queryIntentActivities(open, 0).map { it.activityInfo.packageName }
             assertTrue(link, ctx.packageName in hits)
         }
+    }
+
+    @Test fun orbitAppTokensNeverReachTheReadablePartOfABackup() {
+        val secret = "glpat-app-secret"
+        val orbit = listOf(
+            OrbitApp(id = "orbit:a", url = "https://gitlab.com/org/private", name = "Private", token = secret),
+            OrbitApp(id = "orbit:b", url = "https://github.com/org/open", name = "Open"),
+        )
+        fun readable(raw: String) = String(android.util.Base64.decode(raw, android.util.Base64.DEFAULT))
+
+        // Without a passphrase (also what the automatic cloud backup writes) the token is left out, the app is not
+        val plain = identityExport(Settings(), emptyList(), 1_000L, orbit)
+        assertFalse(secret in readable(plain))
+        assertFalse(identityHasEncryptedTokens(plain))
+        val restored = identityImport(plain, Settings()).orbit!!
+        assertEquals(listOf("Private", "Open"), restored.map { it.name })
+        assertEquals(listOf("", ""), restored.map { it.token })
+
+        // With one it travels encrypted, also when it is the only token there is
+        val locked = identityExport(Settings(), emptyList(), 1_000L, orbit, tokenPassphrase = "a long passphrase")
+        assertFalse(secret in readable(locked))
+        assertTrue(identityHasEncryptedTokens(locked))
+        assertEquals(listOf(secret, ""), identityImport(locked, Settings(), "a long passphrase").orbit!!.map { it.token })
+        assertEquals(listOf("", ""), identityImport(locked, Settings()).orbit!!.map { it.token })
+
+        // Restoring on the phone that has the token keeps it, but never for another address
+        assertEquals(listOf(secret, ""), TokenVault.keepTokens(restored, orbit).map { it.token })
+        val moved = restored.map { it.copy(url = "https://example.com/org/private") }
+        assertEquals(listOf("", ""), TokenVault.keepTokens(moved, orbit).map { it.token })
     }
 }

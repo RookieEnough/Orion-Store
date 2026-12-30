@@ -173,7 +173,7 @@ fun identityExport(
     orbitIcons: Map<String, String> = emptyMap(),
     tokenPassphrase: String? = null,
 ): String {
-    val encryptedTokens = tokenPassphrase?.takeIf { it.isNotBlank() }?.let { TokenVault.encrypt(s, it) }
+    val encryptedTokens = tokenPassphrase?.takeIf { it.isNotBlank() }?.let { TokenVault.encrypt(s, it, orbit) }
     val data = buildJsonObject {
         put("adWatchCount", s.adWatchCount); put("submissionCount", s.submissionCount); put("changeRequestCount", s.changeRequestCount)
         // Cosmetic unlock progress, the dino high score and game XP live nowhere else: leaving them out of the file made a
@@ -215,7 +215,8 @@ fun identityExport(
         put("myAppsFilters", json.encodeToJsonElement(s.myAppsFilters)); put("userProfile", s.userProfile?.let { json.encodeToJsonElement(it) } ?: JsonNull)
         put("customBundles", json.encodeToJsonElement(s.customBundles)); put("removedBundleApps", json.encodeToJsonElement(s.removedBundleApps))
         put("extraBundleApps", json.encodeToJsonElement(s.extraBundleApps)); put("favorites", json.encodeToJsonElement(favorites))
-        put("orbit", json.encodeToJsonElement(orbit))
+        // This part of the file is readable by anyone who has it, so app tokens only travel in encryptedTokens
+        put("orbit", json.encodeToJsonElement(TokenVault.withoutTokens(orbit)))
         if (orbitIcons.isNotEmpty()) put("orbitIcons", json.encodeToJsonElement(orbitIcons))
         if (encryptedTokens != null) put("encryptedTokens", json.encodeToJsonElement(encryptedTokens))
         put("timestamp", now)
@@ -255,6 +256,7 @@ fun identityImport(raw: String, c: Settings, tokenPassphrase: String? = null): I
     var fair = merged.copy(unlockedBadges = merged.unlockedBadges.filter { b -> TIER_BADGES.none { it.second == b } })
     val encEl = d["encryptedTokens"] as? JsonObject
     var tokensRestored = false
+    var appTokens = emptyMap<String, String>()
     if (encEl != null && !tokenPassphrase.isNullOrBlank()) {
         val payload = try {
             val bundle = json.decodeFromJsonElement<EncryptedTokenBundle>(encEl)
@@ -263,10 +265,12 @@ fun identityImport(raw: String, c: Settings, tokenPassphrase: String? = null): I
             throw IdentityError(R.string.settings_backup_wrong_passphrase)
         }
         fair = TokenVault.applyTokens(fair, payload)
+        appTokens = payload.appTokens
         tokensRestored = true
     }
     val fav = (d["favorites"] as? JsonArray)?.let { d.or<List<String>?>("favorites", null) }
     val orbit = (d["orbit"] as? JsonArray)?.mapNotNull { el -> runCatching { json.decodeFromJsonElement<OrbitApp>(el) }.getOrNull() }
+        ?.let { TokenVault.applyAppTokens(it, appTokens) }
     val icons = (d["orbitIcons"] as? JsonObject)?.let { d.or<Map<String, String>?>("orbitIcons", null) }.orEmpty()
     return IdentityRestore(fair, fav, orbit, icons, tokensRestored = tokensRestored, hasEncryptedTokens = encEl != null)
 }
@@ -547,7 +551,7 @@ fun SettingsScreen(vm: MainViewModel) {
                                     runCatching { vm.tracker.saveFile(exported, "orion_identity_${System.currentTimeMillis()}.osf") }
                                         .onSuccess {
                                             importStatus = ctx.getString(
-                                                if (!pass.isNullOrBlank() && TokenVault.hasTokens(snapSet)) R.string.settings_backup_saved_encrypted_tokens
+                                                if (!pass.isNullOrBlank() && TokenVault.hasTokens(snapSet, snapOrbit)) R.string.settings_backup_saved_encrypted_tokens
                                                 else R.string.settings_backup_saved_orbit
                                             ) to "success"
                                         }
@@ -560,7 +564,7 @@ fun SettingsScreen(vm: MainViewModel) {
                                 val res = identityImport(raw, vm.s, tokenPassphrase = pass)
                                 val restoredOrbit = res.orbit?.let { list -> withContext(Dispatchers.IO) { unpackOrbitIcons(ctx, list, res.orbitIcons) } }
                                 vm.set { res.settings }
-                                vm.upd { cur -> cur.copy(favorites = res.favorites ?: cur.favorites, orbit = restoredOrbit ?: cur.orbit) }
+                                vm.upd { cur -> cur.copy(favorites = res.favorites ?: cur.favorites, orbit = restoredOrbit?.let { TokenVault.keepTokens(it, cur.orbit) } ?: cur.orbit) }
                                 vm.onIdentityRestored(restoredOrbit != null)
                                 importStatus = ctx.getString(
                                     if (res.tokensRestored) R.string.settings_identity_restored_with_tokens
@@ -660,7 +664,7 @@ fun SettingsScreen(vm: MainViewModel) {
                         }
                         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button({
-                                if (TokenVault.hasTokens(vm.s)) exportPrompt = true else runExport(null)
+                                if (TokenVault.hasTokens(vm.s, vm.d.orbit)) exportPrompt = true else runExport(null)
                             }, modifier = Modifier.weight(1f).heightIn(min = 64.dp), shapes = ButtonDefaults.shapes()) {
                                 BackupGlyph(saving.value, 32.dp, MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(8.dp))
                                 AnimatedContent(saving.value, transitionSpec = { (slideInVertically { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut()) }, label = "save") { p ->

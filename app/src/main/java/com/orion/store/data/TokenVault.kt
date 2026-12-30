@@ -23,6 +23,8 @@ data class TokenPayload(
     val gitlabToken: String = "",
     val codebergToken: String = "",
     val repoTokens: Map<String, String> = emptyMap(),
+    /** Tokens set on single Orbit apps, by the app's source URL. */
+    val appTokens: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -39,30 +41,44 @@ object TokenVault {
     private const val KEY_BITS = 256
     private const val TAG_BITS = 128
 
-    fun hasTokens(s: Settings): Boolean =
+    fun hasTokens(s: Settings, orbit: List<OrbitApp> = emptyList()): Boolean =
         s.githubToken.isNotBlank() ||
             s.gitlabToken.isNotBlank() ||
             s.codebergToken.isNotBlank() ||
-            s.repoTokens.any { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+            s.repoTokens.any { (k, v) -> k.isNotBlank() && v.isNotBlank() } ||
+            orbit.any { it.token.isNotBlank() }
 
-    fun payloadOf(s: Settings): TokenPayload = TokenPayload(
+    fun payloadOf(s: Settings, orbit: List<OrbitApp> = emptyList()): TokenPayload = TokenPayload(
         githubToken = s.githubToken.trim(),
         gitlabToken = s.gitlabToken.trim(),
         codebergToken = s.codebergToken.trim(),
         repoTokens = s.repoTokens.entries
             .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
             .associate { (k, v) -> k.trim() to v.trim() },
+        appTokens = appTokensOf(orbit),
     )
 
-    fun encrypt(s: Settings, passphrase: String): EncryptedTokenBundle? {
-        if (!hasTokens(s) || passphrase.isBlank()) return null
+    private fun appTokensOf(orbit: List<OrbitApp>) = orbit.filter { it.token.isNotBlank() }.associate { it.url.trim() to it.token.trim() }
+
+    /** Orbit apps as they may be written to a readable file: without their tokens. */
+    fun withoutTokens(orbit: List<OrbitApp>): List<OrbitApp> = orbit.map { if (it.token.isEmpty()) it else it.copy(token = "") }
+
+    /** Gives restored Orbit apps the tokens unlocked from the backup. A token only goes to the URL it was saved for. */
+    fun applyAppTokens(orbit: List<OrbitApp>, tokens: Map<String, String>): List<OrbitApp> =
+        orbit.map { o -> if (o.token.isNotBlank()) o else tokens[o.url.trim()]?.takeIf { it.isNotBlank() }?.let { o.copy(token = it) } ?: o }
+
+    /** Restoring a backup without tokens must not wipe the ones already on this phone. */
+    fun keepTokens(restored: List<OrbitApp>, current: List<OrbitApp>): List<OrbitApp> = applyAppTokens(restored, appTokensOf(current))
+
+    fun encrypt(s: Settings, passphrase: String, orbit: List<OrbitApp> = emptyList()): EncryptedTokenBundle? {
+        if (!hasTokens(s, orbit) || passphrase.isBlank()) return null
         val rng = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also(rng::nextBytes)
         val iv = ByteArray(IV_BYTES).also(rng::nextBytes)
         val key = deriveKey(passphrase, salt, ITERATIONS)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
-        val plain = json.encodeToString(TokenPayload.serializer(), payloadOf(s)).toByteArray(Charsets.UTF_8)
+        val plain = json.encodeToString(TokenPayload.serializer(), payloadOf(s, orbit)).toByteArray(Charsets.UTF_8)
         val ct = cipher.doFinal(plain)
         return EncryptedTokenBundle(
             v = 1,
