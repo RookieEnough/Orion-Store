@@ -1,9 +1,12 @@
 package com.orion.store
 
 import android.app.Application
+import android.os.Build
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.gif.AnimatedImageDecoder
+import coil3.gif.GifDecoder
 import coil3.memory.MemoryCache
 import coil3.request.allowRgb565
 import coil3.request.crossfade
@@ -35,6 +38,11 @@ class OrionApp : Application(), SingletonImageLoader.Factory {
             .memoryCache { MemoryCache.Builder().maxSizePercent(context, when (perf) { "lite" -> .14; "boost" -> .32; else -> .24 }).build() }
             // Images go through Orion's DNS fallback with a browser User-Agent so CDNs do not reject default OkHttp requests
             .components {
+                if (Build.VERSION.SDK_INT >= 28) {
+                    add(AnimatedImageDecoder.Factory())
+                } else {
+                    add(GifDecoder.Factory())
+                }
                 val imageClient by lazy {
                     Net.client.newBuilder()
                         .callTimeout(0, TimeUnit.MILLISECONDS)
