@@ -1679,29 +1679,61 @@ fun sourceRepoWebUrl(app: AppItem): String? {
     }
 }
 
+/** Words in a file name that describe the build, not its flavor. */
+private val BUILD_WORDS = setOf("universal", "all", "noarch", "arm", "armeabi", "aarch", "neon", "release", "signed", "aligned", "app", "android")
+private val INSTALLER_EXT = Regex("""\.(apk[sm]?|xapk)$""", RegexOption.IGNORE_CASE)
+private val EXT_TAIL = Regex("""(?:\.\*)?(?:\\?\.)?(?:apk[sm]?|xapk)\$?$""", RegexOption.IGNORE_CASE)
+
 /** An APK filter for [keyword] that also keeps the flavor of [picked]: "aShellYou" matches the fdroid and the github file of one
- *  release, "aShellYou.*github" only the latter (#397). [siblings] are the files [picked] was chosen from. Returns [keyword] as it
- *  is when the files differ by architecture only, or when no lasting word tells them apart (a word with digits is likely a version). */
+ *  release, "aShellYou.*github" only the latter (#397). [siblings] are the files [picked] was chosen from. The flavor is left out
+ *  when the files differ by architecture only, or when no lasting word tells them apart (a word with digits is likely a version).
+ *  A release can hold plain APKs beside split bundles, and "apk" alone matches ".apks": then the filter also ends in the extension
+ *  of [picked] (#425). */
 fun flavorFilter(keyword: String, picked: AppVariant, siblings: List<AppVariant>): String {
+    fun ext(v: AppVariant) = INSTALLER_EXT.find(v.name)?.groupValues?.get(1)?.lowercase()
+    val own = ext(picked)
+    // Files of another kind are told apart by the extension, not by a flavor word
+    val (kin, others) = siblings.filter { it.name.isNotBlank() }.partition { own == null || ext(it) == own }
+    val base = flavorWordFilter(keyword, picked, kin)
+    val rx = runCatching { Regex(base, RegexOption.IGNORE_CASE) }.getOrNull() ?: return base
+    if (others.none { ext(it) != null && rx.containsMatchIn(it.name) }) return base
+    val head = base.replace(EXT_TAIL, "")
+    val anchored = if (head.isEmpty()) "\\.$own$" else "$head.*\\.$own$"
+    return anchored.takeIf { f -> runCatching { Regex(f, RegexOption.IGNORE_CASE).containsMatchIn(picked.name) }.getOrDefault(false) } ?: base
+}
+
+private fun flavorWordFilter(keyword: String, picked: AppVariant, files: List<AppVariant>): String {
     val arch = baseVariantArchLabel(picked)
-    val same = siblings.filter { it.name.isNotBlank() && baseVariantArchLabel(it) == arch }
-    if (same.size <= 1 || picked !in same) return keyword
-    fun word(v: AppVariant) = variantDisambiguator(v, same)?.takeIf { w -> w.isNotBlank() && w != "default" && w.none { it.isDigit() || it == '·' } }
+    val same = files.filter { baseVariantArchLabel(it) == arch }
+    if (picked !in same) return keyword
+    fun words(v: AppVariant) = VARIANT_TOKEN.findAll(variantStem(v).lowercase()).map { it.value }.filter { w -> w.length > 1 && w !in BUILD_WORDS && w.none { it.isDigit() } }.toSet()
+    // How many files carry a word: one used for several architectures is a flavor for sure
+    val uses = files.flatMap(::words).groupingBy { it }.eachCount()
+    fun word(v: AppVariant, others: List<AppVariant>): String? = variantDisambiguator(v, same)?.takeIf { w -> w.isNotBlank() && w != "default" && w.none { it.isDigit() || it == '·' } }
+        // "arm64-v8a-release-github": the flavor sits beside the architecture, so look at the words one by one (#425)
+        ?: (words(v) - others.flatMap(::words).toSet()).maxByOrNull { uses[it] ?: 0 }
     fun esc(w: String) = buildString { w.forEach { c -> if (c in "\\^$.|?*+()[]{}") append('\\'); append(c) } }
     val name = picked.name.lowercase()
     val kw = keyword.trim().takeIf { it.isNotEmpty() && it.lowercase() in name }.orEmpty()
-    val own = word(picked)
-    val filter = if (own != null) {
+    fun withKeyword(own: String): String {
         val at = name.indexOf(own.lowercase()); val kwAt = name.indexOf(kw.lowercase())
-        when {
+        return when {
             kw.isEmpty() -> esc(own)
             at >= kwAt + kw.length -> "${esc(kw)}.*${esc(own)}"
             at + own.length <= kwAt -> "${esc(own)}.*${esc(kw)}"
             else -> esc(own)
         }
-    } else {
+    }
+    if (same.size == 1) {
+        // The only file for its architecture can still be one flavor of several, like the universal build that only the github
+        // flavor has. Its word counts when other architectures have it too and some file does not.
+        val shared = words(picked).filter { w -> val n = uses[w] ?: 0; n in 2 until files.size }.maxByOrNull { uses[it] ?: 0 } ?: return keyword
+        return withKeyword(shared)
+    }
+    val own = word(picked, same.filter { it != picked })
+    val filter = if (own != null) withKeyword(own) else {
         // The plain build has no word of its own ("app.apk" beside "app-fdroid.apk"), so the others are named instead
-        val others = same.filter { it != picked }.map { word(it) ?: return keyword }.distinct()
+        val others = same.filter { it != picked }.map { word(it, listOf(picked)) ?: return keyword }.distinct()
         "^(?!.*(?:${others.joinToString("|") { esc(it) }})).*${esc(kw)}"
     }
     val rx = runCatching { Regex(filter, RegexOption.IGNORE_CASE) }.getOrNull() ?: return keyword
