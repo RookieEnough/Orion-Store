@@ -64,7 +64,10 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="obtainium" android:host="app" />
+                <data android:scheme="obtainium" android:host="apps" />
                 <data android:scheme="obtainium" android:host="add" />
+                <data android:scheme="obtainium" android:host="open" />
+                <data android:scheme="obtainium" android:host="refresh" />
             </intent-filter>
             <!-- Enables "App details in store" in system App info for apps Orion installed -->
             <intent-filter>

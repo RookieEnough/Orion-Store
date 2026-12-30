@@ -2833,13 +2833,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deepLink(uri: Uri?) {
         // Directory and README "Add to Obtainium" links can open in Orion too: they land in Orbit
-        if (uri?.scheme == "obtainium") { Orbit.parseImport(uri.toString(), now()).takeIf { it.isNotEmpty() }?.let { orbitIncoming = it; tab = Tab.ORBIT }; return }
+        if (uri?.scheme == "obtainium") {
+            when (uri.host?.lowercase()) {
+                "open" -> obtainiumOpen(uri.getQueryParameter("id").orEmpty())
+                "refresh" -> obtainiumRefresh(uri.getQueryParameter("id"))
+                else -> Orbit.parseImport(uri.toString(), now()).takeIf { it.isNotEmpty() }?.let { orbitIncoming = it; tab = Tab.ORBIT }
+            }
+            return
+        }
         if (uri?.scheme != "orionstore") return
         val seg = (listOfNotNull(uri.host) + uri.pathSegments).filter { it.isNotEmpty() }
         if (seg.getOrNull(0) == "settings") { openSettings(seg.getOrNull(1) ?: "none"); return }
         if (seg.getOrNull(0) != "app" || seg.getOrNull(1) == null) return
         val id = Uri.decode(seg[1])
         whenLoaded { openById(id, ctx.getString(R.string.vm_not_found_in_orion_store)) }
+    }
+
+    /** obtainium://open?id=<package>: the page of an app already in Orbit. */
+    private fun obtainiumOpen(id: String) {
+        val entry = Orbit.entriesFor(d.orbit, id, s.resolvedPackageNames).firstOrNull()
+        if (entry == null) { toast(ctx.getString(R.string.vm_app, id, ctx.getString(R.string.vm_not_found))); return }
+        tab = Tab.ORBIT; selectApp(orbitItem(entry))
+    }
+
+    /** obtainium://refresh checks everything in Orbit for updates, obtainium://refresh?id=<package> one app. */
+    private fun obtainiumRefresh(id: String?) {
+        // A check of everything that is already running is left to finish instead of starting over
+        if (id == null) { tab = Tab.ORBIT; if (d.orbit.isNotEmpty()) orbitRefresh(force = false); return }
+        val ids = Orbit.entriesFor(d.orbit, id, s.resolvedPackageNames).map { it.id }.toSet()
+        if (ids.isEmpty()) { toast(ctx.getString(R.string.vm_app, id, ctx.getString(R.string.vm_not_found))); return }
+        tab = Tab.ORBIT; orbitRefresh(ids)
     }
 
     /** Routes shared links from Android's share sheet to a matching app page or Orbit's Add flow. */
@@ -2851,7 +2874,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val u = url.toUri()
         if (u.scheme == "orionstore" || u.scheme == "obtainium") { deepLink(u); return }
         // Obtainium redirect wrappers carry an explicit Orbit import target and do not need the catalog loaded first (#418).
-        if (listOf("obtainium://app/", "obtainium://add/", "obtainium%3a%2f%2fapp%2f", "obtainium%3a%2f%2fadd%2f").any { url.contains(it, ignoreCase = true) }) {
+        if (Orbit.carriesObtainiumLink(url)) {
             Orbit.parseImport(url, now()).takeIf { it.isNotEmpty() }?.let { orbitIncoming = it; tab = Tab.ORBIT; return }
         }
         whenLoaded {
