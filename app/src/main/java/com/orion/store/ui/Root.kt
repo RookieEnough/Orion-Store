@@ -1088,6 +1088,7 @@ private fun Overlays(vm: MainViewModel) {
             },
             confirmButton = {
                 if (i.uninstall != null) TextButton({ close(); vm.tracker.uninstall(i.uninstall) }) { Text(stringResource(R.string.root_uninstall_current)) }
+                else if (i.microG != null) TextButton({ close(); if (i.microG == MICROG_OLD) vm.tracker.open(Defaults.MICROG_OLD_URL) else vm.navigateToApp("microG-re") }) { Text(stringResource(R.string.detail_install_microg)) }
                 else TextButton(::close) { Text(stringResource(R.string.root_got_it)) }
             },
             dismissButton = { i.retry?.let { f -> TextButton({

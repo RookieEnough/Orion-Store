@@ -2000,8 +2000,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // endregion
 
     // region install + verification
-    /** An install that can't or didn't work, explained in a dialog: [uninstall] offers removing the blocking app, [retry] installing anyway. */
-    data class InstallIssue(val app: AppItem, val title: String, val text: String, val uninstall: String? = null, val retry: String? = null, val regular: Boolean = false)
+    /** An install that can't or didn't work, explained in a dialog: [uninstall] offers removing the blocking app, [retry] installing anyway,
+     *  [microG] getting the MicroG package the build needs. */
+    data class InstallIssue(val app: AppItem, val title: String, val text: String, val uninstall: String? = null, val retry: String? = null, val regular: Boolean = false, val microG: String? = null)
     /** Wireless debugging could not be used for an install: ask whether to use Android's installer. A dialog, because a toast renders under the app sheet.
      *  [noWifi] is the no-Wi-Fi case, where the choice can be remembered. */
     data class DirectFail(val app: AppItem, val file: String, val msg: String, val noWifi: Boolean = false)
@@ -2098,6 +2099,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     installIssue = InstallIssue(app, ctx.getString(R.string.vm_other_package_title, app.name),
                         ctx.getString(R.string.vm_other_package_body, normalizePackageName(archivePkg), side), null, file); return@launch
                 }
+            }
+            // MicroG 8 has a new package name, and each build only signs in through the one it was patched for
+            if (!force) withContext(Dispatchers.IO) { tracker.missingMicroG(resolvedFile) }?.let { needed ->
+                haptic(H.WARNING); sound(SoundEvent.INSTALL_BLOCKED)
+                installIssue = InstallIssue(app, ctx.getString(R.string.vm_other_microg_title, app.name),
+                    ctx.getString(if (needed == MICROG_NEW) R.string.vm_other_microg_new_body else R.string.vm_other_microg_old_body), retry = file, microG = needed); return@launch
             }
             haptic(H.HEAVY)
             if (meta.second.isNotEmpty()) set { it.copy(appStreams = it.appStreams + (app.id to meta.second)) }
