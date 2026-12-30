@@ -305,7 +305,7 @@ val MAX_DOWNLOADS = 1..10
     val doubleDockBootCount: Int = 0,
     val doubleDockFreshInstall: Boolean = false,
     val doubleDockGuideSeen: Boolean = false,
-    val aiProvider: String = "aimlapi",
+    val aiProvider: String = "gemini",
     val aiKeys: Map<String, String> = emptyMap(),
     val aiModels: Map<String, String> = emptyMap(),
     val aiBaseUrl: String = "",
@@ -315,6 +315,10 @@ val MAX_DOWNLOADS = 1..10
     @Transient val coinFlipHintCount: Int = 0,
     /** The sideloading-protection shield in the header, on whenever the phone has the developer-verification component. Off only from Orion Xtra. */
     val verifierBadge: Boolean = true,
+    /** Opt-in: set verifier_default_response=1 when securing so timed-out verification checks allow installs. */
+    val verifierAllowOnTimeout: Boolean = false,
+    /** Opt-in: silently re-apply sideloading protection when root/Shizuku is ready and a Play/system update turns verification back on. */
+    val verifierAutoReprotect: Boolean = false,
     /** Lock the first variant the user picks (or the auto-detected best match); skip the picker on future downloads unless the preferred variant is unavailable. */
     val lockVariant: Boolean = false,
     /** The architecture string the user last chose or was auto-detected, e.g. "ARM64". Empty = not set yet. */

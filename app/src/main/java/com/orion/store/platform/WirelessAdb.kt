@@ -70,10 +70,19 @@ object WirelessAdb {
     private const val CHANNEL = "orion_wireless_adb"
     private const val NOTIF = 7310
     private const val ADB_WIFI = "adb_wifi_enabled"
+    private const val ADB_TIMEOUT = "adb_allowed_connection_time"
+    private const val DEFAULT_ADB_TIMEOUT_MS = 604_800_000L
+    private const val RESTORE_IDLE_MS = 30_000L
+    private const val PREF_TURNED_ON_WIFI = "turned_on_adb_wifi"
+    private const val PREF_TURNED_ON_DEV = "turned_on_dev_opts"
+    private const val PREF_PREV_TIMEOUT = "prev_adb_timeout"
     // adbd listens on every interface, so localhost works without depending on the Wi-Fi address
     private const val HOST = "127.0.0.1"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
+    private val opLock = Any()
+    private var activeOps = 0
+    private var restoreJob: kotlinx.coroutines.Job? = null
     /** The attempt in progress, shared by every caller: a download's warm-up and the install itself must not each start their own,
      *  because every attempt can make Android ask to allow wireless debugging on the network again. */
     private var inFlight: Deferred<Unit>? = null
@@ -154,12 +163,24 @@ object WirelessAdb {
             if (last <= 0 || !tryConnect(mg, last)) {
                 if (!onWifi(ctx)) throw NoWifiError()
                 val cr = ctx.contentResolver; val toggle = canToggle(ctx); val wasOn = wirelessOn(ctx)
-                // Like Shizuku: with WRITE_SECURE_SETTINGS, Orion brings back Developer options and Wireless debugging itself, and turns off
-                // the 7-day authorization timeout that would otherwise make Android forget the pairing
+                // Record what Orion changes so Wireless debugging, Developer options, and the 7-day timeout are restored when idle.
                 if (toggle) runCatching {
-                    if (!devOptions(ctx)) Settings.Global.putInt(cr, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 1)
-                    Settings.Global.putLong(cr, "adb_allowed_connection_time", 0)
-                    if (!wasOn) Settings.Global.putInt(cr, ADB_WIFI, 1)
+                    val p = prefs(ctx)
+                    val ed = p.edit()
+                    if (!devOptions(ctx)) {
+                        ed.putBoolean(PREF_TURNED_ON_DEV, true)
+                        Settings.Global.putInt(cr, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 1)
+                    }
+                    if (!p.contains(PREF_PREV_TIMEOUT)) {
+                        val curTimeout = Settings.Global.getLong(cr, ADB_TIMEOUT, DEFAULT_ADB_TIMEOUT_MS)
+                        ed.putLong(PREF_PREV_TIMEOUT, curTimeout)
+                    }
+                    Settings.Global.putLong(cr, ADB_TIMEOUT, 0)
+                    if (!wasOn) {
+                        ed.putBoolean(PREF_TURNED_ON_WIFI, true)
+                        Settings.Global.putInt(cr, ADB_WIFI, 1)
+                    }
+                    ed.apply()
                 }
                 // Just switched on: Android may be asking to allow this network, so give that prompt time to be answered
                 var port = discover(ctx, AdbMdns.SERVICE_TYPE_TLS_CONNECT, if (wasOn) 15_000 else 30_000)
@@ -177,11 +198,59 @@ object WirelessAdb {
         }
     }
 
+    /** Cancels any pending idle restore when a new operation starts. */
+    private fun beginOp() = synchronized(opLock) {
+        activeOps++
+        restoreJob?.cancel()
+        restoreJob = null
+    }
+
+    /** Schedules restoring ADB settings once all operations finish and the connection has been idle for [RESTORE_IDLE_MS]. */
+    private fun endOp(ctx: Context) {
+        val app = ctx.applicationContext
+        synchronized(opLock) {
+            activeOps = (activeOps - 1).coerceAtLeast(0)
+            if (activeOps > 0) return
+            restoreJob?.cancel()
+            restoreJob = scope.launch {
+                delay(RESTORE_IDLE_MS)
+                val stillIdle = synchronized(opLock) { activeOps == 0 }
+                if (stillIdle) restoreSettings(app)
+            }
+        }
+    }
+
+    /** Restores Wireless debugging, Developer options, and `adb_allowed_connection_time` to their prior values. */
+    internal fun restoreSettings(ctx: Context) {
+        val p = prefs(ctx)
+        val hasTimeout = p.contains(PREF_PREV_TIMEOUT)
+        val turnedWifi = p.getBoolean(PREF_TURNED_ON_WIFI, false)
+        val turnedDev = p.getBoolean(PREF_TURNED_ON_DEV, false)
+        if (!hasTimeout && !turnedWifi && !turnedDev) return
+        if (!canToggle(ctx)) return
+        runCatching {
+            val cr = ctx.contentResolver
+            if (turnedWifi || hasTimeout) runCatching { m?.disconnect() }
+            if (hasTimeout) Settings.Global.putLong(cr, ADB_TIMEOUT, p.getLong(PREF_PREV_TIMEOUT, DEFAULT_ADB_TIMEOUT_MS))
+            if (turnedWifi) Settings.Global.putInt(cr, ADB_WIFI, 0)
+            if (turnedDev) Settings.Global.putInt(cr, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0)
+            p.edit {
+                remove(PREF_PREV_TIMEOUT)
+                remove(PREF_TURNED_ON_WIFI)
+                remove(PREF_TURNED_ON_DEV)
+            }
+        }
+    }
+
     /** Fire-and-forget connect, started when a download begins so the install itself does not wait on discovery. */
     fun warm(ctx: Context) {
         // Off Wi-Fi there is nothing to warm, and right after a failure another background attempt would only repeat the network prompt
         if (connected || !onWifi(ctx) || System.currentTimeMillis() - failedAt < 120_000) return
-        scope.launch { runCatching { connect(ctx.applicationContext) } }
+        val app = ctx.applicationContext
+        beginOp()
+        scope.launch {
+            try { runCatching { connect(app) } } finally { endOp(app) }
+        }
     }
 
     private fun exec(mg: Manager, cmd: String, input: File? = null): String = mg.openStream("exec:$cmd").use { s ->
@@ -192,36 +261,41 @@ object WirelessAdb {
 
     /** [opts]: Beyond install picks; the shell user may pass every pm install switch, same as root and Shizuku. */
     suspend fun install(ctx: Context, f: File, opts: Collection<String>? = null) = withContext(Dispatchers.IO) {
-        val parts = Bundles.parts(ctx, f)
-        if (parts.size > 1) { installMany(ctx, parts, opts); return@withContext }
-        val one = parts.firstOrNull() ?: f
-        val cmd = "pm install -r${opts?.let { com.orion.store.data.installArgs(it, Build.VERSION.SDK_INT, "") }.orEmpty()} -S ${one.length()}"
-        val pi = runCatching { ctx.packageManager.getPackageArchiveInfo(one.absolutePath, 0) }.getOrNull()
-        val t0 = System.currentTimeMillis()
-        connect(ctx)
-        // adbd sometimes leaves the stream open after pm prints Success, so the reply never ends. The package itself says when it landed.
-        val reply = CompletableDeferred<Result<String>>()
-        scope.launch {
-            reply.complete(runCatching {
-                try { exec(mgr(ctx), cmd, one) } catch (e: Exception) {
-                    if (reply.isCompleted) throw e
-                    // Stale socket after a Wi-Fi drop or adbd restart: reconnect once
-                    runCatching { mgr(ctx).disconnect() }; connect(ctx); exec(mgr(ctx), cmd, one)
-                }
-            })
-        }
-        fun landed() = pi != null && runCatching {
-            val p = ctx.packageManager.getPackageInfo(pi.packageName, 0)
-            p.lastUpdateTime >= t0 - 2000 && androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(p) == androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(pi)
-        }.getOrDefault(false)
-        val out = withTimeoutOrNull(5 * 60_000L) {
-            while (!reply.isCompleted) {
-                delay(700)
-                if (landed()) { reply.complete(Result.success("Success")); runCatching { mgr(ctx).disconnect() } } // frees the hung stream; the next call reconnects on the saved port
+        beginOp()
+        try {
+            val parts = Bundles.parts(ctx, f)
+            if (parts.size > 1) { installMany(ctx, parts, opts); return@withContext }
+            val one = parts.firstOrNull() ?: f
+            val cmd = "pm install -r${opts?.let { com.orion.store.data.installArgs(it, Build.VERSION.SDK_INT, "") }.orEmpty()} -S ${one.length()}"
+            val pi = runCatching { ctx.packageManager.getPackageArchiveInfo(one.absolutePath, 0) }.getOrNull()
+            val t0 = System.currentTimeMillis()
+            connect(ctx)
+            // adbd sometimes leaves the stream open after pm prints Success, so the reply never ends. The package itself says when it landed.
+            val reply = CompletableDeferred<Result<String>>()
+            scope.launch {
+                reply.complete(runCatching {
+                    try { exec(mgr(ctx), cmd, one) } catch (e: Exception) {
+                        if (reply.isCompleted) throw e
+                        // Stale socket after a Wi-Fi drop or adbd restart: reconnect once
+                        runCatching { mgr(ctx).disconnect() }; connect(ctx); exec(mgr(ctx), cmd, one)
+                    }
+                })
             }
-            reply.await().getOrThrow()
-        } ?: if (landed()) "Success" else throw NativeError(ctx.getString(R.string.wirelessadb_wireless_debugging_stopped_answering_try))
-        if ("Success" !in out) throw NativeError(out.trim().ifEmpty { "INSTALL_FAILED" })
+            fun landed() = pi != null && runCatching {
+                val p = ctx.packageManager.getPackageInfo(pi.packageName, 0)
+                p.lastUpdateTime >= t0 - 2000 && androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(p) == androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(pi)
+            }.getOrDefault(false)
+            val out = withTimeoutOrNull(5 * 60_000L) {
+                while (!reply.isCompleted) {
+                    delay(700)
+                    if (landed()) { reply.complete(Result.success("Success")); runCatching { mgr(ctx).disconnect() } } // frees the hung stream; the next call reconnects on the saved port
+                }
+                reply.await().getOrThrow()
+            } ?: if (landed()) "Success" else throw NativeError(ctx.getString(R.string.wirelessadb_wireless_debugging_stopped_answering_try))
+            if ("Success" !in out) throw NativeError(out.trim().ifEmpty { "INSTALL_FAILED" })
+        } finally {
+            endOp(ctx)
+        }
     }
 
     private suspend fun installMany(ctx: Context, files: List<File>, opts: Collection<String>?) {
@@ -244,16 +318,21 @@ object WirelessAdb {
 
     /** Runs one shell command over ADB as the shell user, reconnecting once on a stale socket. A reply adbd never closes is cut off after [ms]. */
     suspend fun shell(ctx: Context, cmd: String, ms: Long = 20_000): String = withContext(Dispatchers.IO) {
-        connect(ctx)
-        val reply = scope.async {
-            runCatching {
-                try { exec(mgr(ctx), cmd) } catch (_: Exception) {
-                    runCatching { mgr(ctx).disconnect() }; connect(ctx); exec(mgr(ctx), cmd)
+        beginOp()
+        try {
+            connect(ctx)
+            val reply = scope.async {
+                runCatching {
+                    try { exec(mgr(ctx), cmd) } catch (_: Exception) {
+                        runCatching { mgr(ctx).disconnect() }; connect(ctx); exec(mgr(ctx), cmd)
+                    }
                 }
             }
+            withTimeoutOrNull(ms) { reply.await() }?.getOrThrow()
+                ?: run { runCatching { mgr(ctx).disconnect() }; throw NativeError(ctx.getString(R.string.wirelessadb_wireless_debugging_stopped_answering_try)) }
+        } finally {
+            endOp(ctx)
         }
-        withTimeoutOrNull(ms) { reply.await() }?.getOrThrow()
-            ?: run { runCatching { mgr(ctx).disconnect() }; throw NativeError(ctx.getString(R.string.wirelessadb_wireless_debugging_stopped_answering_try)) }
     }
 
     // ---------------- Guided setup ----------------

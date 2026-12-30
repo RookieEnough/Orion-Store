@@ -2197,12 +2197,12 @@
     <string name="root_uninstall_many_body">%1$s. उनका डेटा भी इस फ़ोन से हट जाता है.</string>
     <string name="root_verifier_couldnt_revert">पहले जैसा नहीं हो पाया</string>
     <string name="root_verifier_couldnt_secure">सुरक्षित नहीं हो पाया</string>
-    <string name="root_verifier_intro_body">Android ने डेवलपर वेरिफ़िकेशन चालू कर दिया है, जो साइडलोड किए ऐप्स को धीमा या ब्लॉक कर सकता है. Orion उसे आपके लिए बंद कर सकता है, और ऊपर वाली शील्ड से कभी भी पहले जैसा कर सकता है.</string>
+    <string name="root_verifier_intro_body">Android ने डेवलपर सत्यापन चालू कर दिया है, जो साइडलोड किए गए ऐप्स को धीमा या ब्लॉक कर सकता है। सुरक्षा लागू करने से सामान्य पैकेज सत्यापन, ADB इंस्टॉल सत्यापन और Play Protect APK अपलोड जांच भी बंद हो जाती है। ऊपर दिए शील्ड से आप किसी भी समय सब कुछ पहले जैसा कर सकते हैं।</string>
     <string name="root_verifier_one_quick_setup_first">पहले एक छोटा सा सेटअप</string>
     <string name="root_verifier_protect_sideloading">साइडलोडिंग को सुरक्षित करें</string>
     <string name="root_verifier_protected">सुरक्षित है</string>
     <string name="root_verifier_reverting">पहले जैसा हो रहा है</string>
-    <string name="root_verifier_safe_body">डेवलपर वेरिफ़िकेशन बंद है और साइडलोड किए ऐप्स आसानी से इंस्टॉल होते हैं. मन बदल गया? पहले जैसा करें सब कुछ वैसा ही वापस कर देता है.</string>
+    <string name="root_verifier_safe_body">डेवलपर सत्यापन, सामान्य पैकेज सत्यापन, ADB इंस्टॉल जांच और APK अपलोड जांच बंद हैं ताकि साइडलोड किए गए ऐप्स आसानी से इंस्टॉल हों। विचार बदल गया? रीवर्ट से सभी पिछली सेटिंग्स वापस आ जाती हैं।</string>
     <string name="root_verifier_securing">सुरक्षित हो रहा है</string>
     <string name="root_verifier_setup_body">Orion को बदलाव चलाने का कोई रास्ता चाहिए: root, Shizuku, या उसकी बिल्ट-इन वायरलेस डिबगिंग. वायरलेस डिबगिंग एक बार सेट अप करें और यह पॉपअप काम पूरा करने वापस आ जाएगा.</string>
     <string name="root_verifier_switching_back_on">डेवलपर वेरिफ़िकेशन वापस चालू हो रहा है.</string>
@@ -2520,6 +2520,10 @@
     <string name="magisk_api_level">API %1$d</string>
     <string name="magisk_could_not_load">Magisk स्टोर लोड नहीं हो पाया</string>
     <string name="magisk_dir_not_found">मॉड्यूल फ़ोल्डर नहीं मिला</string>
+    <string name="magisk_flash_confirm_body">रूट मॉड्यूल को आपके डिवाइस का पूरा एक्सेस मिलता है। केवल तभी आगे बढ़ें जब आप इसके स्रोत पर भरोसा करते हों।</string>
+    <string name="magisk_flash_confirm_module">मॉड्यूल: %1$s
+ID: %2$s
+संस्करण: %3$s</string>
     <string name="magisk_flash_failed">मॉड्यूल फ़्लैश फ़ेल हुआ (%1$d)</string>
     <string name="magisk_flash_installed">मॉड्यूल इंस्टॉल हो गया. बदलाव लागू करने के लिए फ़ोन रीबूट करें.</string>
     <string name="magisk_handpicked_subtitle">चुने हुए Magisk मॉड्यूल</string>
@@ -2529,6 +2533,8 @@
     <string name="magisk_no_favorites">Magisk स्टोर में कोई पसंदीदा नहीं</string>
     <string name="magisk_no_favorites_body">विशलिस्ट में जोड़ने के लिए दिल आइकन या ⋮ मेन्यू पर टैप करें.</string>
     <string name="magisk_no_matched">कोई मॉड्यूल नहीं मिला</string>
+    <string name="magisk_not_a_module_body">%1$s के लिए डाउनलोड की गई ZIP में वैध module.prop फ़ाइल नहीं है, इसलिए इसे फ़्लैश नहीं किया जा सकता। आपके डिवाइस में कुछ भी बदला नहीं गया।</string>
+    <string name="magisk_not_a_module_title">रूट मॉड्यूल नहीं है</string>
     <string name="magisk_root_flash_ready">Root फ़्लैश तैयार</string>
     <string name="magisk_sort_modules">Magisk मॉड्यूल क्रम से लगाएं</string>
     <string name="magisk_sort_verified">सत्यापित पहले</string>
@@ -2980,8 +2986,6 @@
     <string name="guide_auto_clean_cache_desc">Shizuku या रूट के ज़रिए ऐप पेज खोलते ही उसका कैश अपने आप साफ़ करें, या लाइव प्रोग्रेस ओवरले के साथ पूरे डिवाइस पर एक्सेसिबिलिटी क्लीनिंग चलाएं।</string>
     <string name="vm_downgrade_title">%1$s इंस्टॉल किए गए वर्ज़न से पुराना है</string>
     <string name="vm_downgrade_body">डाउनलोड किया गया APK, जिसका वर्ज़न कोड %1$d है, आपके फ़ोन पर मौजूद वर्ज़न %2$d से पुराना है। जब तक आप पहले मौजूदा ऐप अनइंस्टॉल नहीं करते, Android डाउनग्रेड की अनुमति नहीं देता।</string>
-    <string name="ai_provider_note_aimlapi">कई लैब्स के चैट मॉडल, एक ही कुंजी से</string>
-    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM और भी, एक ही कुंजी से</string>
     <string name="apptracker_missing_package_name">इस ऐप का कोई मान्य पैकेज नाम नहीं है, इसलिए इसे बदला नहीं जा सकता।</string>
     <string name="apptracker_restore_blocked_shizuku">Android ने Shizuku से %1$s को रीस्टोर करने से रोक दिया। इसे सिस्टम सेटिंग्स में दोबारा चालू करें या Root मोड का उपयोग करें।</string>
     <string name="detail_other_sources">अन्य स्रोत</string>
@@ -3020,6 +3024,9 @@
     <string name="settings_replay_dock_coach_desc">जब तक डॉक बदला न जाए तब तक स्क्रीन धीमी करें और डॉक की ओर संकेत दिखाएं।</string>
     <string name="vm_other_package_title">%1$s एक दूसरे ऐप के रूप में इंस्टॉल होगा</string>
     <string name="vm_other_package_body">डाउनलोड किया गया APK %1$s है, लेकिन इंस्टॉल ऐप %2$s है। Android इन्हें दो अलग ऐप मानता है, इसलिए यह मौजूदा ऐप को बदलने के बजाय उसके साथ इंस्टॉल होगा।</string>
+    <string name="vm_other_microg_title">%1$s को दूसरा MicroG चाहिए</string>
+    <string name="vm_other_microg_new_body">यह बिल्ड MicroG 8.0 या नए से साइन इन करता है, जो इंस्टॉल नहीं है। संस्करण 8.0 एक अलग ऐप है, इसलिए पुराना MicroG इसके साथ काम नहीं करेगा। इसके बिना Google खाते में साइन इन नहीं होगा।</string>
+    <string name="vm_other_microg_old_body">यह बिल्ड अभी भी MicroG 7.6.2 या पुराने से साइन इन करता है, जो इंस्टॉल नहीं है। MicroG 8.0 और नया एक अलग ऐप है और इसके साथ काम नहीं करेगा। MicroG इंस्टॉल करें बटन GitHub पर 7.6.2 खोलेगा। आप दोनों इंस्टॉल रख सकते हैं।</string>
     <string name="wrapped_title">Orion Wrapped</string>
     <string name="wrapped_month_recap">%1$s रीकैप</string>
     <string name="wrapped_kicker">%1$s</string>
@@ -3202,4 +3209,27 @@
     <string name="detail_open_source_repo">सोर्स रिपॉज़िटरी खोलें</string>
     <string name="settings_detail_back_arrow">ऐप पेज पर बैक एरो</string>
     <string name="settings_detail_back_arrow_desc">ऐप डिटेल पेज के ऊपरी बार में बैक एरो दिखाएँ</string>
+    <string name="magisk_flash_confirm_title">%1$s फ़्लैश करें?</string>
+    <string name="settings_verifier_placeholder">प्लेसहोल्डर मिला। साइडलोडिंग सुरक्षित है।</string>
+    <string name="settings_verifier_allow_timeout">सत्यापन टाइमआउट पर अनुमति दें</string>
+    <string name="settings_verifier_allow_timeout_desc">सुरक्षित करते समय verifier_default_response=1 सेट करता है ताकि टाइमआउट होने पर इंस्टॉल की अनुमति मिले।</string>
+    <string name="settings_verifier_auto_reprotect">ऑटो री-प्रोटेक्ट</string>
+    <string name="settings_verifier_auto_reprotect_desc">जब रूट या Shizuku तैयार हो और Play अपडेट सत्यापन फिर से चालू कर दे, तो सुरक्षा अपने-आप फिर से लागू करे।</string>
+    <string name="settings_verifier_dev_options">डेवलपर विकल्प</string>
+    <string name="settings_verifier_dev_options_desc">असत्यापित डेवलपर्स के ऐप्स की अनुमति के लिए Android का आधिकारिक विकल्प खोलें (रीस्टार्ट + 24 घंटे प्रतीक्षा)।</string>
+    <string name="root_verifier_drift_note">सत्यापन फिर से चालू हो गया है, शायद Google Play या सिस्टम अपडेट के बाद।</string>
+    <string name="root_verifier_placeholder_note">com.google.android.verifier पर एक गैर-Google प्लेसहोल्डर पैकेज मौजूद है। Orion प्लेसहोल्डर पैकेज शामिल या प्रबंधित नहीं करता।</string>
+    <string name="root_verifier_diag_title">सुरक्षा स्थिति</string>
+    <string name="root_verifier_diag_pkg">सत्यापन ऐप</string>
+    <string name="root_verifier_diag_overlay">ओवरले</string>
+    <string name="root_verifier_diag_users">प्रोफाइल</string>
+    <string name="root_verifier_diag_samsung_blocker">Samsung Auto Blocker मिला। यदि USB या ADB इंस्टॉल ब्लॉक हों तो इसे सुरक्षा और गोपनीयता में बंद करें।</string>
+    <string name="root_verifier_use_direct_install">डायरेक्ट इंस्टॉल उपयोग करें</string>
+    <string name="root_verifier_direct_install_hint">ADB और Shizuku से होने वाले इंस्टॉल डेवलपर सत्यापन जांच से मुक्त हैं।</string>
+    <string name="root_verifier_val_active">सक्रिय</string>
+    <string name="root_verifier_val_off">बंद</string>
+    <string name="root_verifier_val_absent">मौजूद नहीं</string>
+    <string name="root_verifier_val_placeholder">प्लेसहोल्डर</string>
+    <string name="root_verifier_val_data">Play / डेटा</string>
+    <string name="root_verifier_val_system">सिस्टम</string>
 </resources>

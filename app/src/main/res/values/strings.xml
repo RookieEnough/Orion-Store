@@ -1665,8 +1665,6 @@
     <string name="ai_pick_on_device_model">Pick an on-device model in AI settings.</string>
     <string name="ai_progress_background">%1$d%% · keeps going in the background</string>
     <string name="ai_provider">Provider</string>
-    <string name="ai_provider_note_aimlapi">Chat models from many labs, one key</string>
-    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM and more, one key</string>
     <string name="ai_provider_note_claude">Claude models</string>
     <string name="ai_provider_note_custom">Any OpenAI-compatible server</string>
     <string name="ai_provider_note_deepseek">Low cost</string>
@@ -2211,12 +2209,12 @@
     <string name="root_uninstall_many_body">%1$s. Their data on this phone is removed too.</string>
     <string name="root_verifier_couldnt_revert">Couldn\'t revert</string>
     <string name="root_verifier_couldnt_secure">Couldn\'t secure</string>
-    <string name="root_verifier_intro_body">Android switched on developer verification, which can slow or block sideloaded apps. Orion can turn it off for you, and undo it any time from the shield up top.</string>
+    <string name="root_verifier_intro_body">Android switched on developer verification, which can slow or block sideloaded apps. Securing also turns off general package verification, ADB install verification, and Play Protect APK upload checks. You can undo everything any time from the shield up top.</string>
     <string name="root_verifier_one_quick_setup_first">One quick setup first</string>
     <string name="root_verifier_protect_sideloading">Protect sideloading</string>
     <string name="root_verifier_protected">Protected</string>
     <string name="root_verifier_reverting">Reverting</string>
-    <string name="root_verifier_safe_body">Developer verification is off and sideloaded apps install freely. Changed your mind? Revert puts everything back as it was.</string>
+    <string name="root_verifier_safe_body">Developer verification, general package verification, ADB install checks, and APK upload checks are off so sideloaded apps install freely. Changed your mind? Revert restores all prior settings.</string>
     <string name="root_verifier_securing">Securing</string>
     <string name="root_verifier_setup_body">Orion needs a way to run the change: root, Shizuku, or its built-in wireless debugging. Set up wireless debugging once and this popup comes back to finish.</string>
     <string name="root_verifier_switching_back_on">Switching developer verification back on.</string>
@@ -3211,4 +3209,26 @@
     <string name="detail_open_source_repo">Open source repository</string>
     <string name="settings_detail_back_arrow">Back arrow on app pages</string>
     <string name="settings_detail_back_arrow_desc">Show a back arrow in the top bar of app detail pages</string>
+    <string name="settings_verifier_placeholder">Placeholder detected. Sideloading is protected.</string>
+    <string name="settings_verifier_allow_timeout">Allow on verification timeout</string>
+    <string name="settings_verifier_allow_timeout_desc">Sets verifier_default_response=1 when securing so timed-out checks allow installs.</string>
+    <string name="settings_verifier_auto_reprotect">Auto re-protect</string>
+    <string name="settings_verifier_auto_reprotect_desc">Silently re-apply protection when root or Shizuku is ready and a Play update flips verification back on.</string>
+    <string name="settings_verifier_dev_options">Developer options</string>
+    <string name="settings_verifier_dev_options_desc">Open Android\'s official Allow apps from unverified developers flow (restart + 24h wait).</string>
+    <string name="root_verifier_drift_note">Verification was turned back on, likely after a Google Play or system update.</string>
+    <string name="root_verifier_placeholder_note">A non-Google placeholder package is occupying com.google.android.verifier. Orion does not bundle or manage placeholders.</string>
+    <string name="root_verifier_diag_title">Protection status</string>
+    <string name="root_verifier_diag_pkg">Verifier app</string>
+    <string name="root_verifier_diag_overlay">Overlay</string>
+    <string name="root_verifier_diag_users">Profiles</string>
+    <string name="root_verifier_diag_samsung_blocker">Samsung Auto Blocker detected. Turn it off in Security and privacy if USB or ADB installs are blocked.</string>
+    <string name="root_verifier_use_direct_install">Use Direct Install</string>
+    <string name="root_verifier_direct_install_hint">ADB and Shizuku installs are exempt from developer verification checks.</string>
+    <string name="root_verifier_val_active">Active</string>
+    <string name="root_verifier_val_off">Off</string>
+    <string name="root_verifier_val_absent">Not present</string>
+    <string name="root_verifier_val_placeholder">Placeholder</string>
+    <string name="root_verifier_val_data">Play / data</string>
+    <string name="root_verifier_val_system">System</string>
 </resources>

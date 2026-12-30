@@ -1656,7 +1656,6 @@
     <string name="ai_pick_on_device_model">เลือกโมเดลสำหรับรันบนเครื่องในตั้งค่า AI</string>
     <string name="ai_progress_background">%1$d%% · โหลดต่อให้เบื้องหลัง</string>
     <string name="ai_provider">ผู้ให้บริการ</string>
-    <string name="ai_provider_note_aimlapi">รวมโมเดลแชทจากหลายค่าย ใช้คีย์เดียวจบ</string>
     <string name="ai_provider_note_claude">โมเดลตระกูล Claude</string>
     <string name="ai_provider_note_custom">เซิร์ฟเวอร์ไหนก็ได้ที่รองรับมาตรฐาน OpenAI</string>
     <string name="ai_provider_note_deepseek">ราคาประหยัด</string>
@@ -2201,12 +2200,12 @@
     <string name="root_uninstall_many_body">%1$s และข้อมูลในเครื่องทั้งหมดจะถูกลบออกด้วยนะ</string>
     <string name="root_verifier_couldnt_revert">คืนค่าเดิมไม่ได้</string>
     <string name="root_verifier_couldnt_secure">เปิดป้องกันไม่สำเร็จ</string>
-    <string name="root_verifier_intro_body">Android เปิดระบบยืนยันนักพัฒนาไว้ ซึ่งอาจทำให้ลงแอปนอกสโตร์ช้าหรือโดนบล็อกได้ Orion ปิดให้คุณได้นะ และกดคืนค่าเดิมได้ทุกเมื่อตรงโล่ด้านบน</string>
+    <string name="root_verifier_intro_body">Android เปิดการตรวจสอบนักพัฒนาแล้ว ซึ่งอาจทำให้การติดตั้งแอปภายนอกช้าลงหรือถูกบล็อก การป้องกันจะปิดการตรวจสอบแพ็กเกจทั่วไป การตรวจสอบการติดตั้ง ADB และการอัปโหลด APK ไปยัง Play Protect ด้วย คุณสามารถยกเลิกได้ทุกเมื่อจากไอคอนโล่ด้านบน</string>
     <string name="root_verifier_one_quick_setup_first">ตั้งค่าแป๊บเดียวก่อนเริ่ม</string>
     <string name="root_verifier_protect_sideloading">ปลดล็อกลงแอปนอกสโตร์</string>
     <string name="root_verifier_protected">ป้องกันแล้ว</string>
     <string name="root_verifier_reverting">กำลังคืนค่าเดิม</string>
-    <string name="root_verifier_safe_body">ปิดระบบตรวจสอบนักพัฒนาแล้ว ลงแอปนอกสโตร์ได้อิสระ ถ้าเปลี่ยนใจกด \'คืนค่าเดิม\' ทุกอย่างจะกลับเป็นเหมือนก่อนหน้า</string>
+    <string name="root_verifier_safe_body">ปิดการตรวจสอบนักพัฒนา การตรวจสอบแพ็กเกจทั่วไป การตรวจสอบ ADB และการอัปโหลด APK แล้ว เพื่อให้ติดตั้งแอปภายนอกได้อย่างอิสระ เปลี่ยนใจแล้วหรือ? กดคืนค่าเพื่อนำการตั้งค่าเดิมทั้งหมดกลับมา</string>
     <string name="root_verifier_securing">กำลังปลดล็อกให้...</string>
     <string name="root_verifier_setup_body">Orion ต้องมีช่องทางสั่งงานระบบ: ใช้ Root, Shizuku หรือดีบักไร้สายในตัว แค่ตั้งค่าดีบักไร้สายรอบเดียวเดี๋ยวหน้าต่างนี้จะเด้งกลับมาทำต่อให้จบ</string>
     <string name="root_verifier_switching_back_on">กำลังเปิดระบบตรวจสอบนักพัฒนากลับคืน</string>
@@ -2524,6 +2523,10 @@
     <string name="magisk_api_level">API %1$d</string>
     <string name="magisk_could_not_load">โหลด Magisk Store ไม่สำเร็จ</string>
     <string name="magisk_dir_not_found">ไม่พบโฟลเดอร์ของโมดูล</string>
+    <string name="magisk_flash_confirm_body">โมดูลรูทเข้าถึงอุปกรณ์ของคุณได้อย่างเต็มที่ ดำเนินการต่อเมื่อคุณเชื่อถือแหล่งที่มาเท่านั้น</string>
+    <string name="magisk_flash_confirm_module">โมดูล: %1$s
+ID: %2$s
+เวอร์ชัน: %3$s</string>
     <string name="magisk_flash_failed">แฟลชโมดูลไม่สำเร็จ (%1$d)</string>
     <string name="magisk_flash_installed">ลงโมดูลแล้ว รีสตาร์ตเครื่องเพื่อให้การเปลี่ยนแปลงเริ่มทำงานนะ</string>
     <string name="magisk_handpicked_subtitle">โมดูล Magisk คัดสรรมาให้แล้ว</string>
@@ -2533,6 +2536,8 @@
     <string name="magisk_no_favorites">ยังไม่มีรายการโปรดใน Magisk Store</string>
     <string name="magisk_no_favorites_body">แตะรูปหัวใจในโมดูลไหนก็ได้ หรือกดเมนู ⋮ เพื่อเก็บเข้าลิสต์ที่อยากได้</string>
     <string name="magisk_no_matched">ไม่เจอโมดูล Magisk ที่ตรงกัน</string>
+    <string name="magisk_not_a_module_body">ไฟล์ ZIP ที่ดาวน์โหลดสำหรับ %1$s ไม่มีไฟล์ module.prop ที่ถูกต้อง จึงไม่สามารถแฟลชได้ อุปกรณ์ของคุณไม่มีการเปลี่ยนแปลงใดๆ</string>
+    <string name="magisk_not_a_module_title">ไม่ใช่โมดูลรูท</string>
     <string name="magisk_root_flash_ready">พร้อมแฟลชด้วย Root</string>
     <string name="magisk_sort_modules">เรียงลำดับโมดูล Magisk</string>
     <string name="magisk_sort_verified">ตัวที่ยืนยันแล้วขึ้นก่อน</string>
@@ -3019,6 +3024,9 @@
     <string name="settings_replay_dock_coach_desc">หรี่แสงหน้าจอและชี้ที่แถบ Dock จนกว่าจะสลับสำเร็จ</string>
     <string name="vm_other_package_title">%1$s จะถูกติดตั้งเป็นแอปที่สอง</string>
     <string name="vm_other_package_body">APK ที่ดาวน์โหลดคือ %1$s แต่แอปที่ติดตั้งอยู่คือ %2$s Android มองว่าเป็นคนละแอป จึงจะติดตั้งเพิ่มข้างแอปเดิมโดยไม่ทับและไม่ลบแอปเดิม</string>
+    <string name="vm_other_microg_title">%1$s ต้องใช้ MicroG ตัวอื่น</string>
+    <string name="vm_other_microg_new_body">บิลด์นี้ลงชื่อเข้าใช้ผ่าน MicroG 8.0 ขึ้นไป ซึ่งยังไม่ได้ติดตั้ง เวอร์ชัน 8.0 เป็นแอปแยกกัน MicroG รุ่นเก่าจึงใช้ไม่ได้ หากไม่มีจะไม่สามารถลงชื่อเข้าใช้บัญชี Google ได้</string>
+    <string name="vm_other_microg_old_body">บิลด์นี้ยังคงลงชื่อเข้าใช้ผ่าน MicroG 7.6.2 หรือเก่ากว่า ซึ่งยังไม่ได้ติดตั้ง MicroG 8.0 ขึ้นไปเป็นแอปแยกและใช้ด้วยกันไม่ได้ ปุ่มติดตั้ง MicroG จะเปิดเวอร์ชัน 7.6.2 บน GitHub คุณสามารถติดตั้งไว้ทั้งคู่ได้</string>
     <string name="wrapped_title">Orion Wrapped</string>
     <string name="wrapped_month_recap">สรุป %1$s</string>
     <string name="wrapped_kicker">%1$s</string>
@@ -3107,7 +3115,6 @@
     <string name="about_preview_wrapped">ตัวอย่าง: Orion Wrapped</string>
     <string name="guide_wrapped_desc">สรุปรายเดือนสไตล์ Material Expressive แสดง XP ที่ได้รับ โฆษณาที่ชม แอปที่ดาวน์โหลด การส่งข้อมูล และป้ายใหม่ที่ปลดล็อก</string>
     <string name="common_download_queued">รอคิวดาวน์โหลด</string>
-    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM และอีกมากมาย ใช้คีย์เดียว</string>
     <string name="settings_max_downloads">ดาวน์โหลดพร้อมกัน</string>
     <string name="settings_max_downloads_info">นับทุกการดาวน์โหลดใน Orion ไม่ใช่แค่ Orbit รายการอื่นจะรอคิวและเริ่มเอง จำนวนน้อยลงช่วยให้ Orion ลื่นไหลขึ้น</string>
     <string name="settings_dock_layout">รูปแบบแถบ Dock</string>
@@ -3202,4 +3209,27 @@
     <string name="detail_open_source_repo">เปิดที่เก็บซอร์สโค้ด</string>
     <string name="settings_detail_back_arrow">ลูกศรย้อนกลับในหน้าแอป</string>
     <string name="settings_detail_back_arrow_desc">แสดงลูกศรย้อนกลับบนแถบด้านบนของหน้ารายละเอียดแอป</string>
+    <string name="magisk_flash_confirm_title">แฟลช %1$s หรือไม่?</string>
+    <string name="settings_verifier_placeholder">พบแพ็กเกจตัวแทน การติดตั้งภายนอกได้รับการป้องกันแล้ว</string>
+    <string name="settings_verifier_allow_timeout">อนุญาตเมื่อการตรวจสอบหมดเวลา</string>
+    <string name="settings_verifier_allow_timeout_desc">ตั้งค่า verifier_default_response=1 เมื่อเปิดการป้องกันเพื่อให้อนุญาตการติดตั้งหากการตรวจสอบหมดเวลา</string>
+    <string name="settings_verifier_auto_reprotect">ป้องกันซ้ำอัตโนมัติ</string>
+    <string name="settings_verifier_auto_reprotect_desc">เปิดการป้องกันซ้ำโดยอัตโนมัติเมื่อ root หรือ Shizuku พร้อม และอัปเดตของ Play เปิดการตรวจสอบกลับมา</string>
+    <string name="settings_verifier_dev_options">ตัวเลือกสำหรับนักพัฒนา</string>
+    <string name="settings_verifier_dev_options_desc">เปิดการตั้งค่าอย่างเป็นทางการของ Android เพื่ออนุญาตแอปจากนักพัฒนาที่ไม่ได้ยืนยัน (รีสตาร์ท + รอ 24 ชม.)</string>
+    <string name="root_verifier_drift_note">การตรวจสอบถูกเปิดกลับมา อาจเป็นหลังอัปเดต Google Play หรือระบบ</string>
+    <string name="root_verifier_placeholder_note">มีแพ็กเกจตัวแทนที่ไม่ใช่ของ Google ใช้ชื่อ com.google.android.verifier อยู่ Orion ไม่ได้แนบหรือจัดการแพ็กเกจตัวแทน</string>
+    <string name="root_verifier_diag_title">สถานะการป้องกัน</string>
+    <string name="root_verifier_diag_pkg">แอปตรวจสอบ</string>
+    <string name="root_verifier_diag_overlay">โอเวอร์เลย์</string>
+    <string name="root_verifier_diag_users">โปรไฟล์</string>
+    <string name="root_verifier_diag_samsung_blocker">ตรวจพบตัวบล็อกอัตโนมัติของ Samsung โปรดปิดในความปลอดภัยและความเป็นส่วนตัวหากการติดตั้ง USB หรือ ADB ถูกบล็อก</string>
+    <string name="root_verifier_use_direct_install">ใช้การติดตั้งโดยตรง</string>
+    <string name="root_verifier_direct_install_hint">การติดตั้งผ่าน ADB และ Shizuku ได้รับการยกเว้นจากการตรวจสอบนักพัฒนา</string>
+    <string name="root_verifier_val_active">เปิดอยู่</string>
+    <string name="root_verifier_val_off">ปิด</string>
+    <string name="root_verifier_val_absent">ไม่มี</string>
+    <string name="root_verifier_val_placeholder">ตัวแทน</string>
+    <string name="root_verifier_val_data">Play / ข้อมูล</string>
+    <string name="root_verifier_val_system">ระบบ</string>
 </resources>

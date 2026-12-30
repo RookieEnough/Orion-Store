@@ -16,12 +16,10 @@ import kotlin.coroutines.coroutineContext
 
 /** Chat providers for Orion AI. Gemini and Claude have their own formats, Local runs on the phone, the rest speak the OpenAI chat format. */
 enum class AiProvider(val id: String, val label: String, val base: String, val model: String, val keyUrl: String, val keyHint: String) {
-    AIMLAPI("aimlapi", "AI/ML API", "https://api.aimlapi.com/v1", "google/gemini-3.5-flash-lite", "https://aimlapi.com/app/keys", "AI/ML API key"),
     GEMINI("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-2.5-flash", "https://aistudio.google.com/apikey", "AIza..."),
     OPENAI("openai", "ChatGPT", "https://api.openai.com/v1", "gpt-6.1-terra", "https://platform.openai.com/api-keys", "sk-..."),
     CLAUDE("claude", "Claude", "https://api.anthropic.com/v1", "claude-haiku-4-5", "https://console.anthropic.com/settings/keys", "sk-ant-..."),
     OPENROUTER("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openrouter/auto", "https://openrouter.ai/keys", "sk-or-..."),
-    WORLDROUTER("worldrouter", "WorldRouter", "https://inference-api.worldrouter.ai/v1", "claude-sonnet-4-6:value-lite", "https://router.worldclaw.ai", "sk-..."),
     GROQ("groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "https://console.groq.com/keys", "gsk_..."),
     DEEPSEEK("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", "https://platform.deepseek.com/api_keys", "sk-..."),
     MISTRAL("mistral", "Mistral", "https://api.mistral.ai/v1", "mistral-small-latest", "https://console.mistral.ai/api-keys", "Mistral key"),
@@ -172,14 +170,12 @@ object OrionAi {
                 .mapNotNull { it["name"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/") }
             AiProvider.CLAUDE -> get(Request.Builder().url("${root(p, base)}/models?limit=100").header("x-api-key", key).header("anthropic-version", "2023-06-01").build())["data"]
                 ?.jsonArray.orEmpty().mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
-            else -> chatModels(p, get(authed(p, key, Request.Builder().url("${root(p, base)}/models")).build()))
+            else -> chatModels(get(authed(p, key, Request.Builder().url("${root(p, base)}/models")).build()))
         }.sorted()
     }
 
-    /** Chat model ids from an OpenAI-style /models answer. AI/ML API lists every model once per endpoint it serves
-     *  (chat, image, video, speech...) and says which in "type", so only its chat-completions rows are kept. */
-    internal fun chatModels(p: AiProvider, list: JsonObject): List<String> = list["data"]?.jsonArray.orEmpty().map { it.jsonObject }
-        .filter { p != AiProvider.AIMLAPI || it["type"]?.jsonPrimitive?.contentOrNull == "openai/chat-completions" }
+    /** Chat model ids from an OpenAI-style /models answer, filtering out non-chat endpoints. */
+    internal fun chatModels(list: JsonObject): List<String> = list["data"]?.jsonArray.orEmpty().map { it.jsonObject }
         .mapNotNull { it["id"]?.jsonPrimitive?.contentOrNull }.distinct()
         .filterNot { id -> listOf("embed", "tts", "whisper", "dall-e", "image", "audio", "realtime", "moderation", "transcribe", "search").any { it in id } }
 

@@ -1656,7 +1656,6 @@
     <string name="ai_pick_on_device_model">Yapay Zeka ayarlarından cihaz içi bir model seçin.</string>
     <string name="ai_progress_background">%%%1$d · arka planda devam ediyor</string>
     <string name="ai_provider">Sağlayıcı</string>
-    <string name="ai_provider_note_aimlapi">Birçok laboratuvardan sohbet modelleri, tek anahtar</string>
     <string name="ai_provider_note_claude">Claude modelleri</string>
     <string name="ai_provider_note_custom">OpenAI uyumlu herhangi bir sunucu</string>
     <string name="ai_provider_note_deepseek">Düşük maliyet</string>
@@ -2201,12 +2200,12 @@
     <string name="root_uninstall_many_body">%1$s. Bu telefondaki verileri de kaldırılır.</string>
     <string name="root_verifier_couldnt_revert">Geri alınamadı</string>
     <string name="root_verifier_couldnt_secure">Korumaya alınamadı</string>
-    <string name="root_verifier_intro_body">Android, dışarıdan yüklenen uygulamaları yavaşlatabilen veya engelleyebilen geliştirici doğrulamasını açtı. Orion bunu sizin için kapatabilir ve istediğiniz zaman yukarıdaki kalkandan geri alabilirsiniz.</string>
+    <string name="root_verifier_intro_body">Android, dışarıdan uygulama yüklemeyi yavaşlatabilen veya engelleyebilen geliştirici doğrulamasını açtı. Koruma ayrıca genel paket doğrulamasını, ADB yükleme doğrulamasını ve Play Protect APK yükleme kontrollerini de kapatır. Üstteki kalkan simgesinden her şeyi istediğiniz zaman geri alabilirsiniz.</string>
     <string name="root_verifier_one_quick_setup_first">Önce hızlı bir kurulum</string>
     <string name="root_verifier_protect_sideloading">Dışarıdan yüklemeyi koru</string>
     <string name="root_verifier_protected">Korunuyor</string>
     <string name="root_verifier_reverting">Geri alınıyor</string>
-    <string name="root_verifier_safe_body">Geliştirici doğrulaması kapalı ve dışarıdan yüklenen uygulamalar serbestçe yükleniyor. Fikrinizi mi değiştirdiniz? Geri al her şeyi eski haline getirir.</string>
+    <string name="root_verifier_safe_body">Dışarıdan uygulamaların özgürce kurulması için geliştirici doğrulaması, genel paket doğrulaması, ADB yükleme kontrolleri ve APK yükleme kontrolleri kapalı. Fikriniz mi değişti? Geri al tüm önceki ayarları geri yükler.</string>
     <string name="root_verifier_securing">Korumaya alınıyor</string>
     <string name="root_verifier_setup_body">Orion\'un değişikliği çalıştırmak için bir yola ihtiyacı var: root, Shizuku veya yerleşik kablosuz hata ayıklama. Kablosuz hata ayıklamayı bir kez kurun, bu pencere bitirmek için geri gelir.</string>
     <string name="root_verifier_switching_back_on">Geliştirici doğrulaması tekrar açılıyor.</string>
@@ -2524,6 +2523,10 @@
     <string name="magisk_api_level">API %1$d</string>
     <string name="magisk_could_not_load">Magisk Mağazası yüklenemedi</string>
     <string name="magisk_dir_not_found">Modül dizini bulunamadı</string>
+    <string name="magisk_flash_confirm_body">Root modülleri cihazınıza tam erişim sağlar. Yalnızca kaynağına güveniyorsanız devam edin.</string>
+    <string name="magisk_flash_confirm_module">Modül: %1$s
+ID: %2$s
+Sürüm: %3$s</string>
     <string name="magisk_flash_failed">Modül flaşlanamadı (%1$d)</string>
     <string name="magisk_flash_installed">Modül yüklendi. Değişiklikleri etkinleştirmek için cihazınızı yeniden başlatın.</string>
     <string name="magisk_handpicked_subtitle">Özenle seçilmiş Magisk modülleri</string>
@@ -2533,6 +2536,8 @@
     <string name="magisk_no_favorites">Magisk Mağazasında favori yok</string>
     <string name="magisk_no_favorites_body">İstek listenize eklemek için herhangi bir modülün içindeki kalbe dokunun veya ⋮ menüsünü kullanın.</string>
     <string name="magisk_no_matched">Eşleşen Magisk modülü yok</string>
+    <string name="magisk_not_a_module_body">%1$s için indirilen ZIP geçerli bir module.prop dosyası içermiyor, bu yüzden yüklenemez. Cihazınızda hiçbir değişiklik yapılmadı.</string>
+    <string name="magisk_not_a_module_title">Root modülü değil</string>
     <string name="magisk_root_flash_ready">Root ile flaşlamaya hazır</string>
     <string name="magisk_sort_modules">Magisk modüllerini sırala</string>
     <string name="magisk_sort_verified">Önce Doğrulananlar</string>
@@ -3019,6 +3024,9 @@
     <string name="settings_replay_dock_coach_desc">Geçiş yapılana kadar ekranı karartır ve doku gösterir.</string>
     <string name="vm_other_package_title">%1$s ikinci bir uygulama olarak kurulacak</string>
     <string name="vm_other_package_body">İndirilen APK %1$s, ancak yüklü uygulama %2$s. Android bunları iki farklı uygulama olarak görür; bu yüzden mevcut uygulamanızın yerine geçmez, yanına kurulur.</string>
+    <string name="vm_other_microg_title">%1$s başka bir MicroG gerektiriyor</string>
+    <string name="vm_other_microg_new_body">Bu sürüm kurulu olmayan MicroG 8.0 veya üzeriyle oturum açar. 8.0 ayrı bir uygulamadır, bu yüzden eski MicroG çalışmaz. Olmadan Google hesabına giriş yapılamaz.</string>
+    <string name="vm_other_microg_old_body">Bu sürüm hâlâ kurulu olmayan MicroG 7.6.2 veya öncesiyle oturum açar. MicroG 8.0 ve üzeri ayrı bir uygulamadır ve çalışmaz. MicroG yükle düğmesi GitHub\'da 7.6.2 sürümünü açar. İkisini birlikte kurulu tutabilirsiniz.</string>
     <string name="wrapped_title">Orion Wrapped</string>
     <string name="wrapped_month_recap">%1$s Özeti</string>
     <string name="wrapped_kicker">%1$s</string>
@@ -3107,7 +3115,6 @@
     <string name="about_preview_wrapped">Önizleme: Orion Wrapped</string>
     <string name="guide_wrapped_desc">Kazanılan XP, izlenen reklamlar, indirilen uygulamalar, gönderilen katkı ve değişiklikler ile yeni açılan rozetleri gösteren Material Expressive aylık özet.</string>
     <string name="common_download_queued">İndirme sırası bekleniyor</string>
-    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM ve daha fazlası, tek anahtar</string>
     <string name="settings_max_downloads">Aynı anda indirme</string>
     <string name="settings_max_downloads_info">Yalnızca Orbit değil, Orion\'daki tüm indirmeleri sayar. Diğerleri sırasını bekleyip otomatik başlar. Daha az eşzamanlı indirme Orion\'u akıcı tutar.</string>
     <string name="settings_dock_layout">Dok düzeni</string>
@@ -3202,4 +3209,27 @@
     <string name="detail_open_source_repo">Kaynak deposunu aç</string>
     <string name="settings_detail_back_arrow">Uygulama sayfalarında geri oku</string>
     <string name="settings_detail_back_arrow_desc">Uygulama ayrıntı sayfalarının üst çubuğunda geri oku göster</string>
+    <string name="magisk_flash_confirm_title">%1$s yüklensin mi?</string>
+    <string name="settings_verifier_placeholder">Yer tutucu algılandı. Dışarıdan yükleme korunuyor.</string>
+    <string name="settings_verifier_allow_timeout">Doğrulama zaman aşımında izin ver</string>
+    <string name="settings_verifier_allow_timeout_desc">Koruma sırasında verifier_default_response=1 ayarlar; zaman aşımına uğrayan kontrollerde kuruluma izin verilir.</string>
+    <string name="settings_verifier_auto_reprotect">Otomatik yeniden koru</string>
+    <string name="settings_verifier_auto_reprotect_desc">Root veya Shizuku hazır olduğunda ve bir Play güncellemesi doğrulamayı tekrar açtığında korumayı sessizce yeniden uygular.</string>
+    <string name="settings_verifier_dev_options">Geliştirici seçenekleri</string>
+    <string name="settings_verifier_dev_options_desc">Doğrulanmamış geliştiricilerin uygulamalarına izin veren resmi Android ayarını aç (yeniden başlatma + 24 saat bekleme).</string>
+    <string name="root_verifier_drift_note">Doğrulama yeniden açıldı; muhtemelen bir Google Play veya sistem güncellemesinden sonra.</string>
+    <string name="root_verifier_placeholder_note">Google dışı bir yer tutucu paket com.google.android.verifier adını kullanıyor. Orion yer tutucu paket içermez veya yönetmez.</string>
+    <string name="root_verifier_diag_title">Koruma durumu</string>
+    <string name="root_verifier_diag_pkg">Doğrulama uygulaması</string>
+    <string name="root_verifier_diag_overlay">Yer paylaşımı</string>
+    <string name="root_verifier_diag_users">Profiller</string>
+    <string name="root_verifier_diag_samsung_blocker">Samsung Otomatik Engelleyici algılandı. USB veya ADB kurulumları engelleniyorsa Güvenlik ve gizlilik bölümünden kapatın.</string>
+    <string name="root_verifier_use_direct_install">Doğrudan Yüklemeyi kullan</string>
+    <string name="root_verifier_direct_install_hint">ADB ve Shizuku kurulumları geliştirici doğrulama kontrollerinden muaftır.</string>
+    <string name="root_verifier_val_active">Etkin</string>
+    <string name="root_verifier_val_off">Kapalı</string>
+    <string name="root_verifier_val_absent">Yok</string>
+    <string name="root_verifier_val_placeholder">Yer tutucu</string>
+    <string name="root_verifier_val_data">Play / veri</string>
+    <string name="root_verifier_val_system">Sistem</string>
 </resources>

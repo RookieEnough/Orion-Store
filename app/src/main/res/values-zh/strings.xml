@@ -2197,12 +2197,12 @@
     <string name="root_uninstall_many_body">%1$s。它们在这台手机上的数据也会一并删除。</string>
     <string name="root_verifier_couldnt_revert">恢复不了</string>
     <string name="root_verifier_couldnt_secure">防护失败</string>
-    <string name="root_verifier_intro_body">Android 打开了开发者验证，会拖慢或拦截侧载应用。Orion 可以帮你关掉它，之后随时从顶部的盾牌恢复。</string>
+    <string name="root_verifier_intro_body">Android 已开启开发者验证，这可能会减慢或阻止侧载应用。启用保护同时也会关闭常规安装包验证、ADB 安装验证和 Play 保护机制的 APK 上传检查。你可以随时点击顶部盾牌撤销全部更改。</string>
     <string name="root_verifier_one_quick_setup_first">先做一个快速设置</string>
     <string name="root_verifier_protect_sideloading">保护侧载</string>
     <string name="root_verifier_protected">已受保护</string>
     <string name="root_verifier_reverting">正在恢复</string>
-    <string name="root_verifier_safe_body">开发者验证已关闭，侧载应用可以自由安装。改主意了？“恢复”会把一切还原。</string>
+    <string name="root_verifier_safe_body">开发者验证、常规安装包验证、ADB 安装检查和 APK 上传检查已关闭，侧载应用可自由安装。改变主意了？点击还原即可恢复所有先前设置。</string>
     <string name="root_verifier_securing">正在防护</string>
     <string name="root_verifier_setup_body">Orion 需要一种方式来执行这个改动：Root、Shizuku，或它内置的无线调试。设置一次无线调试，这个弹窗会回来完成剩下的。</string>
     <string name="root_verifier_switching_back_on">正在重新打开开发者验证。</string>
@@ -2520,6 +2520,10 @@
     <string name="magisk_api_level">API %1$d</string>
     <string name="magisk_could_not_load">无法加载 Magisk 商店</string>
     <string name="magisk_dir_not_found">未找到模块目录</string>
+    <string name="magisk_flash_confirm_body">Root 模块拥有设备的完全访问权限。请仅在信任来源时继续。</string>
+    <string name="magisk_flash_confirm_module">模块：%1$s
+ID：%2$s
+版本：%3$s</string>
     <string name="magisk_flash_failed">模块刷入失败（%1$d）</string>
     <string name="magisk_flash_installed">模块已安装，重启手机后生效。</string>
     <string name="magisk_handpicked_subtitle">精选 Magisk 模块</string>
@@ -2529,6 +2533,8 @@
     <string name="magisk_no_favorites">Magisk 商店暂无收藏</string>
     <string name="magisk_no_favorites_body">点击模块详情的红心或 ⋮ 菜单即可加入收藏。</string>
     <string name="magisk_no_matched">没有找到匹配的模块</string>
+    <string name="magisk_not_a_module_body">为 %1$s 下载的 ZIP 不包含有效的 module.prop 文件，无法刷入。你的设备未作任何更改。</string>
+    <string name="magisk_not_a_module_title">不是 Root 模块</string>
     <string name="magisk_root_flash_ready">Root 直刷就绪</string>
     <string name="magisk_sort_modules">排序 Magisk 模块</string>
     <string name="magisk_sort_verified">已认证优先</string>
@@ -2980,8 +2986,6 @@
     <string name="guide_auto_clean_cache_desc">通过 Shizuku 或 root 在打开应用页面时自动清理其缓存，或使用无障碍服务配合实时进度悬浮层一键清理全机应用缓存。</string>
     <string name="vm_downgrade_title">%1$s 比已安装的版本更旧</string>
     <string name="vm_downgrade_body">已下载的 APK 版本代码 %1$d 低于手机上当前安装的版本 %2$d。Android 会阻止降级安装，除非您先卸载现有应用。</string>
-    <string name="ai_provider_note_aimlapi">汇集多家实验室的对话模型，只需一个密钥</string>
-    <string name="ai_provider_note_worldrouter">Claude、DeepSeek、GLM 等模型，只需一个密钥</string>
     <string name="apptracker_missing_package_name">此应用没有有效的包名，无法更改。</string>
     <string name="apptracker_restore_blocked_shizuku">Android 阻止通过 Shizuku 恢复 %1$s。请在系统设置中重新启用，或改用 Root 模式。</string>
     <string name="detail_other_sources">其他来源</string>
@@ -3020,6 +3024,9 @@
     <string name="settings_replay_dock_coach_desc">调暗屏幕并指向 Dock 栏，直到完成切换。</string>
     <string name="vm_other_package_title">%1$s 将作为第二个应用安装</string>
     <string name="vm_other_package_body">下载的 APK 包名为 %1$s，而当前已安装的应用为 %2$s。Android 会将它们视为两个独立应用，因此会与当前应用并存安装而不会覆盖。</string>
+    <string name="vm_other_microg_title">%1$s 需要另一个 MicroG</string>
+    <string name="vm_other_microg_new_body">此构建通过 MicroG 8.0 或更高版本登录，但尚未安装。8.0 是独立应用，旧版 MicroG 无法使用。缺少它将无法登录 Google 账号。</string>
+    <string name="vm_other_microg_old_body">此构建仍通过 MicroG 7.6.2 或更旧版本登录，但尚未安装。MicroG 8.0 及更高版本是独立应用，无法兼容。点击安装 MicroG 将在 GitHub 打开 7.6.2 版本。你可以同时保留两者。</string>
     <string name="wrapped_title">Orion Wrapped</string>
     <string name="wrapped_month_recap">%1$s 回顾</string>
     <string name="wrapped_kicker">%1$s</string>
@@ -3202,4 +3209,27 @@
     <string name="detail_open_source_repo">打开源码仓库</string>
     <string name="settings_detail_back_arrow">应用详情页返回箭头</string>
     <string name="settings_detail_back_arrow_desc">在应用详情页顶部栏显示返回箭头</string>
+    <string name="magisk_flash_confirm_title">刷入 %1$s？</string>
+    <string name="settings_verifier_placeholder">检测到占位包。侧载已受保护。</string>
+    <string name="settings_verifier_allow_timeout">验证超时时允许安装</string>
+    <string name="settings_verifier_allow_timeout_desc">保护时设置 verifier_default_response=1，使验证超时后仍允许安装。</string>
+    <string name="settings_verifier_auto_reprotect">自动重新保护</string>
+    <string name="settings_verifier_auto_reprotect_desc">当 root 或 Shizuku 就绪且 Play 更新重新开启验证时，静默重新应用保护。</string>
+    <string name="settings_verifier_dev_options">开发者选项</string>
+    <string name="settings_verifier_dev_options_desc">打开 Android 官方的允许未验证开发者应用流程（需重启并等待 24 小时）。</string>
+    <string name="root_verifier_drift_note">验证已被重新开启，可能是因为 Google Play 或系统更新。</string>
+    <string name="root_verifier_placeholder_note">有一个非 Google 的占位包占用了 com.google.android.verifier。Orion 不捆绑也不管理占位包。</string>
+    <string name="root_verifier_diag_title">保护状态</string>
+    <string name="root_verifier_diag_pkg">验证应用</string>
+    <string name="root_verifier_diag_overlay">叠加层</string>
+    <string name="root_verifier_diag_users">用户配置</string>
+    <string name="root_verifier_diag_samsung_blocker">检测到三星自动拦截程序。如果 USB 或 ADB 安装被阻止，请在安全和隐私中将其关闭。</string>
+    <string name="root_verifier_use_direct_install">使用直接安装</string>
+    <string name="root_verifier_direct_install_hint">通过 ADB 和 Shizuku 安装免受开发者验证检查。</string>
+    <string name="root_verifier_val_active">已启用</string>
+    <string name="root_verifier_val_off">已关闭</string>
+    <string name="root_verifier_val_absent">不存在</string>
+    <string name="root_verifier_val_placeholder">占位包</string>
+    <string name="root_verifier_val_data">Play / 数据</string>
+    <string name="root_verifier_val_system">系统</string>
 </resources>

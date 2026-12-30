@@ -717,14 +717,23 @@ object CatalogProcessor {
 
     fun search(q: String, category: String, sort: SortOption, apps: List<AppItem>): List<AppItem> {
         val t = q.trim()
+        // Every word has to appear somewhere in the app, in any order: "bluetooth battery" used to be searched as one phrase, so it found
+        // nothing unless the description had those two words side by side.
+        val words = t.split(Regex("\\s+")).filter { it.isNotEmpty() }
         var out = if (t.isEmpty()) apps else apps.mapNotNull { a ->
+            if (!words.all { w -> a.name.contains(w, true) || a.author.contains(w, true) || a.description.contains(w, true) || a.id.contains(w, true) }) return@mapNotNull null
             val inName = a.name.contains(t, ignoreCase = true)
+            // The whole phrase scores as before, so an exact match still comes first; the words add a little when the query has several
             val s = (if (inName) 10 else 0) +
                 (if (inName && a.name.startsWith(t, ignoreCase = true)) 5 else 0) +
                 (if (a.author.contains(t, ignoreCase = true)) 5 else 0) +
                 (if (a.description.contains(t, ignoreCase = true)) 1 else 0) +
-                (if (a.id.contains(t, ignoreCase = true)) 2 else 0)
-            if (s > 0) a to s else null
+                (if (a.id.contains(t, ignoreCase = true)) 2 else 0) +
+                (if (words.size > 1) words.sumOf { w ->
+                    (if (a.name.contains(w, true)) 3 else 0) + (if (a.author.contains(w, true)) 2 else 0) +
+                        (if (a.id.contains(w, true)) 1 else 0) + (if (a.description.contains(w, true)) 1 else 0)
+                } else 0)
+            a to s
         }.sortedByDescending { it.second }.map { it.first }
         if (category != "All") out = out.filter(categoryFilter(category))
         return when (sort) {

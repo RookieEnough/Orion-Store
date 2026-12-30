@@ -774,18 +774,85 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      *  component, read again on every resume, and drives the header shield. */
     var verifierPrompt by mutableStateOf(false); var verifierStep by mutableStateOf("intro"); var verifierError by mutableStateOf("")
     var verifierState by mutableStateOf(Verifier.State.ABSENT); var verifierReverting by mutableStateOf(false)
+    var verifierReport by mutableStateOf<Verifier.Report?>(null); var verifierDriftAlert by mutableStateOf(false)
+    var verifierChecking by mutableStateOf(false)
     /** Wireless debugging setup opened from the popup; the popup comes back once it closes paired. */
     var verifierSetup by mutableStateOf(false)
     /** Developer test run: "done" or "failed" plays that outcome without running a single command or touching the seen flag. */
     var verifierFake by mutableStateOf<String?>(null)
     fun testVerifier(outcome: String) { verifierFake = outcome; verifierStep = "intro"; verifierError = ""; verifierPrompt = true }
-    fun refreshVerifier() { verifierState = Verifier.state(ctx) }
-    /** The popup on the step that fits the phone: Secure me while verification is on, Revert once it is off. */
+    fun refreshVerifier() {
+        val st = Verifier.state(ctx)
+        verifierState = st
+        val drifted = Verifier.hasDrift(st, flag("verifier") == "secured")
+        verifierDriftAlert = drifted
+        if (drifted && s.verifierAutoReprotect && tracker.elevatedReady() && verifierStep != "working") {
+            runVerifier(revert = false, silent = true)
+        }
+    }
+    /** The popup on the step that fits the phone: Secure me while verification is on, Protected once it is off or replaced with a placeholder. */
     fun openVerifier() {
         refreshVerifier()
         if (verifierState == Verifier.State.ABSENT && flag("verifier") != "secured") { toast(ctx.getString(R.string.vm_no_developer_verification)); return }
         verifierFake = null; verifierError = ""; verifierReverting = false
-        verifierStep = if (verifierState == Verifier.State.ACTIVE) "intro" else "protected"; verifierPrompt = true
+        verifierStep = if (verifierState == Verifier.State.ACTIVE) "intro" else "protected"
+        verifierPrompt = true
+        if (tracker.elevatedReady() || (WirelessAdb.supported && (s.directInstall || WirelessAdb.paired(ctx)))) {
+            inspectVerifier()
+        }
+    }
+
+    /** Opens Android's official Developer Options screen where Google's "Allow apps from unverified developers" flow lives. */
+    fun openDeveloperOptions() {
+        val i = Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { ctx.startActivity(i) }.onFailure {
+            runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
+
+    /** Read-only live audit of the verifier package, overlay, users, global hooks, and Samsung Auto Blocker. */
+    fun inspectVerifier() = viewModelScope.launch {
+        if (verifierChecking) return@launch
+        verifierChecking = true
+        try {
+            val sh = runCatching { verifierShell() }.getOrNull()
+            if (sh == null) {
+                verifierReport = Verifier.Report(
+                    state = Verifier.state(ctx),
+                    home = Verifier.Home.NONE,
+                    overlayHome = Verifier.Home.NONE,
+                    overlayEnabled = false,
+                    users = listOf(0),
+                    globals = emptyList(),
+                    samsungAutoBlocker = Verifier.samsungAutoBlockerPresent(ctx),
+                )
+                return@launch
+            }
+            verifierReport = withContext(Dispatchers.IO) { readVerifierReport(sh, s.verifierAllowOnTimeout) }
+        } finally {
+            verifierChecking = false
+        }
+    }
+
+    private suspend fun readVerifierReport(sh: suspend (String) -> String, allowOnTimeout: Boolean): Verifier.Report {
+        suspend fun q(cmd: String) = runCatching { sh(cmd) }.getOrDefault("")
+        val pkgDump = q("dumpsys package ${Verifier.PKG}")
+        val overlayDump = q("dumpsys package ${Verifier.OVERLAY}")
+        val users = Verifier.parseUsers(q("pm list users"))
+        val checks = Verifier.activeGlobals(allowOnTimeout).map { (k, expected) ->
+            val v = q("settings get global $k").trim().ifEmpty { "null" }
+            Verifier.GlobalCheck(k, v, expected, v == expected)
+        }
+        return Verifier.Report(
+            state = Verifier.state(ctx),
+            home = Verifier.home(pkgDump),
+            overlayHome = Verifier.home(overlayDump),
+            overlayEnabled = Verifier.parseEnabled(overlayDump) == true,
+            users = users,
+            globals = checks,
+            samsungAutoBlocker = Verifier.samsungAutoBlockerPresent(ctx),
+            versionName = Verifier.parseVersionName(pkgDump),
+        )
     }
     private val turns = kotlinx.coroutines.sync.Mutex()
     private val screenFree get() = startupReady && !forcedBlocking && forcedTest == null && !((config?.maintenanceMode == true || s.localMaintenanceMode) && !bypassMaintenance) &&
@@ -838,9 +905,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return { WirelessAdb.shell(ctx, it) }
     }
 
-    /** Runs the change one command at a time, then trusts only the phone: success means the component really is off (or back on). */
-    private fun runVerifier(revert: Boolean) = viewModelScope.launch {
-        verifierReverting = revert; verifierStep = "working"; verifierError = ""
+    /** Runs the change one command at a time, reads back every layer, and trusts only the phone's actual state. */
+    private fun runVerifier(revert: Boolean, silent: Boolean = false) = viewModelScope.launch {
+        if (!silent) { verifierReverting = revert; verifierStep = "working"; verifierError = "" }
         verifierFake?.let { f ->
             delay(2200)
             if (f == "done") { verifierStep = if (revert) "intro" else "protected"; haptic(H.SUCCESS) }
@@ -848,31 +915,58 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
         val sh = try { verifierShell() } catch (e: Exception) {
-            verifierError = (e as? NativeError)?.message ?: e.message ?: ctx.getString(R.string.vm_wireless_debugging_didnt_answer); verifierStep = "failed"; haptic(H.ERROR); return@launch
-        } ?: run { verifierStep = "setup"; haptic(H.LIGHT); return@launch }
+            if (!silent) {
+                verifierError = (e as? NativeError)?.message ?: e.message ?: ctx.getString(R.string.vm_wireless_debugging_didnt_answer)
+                verifierStep = "failed"; haptic(H.ERROR)
+            }
+            return@launch
+        } ?: run {
+            if (!silent) { verifierStep = "setup"; haptic(H.LIGHT) }
+            return@launch
+        }
         val log = StringBuilder()
         suspend fun run(cmd: String) = runCatching { sh(cmd) }.getOrElse { it.message.orEmpty() }.also { log.appendLine(it) }
-        withContext(Dispatchers.IO) {
+        val allowOnTimeout = s.verifierAllowOnTimeout
+        val report = withContext(Dispatchers.IO) {
+            val users = Verifier.parseUsers(run("pm list users"))
             if (!revert) {
-                // The originals are saved once, so a second Secure me never records Orion's own values
-                if (flag("verifierPrev") == null) setFlag("verifierPrev", Verifier.GLOBALS.map { (k, _) -> run("settings get global $k").trim().takeIf { it.matches(Regex("-?\\d+")) } ?: "null" }.joinToString("|"))
+                // Save original values once (using key:value encoding so future keys never shift Revert indices).
+                val existingPrev = Verifier.decodePrev(flag("verifierPrev"))
+                if (existingPrev.isEmpty()) {
+                    val captured = (Verifier.GLOBALS + Verifier.TIMEOUT_ALLOW).associate { (k, _) ->
+                        k to (run("settings get global $k").trim().takeIf { it.matches(Regex("-?\\d+")) } ?: "null")
+                    }
+                    setFlag("verifierPrev", Verifier.encodePrev(captured))
+                } else if (flag("verifierPrev")?.contains(':') != true) {
+                    // Upgrade legacy positional `v0|v1|v2` backup in place and capture any newly added keys before overwriting them.
+                    val upgraded = existingPrev.toMutableMap()
+                    (Verifier.GLOBALS + Verifier.TIMEOUT_ALLOW).forEach { (k, _) ->
+                        if (k !in upgraded) upgraded[k] = run("settings get global $k").trim().takeIf { it.matches(Regex("-?\\d+")) } ?: "null"
+                    }
+                    setFlag("verifierPrev", Verifier.encodePrev(upgraded))
+                }
                 val pkgDump = run("dumpsys package ${Verifier.PKG}")
                 val overlayDump = run("dumpsys package ${Verifier.OVERLAY}")
-                log.appendLine("verifier home: ${Verifier.home(pkgDump).name.lowercase()}")
-                Verifier.secureSteps(pkgDump, overlayDump).forEach { run(it) }
+                log.appendLine("verifier home: ${Verifier.home(pkgDump).name.lowercase()} users=${users.joinToString(",")}")
+                Verifier.secureSteps(pkgDump, overlayDump, users, allowOnTimeout).forEach { run(it) }
             } else {
-                Verifier.RESTORE_CMDS.forEach { run(it) }
-                val prev = flag("verifierPrev")?.split("|")
-                Verifier.GLOBALS.forEachIndexed { i, (k, _) -> prev?.getOrNull(i)?.takeIf { it != "null" }?.let { run("settings put global $k $it") } ?: run("settings delete global $k") }
+                val prev = Verifier.decodePrev(flag("verifierPrev"))
+                Verifier.restoreSteps(users, prev).forEach { run(it) }
             }
+            readVerifierReport(sh, allowOnTimeout)
         }
-        refreshVerifier()
+        verifierReport = report
+        verifierState = Verifier.state(ctx)
         val ok = if (revert) verifierState == Verifier.State.ACTIVE else verifierState != Verifier.State.ACTIVE
         if (ok) {
-            if (revert) { set { st -> st.copy(seenFlags = st.seenFlags.filterNot { it.startsWith("verifierPrev=") }.toSet()) }; toast(ctx.getString(R.string.vm_developer_verification_back_on)) }
+            verifierDriftAlert = false
+            if (revert) {
+                set { st -> st.copy(seenFlags = st.seenFlags.filterNot { it.startsWith("verifierPrev=") }.toSet()) }
+                if (!silent) toast(ctx.getString(R.string.vm_developer_verification_back_on))
+            }
             setFlag("verifier", if (revert) "seen" else "secured")
-            verifierStep = if (revert) "intro" else "protected"; haptic(H.SUCCESS)
-        } else {
+            if (!silent) { verifierStep = if (revert) "intro" else "protected"; haptic(H.SUCCESS) }
+        } else if (!silent) {
             val why = Verifier.refusal(log.toString())
             verifierError = (if (why != null) ctx.getString(R.string.vm_android_refused_change, why) else if (revert) ctx.getString(R.string.vm_android_kept_verification_off) else ctx.getString(R.string.vm_phone_kept_verification_on)) +
                 if (!revert && !s.rootMode) ctx.getString(R.string.vm_root_can_get_through) else ""
@@ -1233,21 +1327,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         val resolved = withContext(Dispatchers.Default) {
             val out = LinkedHashMap<String, AppItem>(targets.size)
+            val reposToProcess = LinkedHashMap<String, Pair<RepoSource, List<CatalogProcessor.Release>>>()
             for (app in targets) {
                 val r = appRepo(app) ?: continue
                 val key = upstreamRepoKey(r)
                 val shard = shardsByRepo[key].orEmpty()
                 val live = upstreamRepoResults[key]
                 val ok = upstreamRepoChecked.containsKey(key)
-                if (ok) libraryUpstreamResolved += app.id
                 val releases = if (!live.isNullOrEmpty()) CatalogProcessor.mergeReleases(live, shard) else shard
                 if (releases.isEmpty()) continue
+                reposToProcess.putIfAbsent(key, r to releases)
                 val keyed = (CatalogProcessor.mirrorKeys(app) + r.repoPath.lowercase()).distinct().associateWith { releases }
                 val processed = CatalogProcessor.processItem(app, keyed)
                 if (processed.availableVersions.isEmpty()) continue
+                if (ok) libraryUpstreamResolved += app.id
                 val mergedItem = if (ok) processed else CatalogProcessor.preserveFresherStreams(processed, app)
                 resolvedInSession += mergedItem.id
                 out[app.id] = mergedItem
+            }
+            // Fan out shared-repo releases (e.g. community-builds, Morphe-AutoBuilds) to uninstalled siblings at zero extra network cost.
+            if (reposToProcess.isNotEmpty()) {
+                for (sib in allApps()) {
+                    if (sib.id in out || sib.availableVersions.isNotEmpty() || Orbit.owns(sib.id) || sib.id.startsWith("shizu:") || sib.id.startsWith("magisk:")) continue
+                    val r = appRepo(sib) ?: continue
+                    val key = upstreamRepoKey(r)
+                    val (_, releases) = reposToProcess[key] ?: continue
+                    val keyed = (CatalogProcessor.mirrorKeys(sib) + r.repoPath.lowercase()).distinct().associateWith { releases }
+                    val processed = CatalogProcessor.processItem(sib, keyed)
+                    if (processed.availableVersions.isEmpty()) continue
+                    if (upstreamRepoChecked.containsKey(key)) libraryUpstreamResolved += sib.id
+                    resolvedInSession += sib.id
+                    out[sib.id] = processed
+                }
             }
             out
         }
@@ -1261,7 +1372,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val emptyCatalog = d.apps.none { it.availableVersions.isNotEmpty() }
         val limit = if (manualWarm || emptyCatalog) 48 else 24
         val visible = fronts.values.flatMap { it.first }.take(8).flatMap { it.apps.take(6) }
-        val candidates = (visible + allApps())
+        val patchedMissing = allApps().filter { isPatchedBuildApp(it) && it.availableVersions.isEmpty() }
+        val candidates = (visible + patchedMissing + allApps())
             .asSequence()
             .filter {
                 !Orbit.owns(it.id) &&
@@ -1309,23 +1421,56 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return inspectUrl(resolved)
     }
 
-    /** Checks the repo host directly when Orion Library needs fresh releases and caches the repo-level result across shared apps. */
-    private suspend fun fetchLibraryUpstreamIfNeeded(app: AppItem, shardReleases: List<CatalogProcessor.Release>): Pair<Boolean, List<CatalogProcessor.Release>> {
+    /** Applies an already-fetched shared repository release list to sibling Library apps (zero extra network calls). */
+    private suspend fun fanOutRepoReleases(app: AppItem, releases: List<CatalogProcessor.Release>, fromUpstream: Boolean) {
+        if (releases.isEmpty()) return
+        val r = appRepo(app) ?: return
+        val key = upstreamRepoKey(r)
+        val siblings = withContext(Dispatchers.Default) {
+            allApps().filter { sib ->
+                sib.id != app.id &&
+                    !Orbit.owns(sib.id) &&
+                    !sib.id.startsWith("shizu:") &&
+                    !sib.id.startsWith("magisk:") &&
+                    (sib.availableVersions.isEmpty() || fromUpstream) &&
+                    appRepo(sib)?.let(::upstreamRepoKey) == key
+            }.mapNotNull { sib ->
+                val keyed = (CatalogProcessor.mirrorKeys(sib) + r.repoPath.lowercase()).distinct().associateWith { releases }
+                val processed = CatalogProcessor.processItem(sib, keyed)
+                if (processed.availableVersions.isEmpty()) null else {
+                    if (fromUpstream) libraryUpstreamResolved += sib.id
+                    resolvedInSession += sib.id
+                    sib.id to processed
+                }
+            }.toMap()
+        }
+        if (siblings.isNotEmpty()) applyResolved(siblings, fromUpstream = fromUpstream)
+    }
+
+    /** Checks the repo host directly when Orion Library needs fresh releases and caches the repo-level result across shared apps.
+     *  When [fast] is true, GitLab skips paginated `package_files` enrichment so the Download button appears immediately. */
+    private suspend fun fetchLibraryUpstreamIfNeeded(
+        app: AppItem,
+        shardReleases: List<CatalogProcessor.Release>,
+        appMissingFromShard: Boolean = false,
+        fast: Boolean = false,
+    ): Pair<Boolean, List<CatalogProcessor.Release>> {
         val r = appRepo(app) ?: return false to shardReleases
         val key = upstreamRepoKey(r)
         val cachedLive = upstreamRepoResults[key]
         if (cachedLive != null && (now() - (upstreamRepoChecked[key] ?: 0L)) < 2 * 60_000L) {
-            libraryUpstreamResolved += app.id
-            return true to if (cachedLive.isEmpty()) shardReleases else CatalogProcessor.mergeReleases(cachedLive, shardReleases)
+            val mergedCached = if (cachedLive.isEmpty()) shardReleases else CatalogProcessor.mergeReleases(cachedLive, shardReleases)
+            if (!appMissingFromShard || withContext(Dispatchers.Default) { CatalogProcessor.listsApp(app, mergedCached) }) {
+                return true to mergedCached
+            }
         }
         val tokens = s.orbitTokens()
         if (r.provider == "github") {
-            val shardTags = shardReleases.mapTo(HashSet()) { it.tag.trim().lowercase() }
+            val shardTags = if (appMissingFromShard) emptySet() else shardReleases.mapTo(HashSet()) { it.tag.trim().lowercase() }
             val (ok, missing) = Orbit.fetchMissingGithubReleases(r.repoPath, allowZip = false, knownTags = shardTags, tokens = tokens)
             if (ok) {
-                libraryUpstreamResolved += app.id
                 upstreamRepoChecked[key] = now()
-                upstreamRepoResults[key] = missing
+                upstreamRepoResults[key] = if (cachedLive.isNullOrEmpty()) missing else CatalogProcessor.mergeReleases(missing, cachedLive)
                 liveRepoKeys += key
             }
             return ok to if (missing.isEmpty()) shardReleases else CatalogProcessor.mergeReleases(missing, shardReleases)
@@ -1335,45 +1480,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             else -> "https://${r.domain?.ifBlank { null } ?: "codeberg.org"}/${r.repoPath}"
         }
         val probe = OrbitApp(id = app.id, url = repoUrl, packageName = app.packageName, apkFilter = app.releaseKeyword.orEmpty(), includePre = true)
-        val attempt = runCatching { Orbit.fetchRawReleases(probe, tokens) }
+        val attempt = runCatching { Orbit.fetchRawReleases(probe, tokens, enrichGeneric = !fast) }
         val live = attempt.getOrDefault(emptyList())
-        if (attempt.isSuccess) {
-            libraryUpstreamResolved += app.id
+        val isEnriched = !fast || r.provider != "gitlab"
+        if (attempt.isSuccess && isEnriched) {
             upstreamRepoChecked[key] = now()
             upstreamRepoResults[key] = live
             liveRepoKeys += key
         }
-        return attempt.isSuccess to if (live.isEmpty()) shardReleases else CatalogProcessor.mergeReleases(live, shardReleases)
+        return (attempt.isSuccess && isEnriched) to if (live.isEmpty()) shardReleases else CatalogProcessor.mergeReleases(live, shardReleases)
     }
 
     /**
      * Fetch one app's repository release history from tier 3 (and upstream when requested or when the shard lacks releases)
      * and run it through [CatalogProcessor.processItem], keeping all version / architecture / stream logic in one place.
      */
-    private suspend fun resolveReleases(app: AppItem, allowUpstream: Boolean = false, forceUpstream: Boolean = false): AppItem? {
+    private suspend fun resolveReleases(
+        app: AppItem,
+        allowUpstream: Boolean = false,
+        forceUpstream: Boolean = false,
+        appMissingFromShard: Boolean = false,
+        prefetchedShard: List<CatalogProcessor.Release>? = null,
+        fast: Boolean = false,
+    ): AppItem? {
         val repoPath = appRepo(app)?.repoPath ?: return null
-        val shardReleases = runCatching { repo.releasesFor(repoPath) }.getOrDefault(emptyList())
+        val shardReleases = prefetchedShard ?: runCatching { repo.releasesFor(repoPath) }.getOrDefault(emptyList())
         val checkUpstream = forceUpstream || allowUpstream && (!s.stableOnly || shardReleases.isEmpty() || refreshing) && app.id !in libraryUpstreamResolved
-        val (upstreamOk, releases) = if (checkUpstream) fetchLibraryUpstreamIfNeeded(app, shardReleases) else (false to shardReleases)
+        val (upstreamOk, releases) = if (checkUpstream) fetchLibraryUpstreamIfNeeded(app, shardReleases, appMissingFromShard = appMissingFromShard, fast = fast) else (false to shardReleases)
         if (releases.isEmpty()) return null
         val keyed = (CatalogProcessor.mirrorKeys(app) + repoPath.lowercase()).distinct().associateWith { releases }
         val resolved = withContext(Dispatchers.Default) { CatalogProcessor.processItem(app, keyed) }
         if (resolved.availableVersions.isEmpty()) return null
+        if (upstreamOk) libraryUpstreamResolved += app.id
         val finalItem = if (upstreamOk) resolved else CatalogProcessor.preserveFresherStreams(resolved, findAnyApp(app.id))
-        resolvedInSession += finalItem.id
+        if (!fast || upstreamOk) resolvedInSession += finalItem.id
+        if (checkUpstream && releases.isNotEmpty()) fanOutRepoReleases(app, releases, fromUpstream = upstreamOk)
         return finalItem
     }
 
     /** Resolves and applies one app the user just opened or asked to download. The catalog answers when it lists the app; when it
-     *  does not, the repository host is asked directly, or the page would claim there is no link for an app that is there (#417). */
-    private suspend fun resolveNow(app: AppItem): AppItem? {
+     *  does not, the repository host is asked directly, or the page would claim there is no link for an app that is there (#417).
+     *  When [fast] is true, GitLab returns APK links from `/releases` immediately without blocking on paginated `package_files`. */
+    private suspend fun resolveNow(app: AppItem, fast: Boolean = false): AppItem? {
         val path = appRepo(app)?.repoPath ?: return null
-        val live = (app.availableVersions.isEmpty() || app.id !in libraryUpstreamResolved) && run {
-            val shard = runCatching { repo.releasesFor(path) }.getOrDefault(emptyList())
+        val shard = runCatching { repo.releasesFor(path) }.getOrDefault(emptyList())
+        val missing = (app.availableVersions.isEmpty() || app.id !in libraryUpstreamResolved) &&
             withContext(Dispatchers.Default) { !CatalogProcessor.listsApp(app, shard) }
-        }
-        val resolved = resolveReleases(app, forceUpstream = live) ?: return null
-        applyResolved(mapOf(resolved.id to resolved), fromUpstream = live && app.id in libraryUpstreamResolved)
+        val resolved = resolveReleases(app, forceUpstream = missing, appMissingFromShard = missing, prefetchedShard = shard, fast = fast) ?: return null
+        applyResolved(mapOf(resolved.id to resolved), fromUpstream = missing && app.id in libraryUpstreamResolved)
         return resolved
     }
 
@@ -2762,24 +2916,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         } else if (!current.id.startsWith("shizu:") && !current.id.startsWith("magisk:") && appRepo(current) != null &&
             (current.availableVersions.isEmpty() || current.id !in resolvedInSession || (!s.stableOnly && current.id !in libraryUpstreamResolved))) viewModelScope.launch {
-            resolvingVersionId = current.id
+            val needsFastPaint = current.availableVersions.isEmpty()
+            if (needsFastPaint) resolvingVersionId = current.id
+            var didChange = false
             try {
-                var didChange = false
                 if (current.availableVersions.isEmpty() || current.id !in resolvedInSession) {
                     val before = findAnyApp(current.id)
-                    resolveNow(current)
+                    resolveNow(current, fast = needsFastPaint)
                     if (findAnyApp(current.id) != before) didChange = true
                 }
-                val latestCur = findAnyApp(current.id) ?: selectedApp?.takeIf { it.id == current.id } ?: current
-                if (!s.stableOnly && current.id !in libraryUpstreamResolved) {
-                    resolveReleases(latestCur, allowUpstream = true)?.let { resolved ->
-                        if (applyResolved(mapOf(resolved.id to resolved), fromUpstream = true)) didChange = true
-                    }
-                }
-                if (didChange) scheduleCacheSave()
             } finally {
                 if (resolvingVersionId == current.id) resolvingVersionId = null
             }
+            val latestCur = findAnyApp(current.id) ?: selectedApp?.takeIf { it.id == current.id } ?: current
+            if (!s.stableOnly && current.id !in libraryUpstreamResolved) {
+                resolveReleases(latestCur, allowUpstream = true, fast = false)?.let { resolved ->
+                    if (applyResolved(mapOf(resolved.id to resolved), fromUpstream = true)) didChange = true
+                }
+            }
+            if (didChange) scheduleCacheSave()
         }
     }
 

@@ -29,7 +29,7 @@ object CacheJanitor {
     private val STAMPED_FILES = listOf(
         "catalog.json", "releases.json", "shizu_cache_v1.json", "magisk_cache_v2.json", "upstream_etags.json",
     )
-    private val STAMPED_DIRS = listOf("http", "image_cache", "orbit_icons")
+    private val STAMPED_DIRS = listOf("http", "image_cache", "coil3_disk_cache", "orbit_icons")
 
     /**
      * Runs the maintenance pass and returns the number of bytes freed, so a caller can log or surface it.
@@ -49,7 +49,7 @@ object CacheJanitor {
 
         // 2. Budgets: the HTTP cache and Coil's disk cache only ever grow on their own.
         freed += trim(cache.resolve("http"), HTTP_BUDGET)
-        listOf("image_cache", "coil_cache", "coil_image_cache").forEach { freed += trim(cache.resolve(it), IMAGE_BUDGET) }
+        listOf("image_cache", "coil3_disk_cache", "coil_cache", "coil_image_cache").forEach { freed += trim(cache.resolve(it), IMAGE_BUDGET) }
 
         // 3. Age: a parsed copy older than two weeks costs more to keep than to refetch.
         val cutoff = System.currentTimeMillis() - MAX_AGE_MS

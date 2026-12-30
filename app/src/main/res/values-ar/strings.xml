@@ -2197,12 +2197,12 @@
     <string name="root_uninstall_many_body">%1$s. ستتم إزالة بياناتهم على هذا الهاتف أيضًا.</string>
     <string name="root_verifier_couldnt_revert">تعذر التراجع</string>
     <string name="root_verifier_couldnt_secure">تعذر التأمين</string>
-    <string name="root_verifier_intro_body">فعّل Android التحقق من المطوّر، الذي قد يبطئ التطبيقات المثبتة جانبيًا أو يحجبها. يمكن لـ Orion إيقافه لك، والتراجع عنه في أي وقت من الدرع في الأعلى.</string>
+    <string name="root_verifier_intro_body">فعّل Android ميزة التحقق من المطور، مما قد يبطئ التطبيقات المثبتة خارجيًا أو يحظرها. يؤدي التفعيل أيضًا إلى إيقاف التحقق العام من الحزم، والتحقق من تثبيت ADB، وفحوصات رفع ملفات APK إلى Play Protect. يمكنك التراجع عن كل شيء في أي وقت من الدرع بالأعلى.</string>
     <string name="root_verifier_one_quick_setup_first">إعداد سريع واحد أولًا</string>
     <string name="root_verifier_protect_sideloading">حماية التثبيت الجانبي</string>
     <string name="root_verifier_protected">محمي</string>
     <string name="root_verifier_reverting">جارٍ التراجع</string>
-    <string name="root_verifier_safe_body">التحقق من المطوّر متوقف والتطبيقات المثبتة جانبيًا تُثبت بحرية. غيّرت رأيك؟ التراجع يعيد كل شيء كما كان.</string>
+    <string name="root_verifier_safe_body">تم إيقاف التحقق من المطور والتحقق العام من الحزم وفحوصات تثبيت ADB وفحوصات رفع APK حتى تُثبَّت التطبيقات الخارجية بحرية. غيرت رأيك؟ يعيد زر الاستعادة جميع الإعدادات السابقة.</string>
     <string name="root_verifier_securing">جارٍ التأمين</string>
     <string name="root_verifier_setup_body">يحتاج Orion طريقة لتنفيذ التغيير: root أو Shizuku أو تصحيح الأخطاء اللاسلكي المدمج. أعدّ تصحيح الأخطاء اللاسلكي مرة واحدة وستعود هذه النافذة للإنهاء.</string>
     <string name="root_verifier_switching_back_on">جارٍ إعادة تشغيل التحقق من المطوّر.</string>
@@ -2520,6 +2520,10 @@
     <string name="magisk_api_level">API %1$d</string>
     <string name="magisk_could_not_load">تعذّر تحميل متجر Magisk</string>
     <string name="magisk_dir_not_found">لم يتم العثور على مجلد الوحدة</string>
+    <string name="magisk_flash_confirm_body">تعمل وحدات الروت بوصول كامل إلى جهازك. تابع فقط إذا كنت تثق بمصدرها.</string>
+    <string name="magisk_flash_confirm_module">الوحدة: %1$s
+المعرف: %2$s
+الإصدار: %3$s</string>
     <string name="magisk_flash_failed">فشل تثبيت الوحدة (%1$d)</string>
     <string name="magisk_flash_installed">تم تثبيت الوحدة. أعد تشغيل الجهاز لتفعيل التغييرات.</string>
     <string name="magisk_handpicked_subtitle">وحدات Magisk مختارة</string>
@@ -2529,6 +2533,8 @@
     <string name="magisk_no_favorites">لا توجد مفضلة في متجر Magisk</string>
     <string name="magisk_no_favorites_body">اضغط على القلب داخل أي وحدة أو من قائمة ⋮ لإضافتها.</string>
     <string name="magisk_no_matched">لا توجد وحدات مطابقة</string>
+    <string name="magisk_not_a_module_body">ملف ZIP الذي تم تنزيله لـ %1$s لا يحتوي على ملف module.prop صالح، لذلك لا يمكن تثبيته. لم يتم تغيير أي شيء على جهازك.</string>
+    <string name="magisk_not_a_module_title">ليست وحدة روت</string>
     <string name="magisk_root_flash_ready">التثبيت بالرووت جاهز</string>
     <string name="magisk_sort_modules">ترتيب وحدات Magisk</string>
     <string name="magisk_sort_verified">الموثقة أولًا</string>
@@ -2980,8 +2986,6 @@
     <string name="guide_auto_clean_cache_desc">امسح ذاكرة التطبيق المؤقتة تلقائيا عند فتح صفحته عبر Shizuku أو Root، أو شغل التنظيف التلقائي عبر إمكانية الوصول للجهاز بالكامل مع شاشة تقدم مباشرة.</string>
     <string name="vm_downgrade_title">%1$s أقدم من الإصدار المثبّت حالياً</string>
     <string name="vm_downgrade_body">ملف APK الذي تم تنزيله برقم إصدار %1$d أقدم من الإصدار الموجود على هاتفك، %2$d. يمنع نظام أندرويد الرجوع لإصدار أقدم ما لم تقم بإلغاء تثبيت التطبيق الحالي أولاً.</string>
-    <string name="ai_provider_note_aimlapi">نماذج محادثة من مختبرات متعددة بمفتاح واحد</string>
-    <string name="ai_provider_note_worldrouter">Claude وDeepSeek وGLM وغيرها بمفتاح واحد</string>
     <string name="apptracker_missing_package_name">لا يحتوي هذا التطبيق على اسم حزمة صالح، لذا لا يمكن تغييره.</string>
     <string name="apptracker_restore_blocked_shizuku">منع Android استعادة %1$s عبر Shizuku. أعد تفعيله من إعدادات النظام، أو استخدم وضع الروت.</string>
     <string name="detail_other_sources">مصادر أخرى</string>
@@ -3020,6 +3024,9 @@
     <string name="settings_replay_dock_coach_desc">تعتيم الشاشة والإشارة إلى الشريط حتى يتم التبديل.</string>
     <string name="vm_other_package_title">سيتم تثبيت %1$s كتطبيق ثانٍ</string>
     <string name="vm_other_package_body">ملف APK الذي تم تنزيله هو %1$s، لكن التطبيق المثبت هو %2$s. يعاملهما Android كتطبيقين مختلفين، لذا سيُثبَّت بجانب تطبيقك الحالي بدلًا من استبداله. سيبقى التطبيق الحالي مثبتًا.</string>
+    <string name="vm_other_microg_title">%1$s يحتاج إلى MicroG آخر</string>
+    <string name="vm_other_microg_new_body">يسجل هذا الإصدار الدخول عبر MicroG 8.0 أو أحدث، وهو غير مثبت. الإصدار 8.0 تطبيق منفصل، لذا لا يعمل MicroG الأقدم معه. بدونه لن يعمل تسجيل الدخول إلى حساب Google.</string>
+    <string name="vm_other_microg_old_body">لا يزال هذا الإصدار يسجل الدخول عبر MicroG 7.6.2 أو أقدم، وهو غير مثبت. MicroG 8.0 والأحدث تطبيق منفصل ولا يعمل معه. يفتح زر تثبيت MicroG الإصدار 7.6.2 على GitHub. يمكنك إبقاء كليهما مثبتين.</string>
     <string name="wrapped_title">Orion Wrapped</string>
     <string name="wrapped_month_recap">ملخص %1$s</string>
     <string name="wrapped_kicker">%1$s</string>
@@ -3202,4 +3209,27 @@
     <string name="detail_open_source_repo">فتح مستودع المصدر</string>
     <string name="settings_detail_back_arrow">سهم الرجوع في صفحات التطبيقات</string>
     <string name="settings_detail_back_arrow_desc">إظهار سهم الرجوع في الشريط العلوي لصفحات تفاصيل التطبيقات</string>
+    <string name="magisk_flash_confirm_title">تثبيت %1$s؟</string>
+    <string name="settings_verifier_placeholder">تم اكتشاف حزمة بديلة. التثبيت الجانبي محمي.</string>
+    <string name="settings_verifier_allow_timeout">السماح عند انتهاء مهلة التحقق</string>
+    <string name="settings_verifier_allow_timeout_desc">يضبط verifier_default_response=1 عند التفعيل للسماح بالتثبيت إذا انتهت مهلة الفحص.</string>
+    <string name="settings_verifier_auto_reprotect">إعادة الحماية تلقائيًا</string>
+    <string name="settings_verifier_auto_reprotect_desc">إعادة تطبيق الحماية بهدوء عندما يكون الروت أو Shizuku جاهزًا ويعيد تحديث Play تشغيل التحقق.</string>
+    <string name="settings_verifier_dev_options">خيارات المطور</string>
+    <string name="settings_verifier_dev_options_desc">افتح خيار Android الرسمي للسماح بالتطبيقات من مطورين غير موثقين (إعادة تشغيل + انتظار 24 ساعة).</string>
+    <string name="root_verifier_drift_note">أُعيد تشغيل التحقق، على الأرجح بعد تحديث Google Play أو النظام.</string>
+    <string name="root_verifier_placeholder_note">توجد حزمة بديلة غير تابعة لـ Google تشغل المعرف com.google.android.verifier. لا يضم Orion حزمًا بديلة ولا يديرها.</string>
+    <string name="root_verifier_diag_title">حالة الحماية</string>
+    <string name="root_verifier_diag_pkg">تطبيق التحقق</string>
+    <string name="root_verifier_diag_overlay">الطبقة</string>
+    <string name="root_verifier_diag_users">الملفات الشخصية</string>
+    <string name="root_verifier_diag_samsung_blocker">تم اكتشاف أداة الحظر التلقائي من Samsung. أوقفها في الأمان والخصوصية إذا حُظرت عمليات تثبيت USB أو ADB.</string>
+    <string name="root_verifier_use_direct_install">استخدام التثبيت المباشر</string>
+    <string name="root_verifier_direct_install_hint">عمليات التثبيت عبر ADB وShizuku معفاة من فحوصات تحقق المطور.</string>
+    <string name="root_verifier_val_active">نشط</string>
+    <string name="root_verifier_val_off">متوقف</string>
+    <string name="root_verifier_val_absent">غير موجود</string>
+    <string name="root_verifier_val_placeholder">حزمة بديلة</string>
+    <string name="root_verifier_val_data">Play / بيانات</string>
+    <string name="root_verifier_val_system">النظام</string>
 </resources>

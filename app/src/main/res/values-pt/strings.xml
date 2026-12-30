@@ -1656,7 +1656,6 @@
     <string name="ai_pick_on_device_model">Escolha um modelo local nas configurações da IA.</string>
     <string name="ai_progress_background">%1$d%% · continua em segundo plano</string>
     <string name="ai_provider">Provedor</string>
-    <string name="ai_provider_note_aimlapi">Modelos de vários laboratórios em uma só chave</string>
     <string name="ai_provider_note_claude">Modelos Claude</string>
     <string name="ai_provider_note_custom">Qualquer servidor compatível com OpenAI</string>
     <string name="ai_provider_note_deepseek">Baixo custo</string>
@@ -2201,12 +2200,12 @@
     <string name="root_uninstall_many_body">%1$s. Os dados deles neste celular também serão removidos.</string>
     <string name="root_verifier_couldnt_revert">Não deu para reverter</string>
     <string name="root_verifier_couldnt_secure">Não deu para proteger</string>
-    <string name="root_verifier_intro_body">O Android ligou a verificação de desenvolvedor, que pode atrasar ou bloquear apps instalados por fora. O Orion pode desligar isso para você e desfazer quando quiser no escudo ali em cima.</string>
+    <string name="root_verifier_intro_body">O Android ativou a verificação de desenvolvedores, que pode atrasar ou bloquear apps externos. Proteger também desativa a verificação geral de pacotes, a verificação de instalações ADB e o envio de APKs ao Play Protect. Você pode desfazer tudo a qualquer momento pelo escudo no topo.</string>
     <string name="root_verifier_one_quick_setup_first">Só uma configuração rápida antes</string>
     <string name="root_verifier_protect_sideloading">Proteger sideloading</string>
     <string name="root_verifier_protected">Protegido</string>
     <string name="root_verifier_reverting">Revertendo</string>
-    <string name="root_verifier_safe_body">A verificação de desenvolvedor está desligada e apps por fora instalam sem trava. Mudou de ideia? Reverter volta tudo ao normal.</string>
+    <string name="root_verifier_safe_body">A verificação de desenvolvedores, a verificação geral de pacotes, as verificações ADB e o envio de APKs estão desativados para instalar apps externos livremente. Mudou de ideia? Reverter restaura todas as configurações anteriores.</string>
     <string name="root_verifier_securing">Protegendo</string>
     <string name="root_verifier_setup_body">O Orion precisa de uma forma de aplicar essa mudança: root, Shizuku ou a depuração sem fio integrada. Configure a depuração sem fio uma vez e essa janela volta para terminar.</string>
     <string name="root_verifier_switching_back_on">Ligando a verificação de desenvolvedor de novo.</string>
@@ -2524,6 +2523,10 @@
     <string name="magisk_api_level">API %1$d</string>
     <string name="magisk_could_not_load">Não deu para carregar a Loja Magisk</string>
     <string name="magisk_dir_not_found">Pasta do módulo não encontrada</string>
+    <string name="magisk_flash_confirm_body">Módulos root têm acesso total ao dispositivo. Continue apenas se confiar na origem.</string>
+    <string name="magisk_flash_confirm_module">Módulo: %1$s
+ID: %2$s
+Versão: %3$s</string>
     <string name="magisk_flash_failed">Falha ao instalar módulo (%1$d)</string>
     <string name="magisk_flash_installed">Módulo instalado. Reinicie o aparelho para ativar as mudanças.</string>
     <string name="magisk_handpicked_subtitle">Módulos Magisk escolhidos a dedo</string>
@@ -2533,6 +2536,8 @@
     <string name="magisk_no_favorites">Nenhum favorito na Loja Magisk</string>
     <string name="magisk_no_favorites_body">Toque no coração em qualquer módulo ou use o menu ⋮ para colocar na lista de desejos.</string>
     <string name="magisk_no_matched">Nenhum módulo Magisk encontrado</string>
+    <string name="magisk_not_a_module_body">O ZIP baixado para %1$s não tem um arquivo module.prop válido e não pode ser instalado. Nada foi alterado no dispositivo.</string>
+    <string name="magisk_not_a_module_title">Não é um módulo root</string>
     <string name="magisk_root_flash_ready">Pronto para flash via root</string>
     <string name="magisk_sort_modules">Ordenar módulos Magisk</string>
     <string name="magisk_sort_verified">Verificados primeiro</string>
@@ -3019,6 +3024,9 @@
     <string name="settings_replay_dock_coach_desc">Escurece o ecrã e aponta para a doca até a troca ser feita.</string>
     <string name="vm_other_package_title">%1$s será instalado como uma segunda aplicação</string>
     <string name="vm_other_package_body">O APK descarregado é %1$s, mas a aplicação instalada é %2$s. O Android trata-as como duas aplicações distintas, por isso será instalada ao lado da atual em vez de a substituir.</string>
+    <string name="vm_other_microg_title">%1$s precisa de outro MicroG</string>
+    <string name="vm_other_microg_new_body">Esta compilação usa o MicroG 8.0 ou mais recente, que não está instalado. A versão 8.0 é um app separado, então um MicroG antigo não funciona. Sem ele, o login na Conta Google não vai funcionar.</string>
+    <string name="vm_other_microg_old_body">Esta compilação ainda usa o MicroG 7.6.2 ou anterior, que não está instalado. O MicroG 8.0 e mais recente é um app separado e não funciona com ela. Instalar MicroG abre a versão 7.6.2 no GitHub. Você pode manter ambos instalados.</string>
     <string name="wrapped_title">Orion Wrapped</string>
     <string name="wrapped_month_recap">Resumo de %1$s</string>
     <string name="wrapped_kicker">%1$s</string>
@@ -3107,7 +3115,6 @@
     <string name="about_preview_wrapped">Prévia: Orion Wrapped</string>
     <string name="guide_wrapped_desc">Resumo mensal em Material Expressive com o XP ganho, anúncios vistos, transferências, envios e novas insígnias desbloqueadas.</string>
     <string name="common_download_queued">A aguardar descarga</string>
-    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM e mais, uma chave</string>
     <string name="settings_max_downloads">Descargas simultâneas</string>
     <string name="settings_max_downloads_info">Conta cada descarga no Orion, não apenas no Orbit. As restantes aguardam a sua vez e iniciam sozinhas. Menos em simultâneo mantém o Orion mais fluido.</string>
     <string name="settings_dock_layout">Estilo da doca</string>
@@ -3202,4 +3209,27 @@
     <string name="detail_open_source_repo">Abrir repositório fonte</string>
     <string name="settings_detail_back_arrow">Seta de voltar nas páginas de apps</string>
     <string name="settings_detail_back_arrow_desc">Mostra uma seta de voltar na barra superior das páginas de apps</string>
+    <string name="magisk_flash_confirm_title">Instalar %1$s?</string>
+    <string name="settings_verifier_placeholder">Pacote substituto detectado. O sideloading está protegido.</string>
+    <string name="settings_verifier_allow_timeout">Permitir se a verificação expirar</string>
+    <string name="settings_verifier_allow_timeout_desc">Define verifier_default_response=1 ao proteger para permitir instalações quando a verificação expirar.</string>
+    <string name="settings_verifier_auto_reprotect">Reproteger automaticamente</string>
+    <string name="settings_verifier_auto_reprotect_desc">Reaplica a proteção silenciosamente quando root ou Shizuku estiverem prontos e uma atualização do Play reativar a verificação.</string>
+    <string name="settings_verifier_dev_options">Opções do desenvolvedor</string>
+    <string name="settings_verifier_dev_options_desc">Abre o fluxo oficial do Android para permitir apps de desenvolvedores não verificados (reinício + 24h de espera).</string>
+    <string name="root_verifier_drift_note">A verificação foi reativada, provavelmente após uma atualização do Google Play ou do sistema.</string>
+    <string name="root_verifier_placeholder_note">Um pacote substituto que não é do Google ocupa com.google.android.verifier. O Orion não inclui nem gerencia substitutos.</string>
+    <string name="root_verifier_diag_title">Status da proteção</string>
+    <string name="root_verifier_diag_pkg">App verificador</string>
+    <string name="root_verifier_diag_overlay">Sobreposição</string>
+    <string name="root_verifier_diag_users">Perfis</string>
+    <string name="root_verifier_diag_samsung_blocker">Bloqueador Automático da Samsung detectado. Desative-o em Segurança e privacidade se instalações USB ou ADB forem bloqueadas.</string>
+    <string name="root_verifier_use_direct_install">Usar instalação direta</string>
+    <string name="root_verifier_direct_install_hint">Instalações via ADB e Shizuku são isentas da verificação de desenvolvedores.</string>
+    <string name="root_verifier_val_active">Ativo</string>
+    <string name="root_verifier_val_off">Desativado</string>
+    <string name="root_verifier_val_absent">Ausente</string>
+    <string name="root_verifier_val_placeholder">Substituto</string>
+    <string name="root_verifier_val_data">Play / dados</string>
+    <string name="root_verifier_val_system">Sistema</string>
 </resources>

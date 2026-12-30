@@ -150,7 +150,7 @@ object Orbit {
             appGalleryId(url) != null -> OrbitSource.APPGALLERY
             JOB.containsMatchIn(url) -> OrbitSource.JENKINS
             PKG.containsMatchIn(u.substringBefore('?').substringBefore('#')) -> OrbitSource.APK
-            host.endsWith("github.com") && repoPath(url) != null -> OrbitSource.GITHUB
+            (host == "github.com" || host.endsWith(".github.com")) && repoPath(url) != null -> OrbitSource.GITHUB
             "gitlab" in host && repoPath(url) != null -> OrbitSource.GITLAB
             host == "codeberg.org" && repoPath(url) != null -> OrbitSource.CODEBERG
             ("forgejo" in host || "gitea" in host || host.startsWith("git.")) && repoPath(url) != null -> OrbitSource.FORGEJO
@@ -248,10 +248,11 @@ object Orbit {
             ?.second
         if (bestRule != null) return bestRule
         val host = runCatching { URI(url.trim()).host.orEmpty().lowercase().removePrefix("www.") }.getOrDefault("")
-        return when {
-            host == "github.com" || host == "api.github.com" || sourceOf(url) == OrbitSource.GITHUB -> tokens.github.trim()
-            "gitlab" in host || sourceOf(url) == OrbitSource.GITLAB -> tokens.gitlab.trim()
-            host == "codeberg.org" || sourceOf(url) in setOf(OrbitSource.CODEBERG, OrbitSource.FORGEJO) -> tokens.codeberg.trim()
+        // Send global host tokens only to the official hosts; self-hosted servers require their own repo/host rule.
+        return when (host) {
+            "github.com", "api.github.com" -> tokens.github.trim()
+            "gitlab.com" -> tokens.gitlab.trim()
+            "codeberg.org" -> tokens.codeberg.trim()
             else -> ""
         }
     }
@@ -341,9 +342,18 @@ object Orbit {
     }
 
     // region releases, per source
-    suspend fun fetchRawReleases(o: OrbitApp, tokens: HostTokens): List<CatalogProcessor.Release> = releases(o, tokens, includePre = true)
+    suspend fun fetchRawReleases(
+        o: OrbitApp,
+        tokens: HostTokens,
+        enrichGeneric: Boolean = true,
+    ): List<CatalogProcessor.Release> = releases(o, tokens, includePre = true, enrichGeneric = enrichGeneric)
 
-    private suspend fun releases(o: OrbitApp, tokens: HostTokens, includePre: Boolean = o.includePre): List<CatalogProcessor.Release> = when (sourceOf(o.url)) {
+    private suspend fun releases(
+        o: OrbitApp,
+        tokens: HostTokens,
+        includePre: Boolean = o.includePre,
+        enrichGeneric: Boolean = true,
+    ): List<CatalogProcessor.Release> = when (sourceOf(o.url)) {
         OrbitSource.GITHUB -> repoPath(o.url)!!.let { p ->
             val auth = bearer(resolveTokenForUrl(o.url, tokens, o.token))
             val allowZip = releases(o)
@@ -393,7 +403,7 @@ object Orbit {
         }
         OrbitSource.GITLAB -> repoPath(o.url)!!.let { r ->
             withPublicFallback(gitlabAuth(resolveTokenForUrl(o.url, tokens, o.token))) { h ->
-                gitlabReleases(r.domain.orEmpty().ifBlank { "gitlab.com" }, r.repoPath, h, releases(o), o.trackOnly)
+                gitlabReleases(r.domain.orEmpty().ifBlank { "gitlab.com" }, r.repoPath, h, releases(o), o.trackOnly, enrichGeneric = enrichGeneric)
             }
         }
         OrbitSource.FDROID -> {
@@ -432,6 +442,7 @@ object Orbit {
         headers: Map<String, String>,
         allowZip: Boolean,
         allowEmptyAssets: Boolean,
+        enrichGeneric: Boolean = true,
     ): List<CatalogProcessor.Release> {
         val base = "https://$domain/api/v4/projects/${enc(repoPath)}"
         val relUrl = "$base/releases?per_page=10"
@@ -440,6 +451,7 @@ object Orbit {
         val cond = GitlabPace.textConditional(relUrl, etag = cached?.etag, lastModified = cached?.lastModified, extra = headers)
         val baseReleases = if (cond.notModified && cached != null) {
             val cachedParsed = cached.releases.map { it.toRelease() }
+            if (!enrichGeneric) return cachedParsed
             val hasGeneric = cachedParsed.any { r -> r.assets.any { (_, u, _) -> GITLAB_GENERIC_PACKAGE_RE.containsMatchIn(u) } }
             if (!hasGeneric) return cachedParsed
             cachedParsed
@@ -450,6 +462,8 @@ object Orbit {
             }
             parsed
         }
+        // Fast path for opening an app page: return APK links from /releases immediately instead of blocking on paginated package_files calls.
+        if (!enrichGeneric) return baseReleases
         val genericCoords = LinkedHashSet<Pair<String, String>>()
         for (r in baseReleases) {
             for ((_, u, _) in r.assets) {
@@ -808,7 +822,7 @@ object Orbit {
             val apiAttempt = runCatching {
                 val h = bearer(tok)
                 val cond = Net.textConditional(
-                    "https://api.github.com/repos/$repoPath/releases?per_page=8",
+                    "https://api.github.com/repos/$repoPath/releases?per_page=20",
                     etag = cachedApi?.etag,
                     lastModified = cachedApi?.lastModified,
                     headers = h,
@@ -842,7 +856,8 @@ object Orbit {
         if (atomXml.isBlank()) return@withContext false to emptyList()
         val entries = parseAtomEntries(atomXml, limit = 8)
         if (entries.isEmpty()) return@withContext true to emptyList()
-        val missing = entries.takeWhile { it.tag.isNotBlank() && it.tag.lowercase() !in knownTags }.take(2)
+        val missing = if (knownTags.isEmpty()) entries.filter { it.tag.isNotBlank() }.take(8)
+        else entries.takeWhile { it.tag.isNotBlank() && it.tag.lowercase() !in knownTags }.take(2)
         if (missing.isEmpty()) {
             if (!atomCond.etag.isNullOrBlank() || !atomCond.lastModified.isNullOrBlank()) {
                 putFeedCache(atomKey, CachedFeedEntry(atomCond.etag, atomCond.lastModified, System.currentTimeMillis(), emptyList()))
@@ -851,25 +866,57 @@ object Orbit {
         }
         val fetched = ArrayList<CatalogProcessor.Release>(missing.size)
         var allRequestsOk = true
-        for (entry in missing) {
-            val encTag = enc(entry.tag).replace("%2F", "/")
-            val expUrl = "$repoUrl/releases/expanded_assets/$encTag"
-            val expHtml = runCatching { Net.text(expUrl, c = Net.browser) }.getOrNull()
-            if (expHtml.isNullOrBlank()) { allRequestsOk = false; continue }
-            val assets = parseExpandedAssets(expHtml, allowZip)
-            if (assets.isEmpty()) continue
-            var isPre = "prerelease" in entry.tag.lowercase() ||
-                CatalogProcessor.detectStream(assets.first().first, entry.tag, false, entry.title) != "Stable"
-            if (!isPre) {
-                val tagHtml = runCatching { Net.text("$repoUrl/releases/tag/$encTag", c = Net.browser) }.getOrNull().orEmpty()
-                if (tagHtml.isNotBlank()) {
-                    isPre = entry.tag in parseGithubReleasesPreTags(tagHtml) ||
-                        Regex("""Label--(?:warning|attention)[^>]*>\s*Pre-release\s*</span>""", RegexOption.IGNORE_CASE).containsMatchIn(tagHtml)
-                }
+        if (knownTags.isEmpty() && missing.size > 1) {
+            val gate = Semaphore(4)
+            val results = coroutineScope {
+                missing.map { entry ->
+                    async(Dispatchers.IO) {
+                        gate.withPermit {
+                            val encTag = enc(entry.tag).replace("%2F", "/")
+                            val expUrl = "$repoUrl/releases/expanded_assets/$encTag"
+                            val expHtml = runCatching { Net.text(expUrl, c = Net.browser) }.getOrNull()
+                            if (expHtml.isNullOrBlank()) return@withPermit false to null
+                            val assets = parseExpandedAssets(expHtml, allowZip)
+                            if (assets.isEmpty()) return@withPermit true to null
+                            var isPre = "prerelease" in entry.tag.lowercase() ||
+                                CatalogProcessor.detectStream(assets.first().first, entry.tag, false, entry.title) != "Stable"
+                            if (!isPre) {
+                                val tagHtml = runCatching { Net.text("$repoUrl/releases/tag/$encTag", c = Net.browser) }.getOrNull().orEmpty()
+                                if (tagHtml.isNotBlank()) {
+                                    isPre = entry.tag in parseGithubReleasesPreTags(tagHtml) ||
+                                        Regex("""Label--(?:warning|attention)[^>]*>\s*Pre-release\s*</span>""", RegexOption.IGNORE_CASE).containsMatchIn(tagHtml)
+                                }
+                            }
+                            true to CatalogProcessor.Release(entry.tag, entry.title, isPre, entry.updated, assets, notes = entry.notes)
+                        }
+                    }
+                }.awaitAll()
             }
-            fetched += CatalogProcessor.Release(entry.tag, entry.title, isPre, entry.updated, assets, notes = entry.notes)
-            // Stop once a missing tag provides installable APKs when shard already holds prior history (saves extra expanded_assets requests)
-            if (knownTags.isNotEmpty() && assets.isNotEmpty()) break
+            results.forEach { (ok, rel) ->
+                if (!ok) allRequestsOk = false
+                if (rel != null) fetched += rel
+            }
+        } else {
+            for (entry in missing) {
+                val encTag = enc(entry.tag).replace("%2F", "/")
+                val expUrl = "$repoUrl/releases/expanded_assets/$encTag"
+                val expHtml = runCatching { Net.text(expUrl, c = Net.browser) }.getOrNull()
+                if (expHtml.isNullOrBlank()) { allRequestsOk = false; continue }
+                val assets = parseExpandedAssets(expHtml, allowZip)
+                if (assets.isEmpty()) continue
+                var isPre = "prerelease" in entry.tag.lowercase() ||
+                    CatalogProcessor.detectStream(assets.first().first, entry.tag, false, entry.title) != "Stable"
+                if (!isPre) {
+                    val tagHtml = runCatching { Net.text("$repoUrl/releases/tag/$encTag", c = Net.browser) }.getOrNull().orEmpty()
+                    if (tagHtml.isNotBlank()) {
+                        isPre = entry.tag in parseGithubReleasesPreTags(tagHtml) ||
+                            Regex("""Label--(?:warning|attention)[^>]*>\s*Pre-release\s*</span>""", RegexOption.IGNORE_CASE).containsMatchIn(tagHtml)
+                    }
+                }
+                fetched += CatalogProcessor.Release(entry.tag, entry.title, isPre, entry.updated, assets, notes = entry.notes)
+                // Stop once a missing tag provides installable APKs when shard already holds prior history (saves extra expanded_assets requests)
+                if (knownTags.isNotEmpty() && assets.isNotEmpty()) break
+            }
         }
         if (allRequestsOk && (!atomCond.etag.isNullOrBlank() || !atomCond.lastModified.isNullOrBlank())) {
             putFeedCache(atomKey, CachedFeedEntry(atomCond.etag, atomCond.lastModified, System.currentTimeMillis(), fetched.map { it.toDto() }))

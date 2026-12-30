@@ -63,12 +63,15 @@ class LogicTest {
         assertEquals(Verifier.Home.SYSTEM, Verifier.home(system))
         assertEquals(Verifier.Home.NONE, Verifier.home(gone))
         val dataSteps = Verifier.secureSteps(data, gone)
-        assertTrue(dataSteps.first().startsWith("cmd appops set ${Verifier.PKG}"))
+        assertEquals("am force-stop ${Verifier.PKG}", dataSteps.first())
+        assertTrue(dataSteps.any { it.startsWith("cmd appops set ${Verifier.PKG}") })
         assertTrue(dataSteps.contains(Verifier.DISABLE_CMD) && dataSteps.contains(Verifier.UNINSTALL_CMD))
+        assertTrue(dataSteps.contains("pm suspend --user 0 ${Verifier.PKG}"))
         assertTrue(Verifier.secureSteps(system, gone).none { it == Verifier.UNINSTALL_CMD })
         val absent = Verifier.secureSteps(gone, gone)
-        assertTrue(absent.none { it.startsWith("pm ") || it.startsWith("cmd appops") })
-        assertEquals(3, absent.size)
+        assertTrue(absent.none { it.startsWith("pm ") || it.startsWith("cmd appops") || it.startsWith("am ") })
+        assertEquals(4, absent.size)
+        assertTrue(absent.contains("settings put global upload_apk_enable 0"))
         (dataSteps + absent).forEach {
             assertFalse(it.contains("adb shell"))
             assertFalse(it.contains("safetycore"))
@@ -1081,6 +1084,23 @@ class LogicTest {
         assertEquals(listOf("b", "c", "a"), CatalogProcessor.search("", "All", SortOption.RECENTLY_UPDATED, list).map { it.id })
         assertEquals(listOf("a", "b", "c"), CatalogProcessor.search("", "All", SortOption.NAME_ASC, list).map { it.id })
         assertEquals(listOf("c", "b", "a"), CatalogProcessor.search("", "All", SortOption.NEWEST, list).map { it.id })
+    }
+
+    @Test fun searchFindsEveryWordOfTheQueryInAnyOrder() {
+        val a = AppItem(id = "battery-tool", name = "Cell Watch", description = "Shows the battery level of your Bluetooth devices")
+        val b = AppItem(id = "notes", name = "Notes", description = "Plain notes, no Bluetooth")
+        val c = AppItem(id = "bluetooth-battery", name = "Bluetooth Battery", description = "Battery of earbuds")
+        val list = listOf(a, b, c)
+        fun ids(q: String) = CatalogProcessor.search(q, "All", SortOption.HOME, list).map { it.id }
+        // The words are not side by side in the description of a, which the old phrase search missed
+        assertEquals(listOf("bluetooth-battery", "battery-tool"), ids("bluetooth battery"))
+        assertEquals(listOf("bluetooth-battery", "battery-tool"), ids("battery bluetooth"))
+        assertEquals(listOf("bluetooth-battery", "battery-tool"), ids("  BLUETOOTH   battery "))
+        // A word that no app has leaves nothing, and one word behaves as before
+        assertEquals(emptyList<String>(), ids("bluetooth keyboard"))
+        assertEquals(listOf("bluetooth-battery", "battery-tool", "notes"), ids("bluetooth"))
+        assertEquals(listOf("notes"), ids("notes"))
+        assertEquals(3, ids("").size)
     }
 
     @Test fun preReleaseStreams() {
@@ -2359,6 +2379,34 @@ class LogicTest {
         // Export never leaks per-app token secrets
         val secretEntry = OrbitApp(id = "orbit:github/org-a/repo-1", url = "https://github.com/org-a/repo-1", name = "Private", token = "super_secret_pat")
         assertFalse("super_secret_pat" in Orbit.export(listOf(secretEntry)))
+    }
+
+    @Test fun globalTokensOnlyGoToExactOfficialHosts() {
+        val tokens = HostTokens(github = "gh_tok", gitlab = "gl_tok", codeberg = "cb_tok")
+        // Official hosts still receive their matching global token
+        assertEquals("gh_tok", Orbit.resolveTokenForUrl("https://github.com/a/b", tokens))
+        assertEquals("gh_tok", Orbit.resolveTokenForUrl("https://www.github.com/a/b", tokens))
+        assertEquals("gh_tok", Orbit.resolveTokenForUrl("https://api.github.com/repos/a/b/releases", tokens))
+        assertEquals("gl_tok", Orbit.resolveTokenForUrl("https://gitlab.com/a/b", tokens))
+        assertEquals("gl_tok", Orbit.resolveTokenForUrl("https://www.gitlab.com/a/b", tokens))
+        assertEquals("cb_tok", Orbit.resolveTokenForUrl("https://codeberg.org/a/b", tokens))
+        // Lookalike and self-hosted domains never receive global host tokens
+        listOf(
+            "https://gitlab.evil.example/a/b",
+            "https://notgitlab.example/a/b",
+            "https://git.evil.example/a/b",
+            "https://gitea.evil.example/a/b",
+            "https://forgejo-evil.example/a/b",
+            "https://evil.example/a/b",
+            "https://evilgithub.com/a/b",
+            "https://fake-codeberg.org/a/b",
+        ).forEach { url ->
+            assertEquals("leaked token to $url", "", Orbit.resolveTokenForUrl(url, tokens))
+        }
+        assertNotEquals(OrbitSource.GITHUB, Orbit.sourceOf("https://evilgithub.com/a/b"))
+        // Explicit per-host/repo rules still work on self-hosted instances
+        val scoped = tokens.copy(repoTokens = mapOf("https://gitlab.company.example/team/app" to "self_tok"))
+        assertEquals("self_tok", Orbit.resolveTokenForUrl("https://gitlab.company.example/team/app", scoped))
     }
 
     @Test fun resolveBundleAppsIncludesAddedExtrasForCoverAndHandlesRemovals() {
@@ -3712,10 +3760,16 @@ class LogicTest {
         assertTrue(extractedApkName("a".repeat(500), "1".repeat(500)).length < 200)
         assertEquals("'/data/app/a b/base.apk'", shQuote("/data/app/a b/base.apk"))
         // A real shell hands every one of them back unchanged, as a single argument
+        val sh = listOf("sh", "C:\\Program Files\\Git\\bin\\sh.exe").firstOrNull { cmd ->
+            runCatching { ProcessBuilder(cmd, "-c", "exit 0").start().waitFor() == 0 }.getOrDefault(false)
+        }
+        org.junit.Assume.assumeTrue("POSIX sh available", sh != null)
         val dir = java.nio.file.Files.createTempDirectory("quote").toFile()
         try {
             odd.forEach { v ->
-                val p = ProcessBuilder("sh", "-c", "printf '%s|' ${shQuote(v)}").directory(dir).start()
+                // Pipe via stdin so Windows CreateProcess does not rewrite double quotes inside -c argv before POSIX sh parses them.
+                val p = ProcessBuilder(sh!!).directory(dir).start()
+                p.outputStream.use { it.write("printf '%s|' ${shQuote(v)}\n".toByteArray(Charsets.UTF_8)) }
                 assertEquals("$v|", p.inputStream.bufferedReader().readText())
                 assertEquals(0, p.waitFor())
             }

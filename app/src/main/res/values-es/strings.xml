@@ -2197,12 +2197,12 @@
     <string name="root_uninstall_many_body">%1$s. Sus datos en este móvil también se eliminan.</string>
     <string name="root_verifier_couldnt_revert">No se ha podido revertir</string>
     <string name="root_verifier_couldnt_secure">No se ha podido proteger</string>
-    <string name="root_verifier_intro_body">Android ha activado la verificación de desarrolladores, que puede ralentizar o bloquear las apps instaladas desde fuera. Orion puede desactivarla por ti y deshacerlo cuando quieras desde el escudo de arriba.</string>
+    <string name="root_verifier_intro_body">Android activó la verificación de desarrolladores, que puede retrasar o bloquear apps externas. Proteger también desactiva la verificación general de paquetes, la verificación de instalaciones ADB y el envío de APK a Play Protect. Puedes deshacerlo en cualquier momento desde el escudo de arriba.</string>
     <string name="root_verifier_one_quick_setup_first">Primero, una configuración rápida</string>
     <string name="root_verifier_protect_sideloading">Proteger las instalaciones externas</string>
     <string name="root_verifier_protected">Protegido</string>
     <string name="root_verifier_reverting">Revirtiendo</string>
-    <string name="root_verifier_safe_body">La verificación de desarrolladores está desactivada y las apps externas se instalan sin trabas. ¿Has cambiado de idea? Revertir lo deja todo como estaba.</string>
+    <string name="root_verifier_safe_body">La verificación de desarrolladores, la verificación general de paquetes, los controles de ADB y el envío de APK están desactivados para instalar apps externas libremente. ¿Cambiaste de opinión? Revertir restaura todos los ajustes anteriores.</string>
     <string name="root_verifier_securing">Protegiendo</string>
     <string name="root_verifier_setup_body">Orion necesita una forma de aplicar el cambio: root, Shizuku o su depuración inalámbrica integrada. Configura la depuración inalámbrica una vez y esta ventana volverá para terminar.</string>
     <string name="root_verifier_switching_back_on">Volviendo a activar la verificación de desarrolladores.</string>
@@ -2520,6 +2520,10 @@
     <string name="magisk_api_level">API %1$d</string>
     <string name="magisk_could_not_load">No se pudo cargar Magisk Store</string>
     <string name="magisk_dir_not_found">No se encontró la carpeta del módulo</string>
+    <string name="magisk_flash_confirm_body">Los módulos root tienen acceso completo a tu dispositivo. Continúa solo si confías en su origen.</string>
+    <string name="magisk_flash_confirm_module">Módulo: %1$s
+ID: %2$s
+Versión: %3$s</string>
     <string name="magisk_flash_failed">Falló el flasheo del módulo (%1$d)</string>
     <string name="magisk_flash_installed">Módulo instalado. Reinicia el teléfono para aplicar los cambios.</string>
     <string name="magisk_handpicked_subtitle">Módulos de Magisk seleccionados</string>
@@ -2529,6 +2533,8 @@
     <string name="magisk_no_favorites">Sin favoritos en Magisk Store</string>
     <string name="magisk_no_favorites_body">Toca el corazón en cualquier módulo o usa el menú ⋮ para añadirlo.</string>
     <string name="magisk_no_matched">Ningún módulo coincide</string>
+    <string name="magisk_not_a_module_body">El archivo ZIP descargado para %1$s no tiene un archivo module.prop válido, por lo que no se puede flashear. No se cambió nada en tu dispositivo.</string>
+    <string name="magisk_not_a_module_title">No es un módulo root</string>
     <string name="magisk_root_flash_ready">Flasheo root listo</string>
     <string name="magisk_sort_modules">Ordenar módulos Magisk</string>
     <string name="magisk_sort_verified">Verificados primero</string>
@@ -2980,8 +2986,6 @@
     <string name="guide_auto_clean_cache_desc">Limpia la caché de una app automáticamente al abrir su página con Shizuku o root, o ejecuta la limpieza por accesibilidad en todo el dispositivo con vista de progreso en vivo.</string>
     <string name="vm_downgrade_title">%1$s es anterior a la versión instalada</string>
     <string name="vm_downgrade_body">El APK descargado con código de versión %1$d es anterior al instalado en tu teléfono, %2$d. Android bloquea los retrocesos de versión si no desinstalas primero la app actual.</string>
-    <string name="ai_provider_note_aimlapi">Modelos de chat de muchos laboratorios, una clave</string>
-    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM y más, una sola clave</string>
     <string name="apptracker_missing_package_name">Esta app no tiene un nombre de paquete válido, así que no se puede cambiar.</string>
     <string name="apptracker_restore_blocked_shizuku">Android bloqueó la restauración de %1$s con Shizuku. Reactívala en Ajustes del sistema o usa el modo Root.</string>
     <string name="detail_other_sources">Otras fuentes</string>
@@ -3020,6 +3024,9 @@
     <string name="settings_replay_dock_coach_desc">Atenúa la pantalla y señala el dock hasta que realices el cambio.</string>
     <string name="vm_other_package_title">%1$s se instalaría como una segunda aplicación</string>
     <string name="vm_other_package_body">El APK descargado es %1$s, pero la aplicación instalada es %2$s. Android las trata como dos aplicaciones distintas, así que se instalará junto a tu aplicación actual en lugar de reemplazarla. La aplicación actual seguirá instalada.</string>
+    <string name="vm_other_microg_title">%1$s necesita otro MicroG</string>
+    <string name="vm_other_microg_new_body">Esta compilación inicia sesión mediante MicroG 8.0 o posterior, que no está instalado. La versión 8.0 es una app independiente, así que un MicroG anterior no funciona. Sin ella, no podrás iniciar sesión en tu cuenta de Google.</string>
+    <string name="vm_other_microg_old_body">Esta compilación sigue iniciando sesión mediante MicroG 7.6.2 o anterior, que no está instalado. MicroG 8.0 y posterior es una app independiente y no funciona con ella. Instalar MicroG abre la versión 7.6.2 en GitHub. Puedes mantener ambas instaladas.</string>
     <string name="wrapped_title">Orion Wrapped</string>
     <string name="wrapped_month_recap">Resumen de %1$s</string>
     <string name="wrapped_kicker">%1$s</string>
@@ -3202,4 +3209,27 @@
     <string name="detail_open_source_repo">Abrir repositorio fuente</string>
     <string name="settings_detail_back_arrow">Flecha de retroceso en páginas de apps</string>
     <string name="settings_detail_back_arrow_desc">Muestra una flecha para volver en la barra superior de los detalles</string>
+    <string name="magisk_flash_confirm_title">¿Flashear %1$s?</string>
+    <string name="settings_verifier_placeholder">Marcador detectado. La instalación externa está protegida.</string>
+    <string name="settings_verifier_allow_timeout">Permitir si expira la verificación</string>
+    <string name="settings_verifier_allow_timeout_desc">Configura verifier_default_response=1 al proteger para permitir instalaciones si el chequeo expira.</string>
+    <string name="settings_verifier_auto_reprotect">Reproteger automáticamente</string>
+    <string name="settings_verifier_auto_reprotect_desc">Reaplica la protección en silencio cuando root o Shizuku estén listos y una actualización de Play reactive la verificación.</string>
+    <string name="settings_verifier_dev_options">Opciones para desarrolladores</string>
+    <string name="settings_verifier_dev_options_desc">Abre el ajuste oficial de Android para permitir apps de desarrolladores no verificados (reinicio + 24 h de espera).</string>
+    <string name="root_verifier_drift_note">La verificación se volvió a activar, probablemente tras una actualización de Google Play o del sistema.</string>
+    <string name="root_verifier_placeholder_note">Un paquete marcador ajeno a Google ocupa com.google.android.verifier. Orion no incluye ni gestiona marcadores.</string>
+    <string name="root_verifier_diag_title">Estado de protección</string>
+    <string name="root_verifier_diag_pkg">App de verificación</string>
+    <string name="root_verifier_diag_overlay">Superposición</string>
+    <string name="root_verifier_diag_users">Perfiles</string>
+    <string name="root_verifier_diag_samsung_blocker">Bloqueador automático de Samsung detectado. Desactívalo en Seguridad y privacidad si se bloquean instalaciones por USB o ADB.</string>
+    <string name="root_verifier_use_direct_install">Usar instalación directa</string>
+    <string name="root_verifier_direct_install_hint">Las instalaciones por ADB y Shizuku están exentas de la verificación de desarrolladores.</string>
+    <string name="root_verifier_val_active">Activo</string>
+    <string name="root_verifier_val_off">Desactivado</string>
+    <string name="root_verifier_val_absent">No presente</string>
+    <string name="root_verifier_val_placeholder">Marcador</string>
+    <string name="root_verifier_val_data">Play / datos</string>
+    <string name="root_verifier_val_system">Sistema</string>
 </resources>

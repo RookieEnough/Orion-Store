@@ -2197,12 +2197,12 @@
     <string name="root_uninstall_many_body">%1$s. Их данные на этом телефоне тоже будут удалены.</string>
     <string name="root_verifier_couldnt_revert">Не удалось вернуть обратно</string>
     <string name="root_verifier_couldnt_secure">Не удалось защитить</string>
-    <string name="root_verifier_intro_body">Android включил проверку разработчика, которая может замедлять или блокировать приложения из сторонних источников. Orion может отключить её за вас и вернуть обратно в любой момент через щит вверху.</string>
+    <string name="root_verifier_intro_body">Android включил проверку разработчиков, что может замедлять или блокировать установку извне. Защита также отключает общую проверку пакетов, проверку установок ADB и отправку APK в Play Защиту. Всё можно отменить в любой момент через значок щита наверху.</string>
     <string name="root_verifier_one_quick_setup_first">Сначала одна быстрая настройка</string>
     <string name="root_verifier_protect_sideloading">Защитить установку из сторонних источников</string>
     <string name="root_verifier_protected">Защищено</string>
     <string name="root_verifier_reverting">Возвращаем обратно</string>
-    <string name="root_verifier_safe_body">Проверка разработчика выключена, и приложения из сторонних источников устанавливаются свободно. Передумали? Кнопка «Вернуть обратно» восстановит всё как было.</string>
+    <string name="root_verifier_safe_body">Проверка разработчиков, общая проверка пакетов, проверки ADB и отправка APK отключены для свободной установки извне. Передумали? Кнопка отмены восстановит все прежние настройки.</string>
     <string name="root_verifier_securing">Защищаем</string>
     <string name="root_verifier_setup_body">Orion нужен способ внести изменение: root, Shizuku или его собственная беспроводная отладка. Настройте беспроводную отладку один раз, и это окно вернётся, чтобы завершить.</string>
     <string name="root_verifier_switching_back_on">Включаем проверку разработчика обратно.</string>
@@ -2520,6 +2520,10 @@
     <string name="magisk_api_level">API %1$d</string>
     <string name="magisk_could_not_load">Не удалось загрузить Magisk Store</string>
     <string name="magisk_dir_not_found">Папка модуля не найдена</string>
+    <string name="magisk_flash_confirm_body">Root-модули имеют полный доступ к устройству. Продолжайте, только если доверяете источнику.</string>
+    <string name="magisk_flash_confirm_module">Модуль: %1$s
+ID: %2$s
+Версия: %3$s</string>
     <string name="magisk_flash_failed">Ошибка прошивки модуля (%1$d)</string>
     <string name="magisk_flash_installed">Модуль установлен. Перезагрузите телефон, чтобы он заработал.</string>
     <string name="magisk_handpicked_subtitle">Отобранные модули Magisk</string>
@@ -2529,6 +2533,8 @@
     <string name="magisk_no_favorites">В Magisk Store нет избранного</string>
     <string name="magisk_no_favorites_body">Нажмите на сердечко внутри модуля или откройте меню ⋮, чтобы добавить его в избранное.</string>
     <string name="magisk_no_matched">Подходящие модули не найдены</string>
+    <string name="magisk_not_a_module_body">В скачанном ZIP для %1$s нет корректного файла module.prop, поэтому прошить его нельзя. На устройстве ничего не изменено.</string>
+    <string name="magisk_not_a_module_title">Не root-модуль</string>
     <string name="magisk_root_flash_ready">Root-прошивка готова</string>
     <string name="magisk_sort_modules">Сортировать модули Magisk</string>
     <string name="magisk_sort_verified">Сначала проверенные</string>
@@ -2980,8 +2986,6 @@
     <string name="guide_auto_clean_cache_desc">Автоматически очищайте кэш приложения при открытии его страницы через Shizuku или root либо запускайте общую очистку через спецвозможности с живым экраном прогресса.</string>
     <string name="vm_downgrade_title">%1$s старее установленной сборки</string>
     <string name="vm_downgrade_body">Загруженный APK с кодом версии %1$d старее версии на вашем телефоне, %2$d. Android блокирует откат версии, пока вы не удалите текущее приложение.</string>
-    <string name="ai_provider_note_aimlapi">Чат-модели от разных разработчиков, один ключ</string>
-    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM и другие, один ключ</string>
     <string name="apptracker_missing_package_name">У этого приложения нет корректного имени пакета, поэтому его нельзя изменить.</string>
     <string name="apptracker_restore_blocked_shizuku">Android заблокировал восстановление %1$s через Shizuku. Включите приложение в настройках системы или используйте Root-режим.</string>
     <string name="detail_other_sources">Другие источники</string>
@@ -3020,6 +3024,9 @@
     <string name="settings_replay_dock_coach_desc">Затемнить экран и указать на док, пока вы не переключите его.</string>
     <string name="vm_other_package_title">%1$s будет установлено как второе приложение</string>
     <string name="vm_other_package_body">Загруженный APK имеет пакет %1$s, а установленное приложение — %2$s. Android считает их разными приложениями, поэтому новая версия установится рядом без замены текущей.</string>
+    <string name="vm_other_microg_title">%1$s требует другой MicroG</string>
+    <string name="vm_other_microg_new_body">Эта сборка использует вход через MicroG 8.0 или новее, который не установлен. Версия 8.0 — это отдельное приложение, поэтому старый MicroG не подойдёт. Без него вход в аккаунт Google не сработает.</string>
+    <string name="vm_other_microg_old_body">Эта сборка всё ещё использует вход через MicroG 7.6.2 или старее, который не установлен. MicroG 8.0 и новее — отдельное приложение и не подойдёт. Кнопка установки MicroG откроет версию 7.6.2 на GitHub. Можно держать обе версии одновременно.</string>
     <string name="wrapped_title">Orion Wrapped</string>
     <string name="wrapped_month_recap">Итоги за %1$s</string>
     <string name="wrapped_kicker">%1$s</string>
@@ -3202,4 +3209,27 @@
     <string name="detail_open_source_repo">Открыть репозиторий</string>
     <string name="settings_detail_back_arrow">Стрелка «Назад» на страницах приложений</string>
     <string name="settings_detail_back_arrow_desc">Показывать стрелку возврата в верхней панели страницы приложения</string>
+    <string name="magisk_flash_confirm_title">Установить %1$s?</string>
+    <string name="settings_verifier_placeholder">Обнаружена заглушка. Установка извне защищена.</string>
+    <string name="settings_verifier_allow_timeout">Разрешать при тайм-ауте проверки</string>
+    <string name="settings_verifier_allow_timeout_desc">Задаёт verifier_default_response=1 при защите, чтобы установка разрешалась при истечении времени проверки.</string>
+    <string name="settings_verifier_auto_reprotect">Автоповторная защита</string>
+    <string name="settings_verifier_auto_reprotect_desc">Тихо возвращает защиту, когда готовы root или Shizuku, если обновление Play снова включило проверку.</string>
+    <string name="settings_verifier_dev_options">Для разработчиков</string>
+    <string name="settings_verifier_dev_options_desc">Открыть официальный пункт Android для разрешения приложений от неподтверждённых разработчиков (перезагрузка + ожидание 24 ч).</string>
+    <string name="root_verifier_drift_note">Проверка снова включилась, вероятно после обновления Google Play или системы.</string>
+    <string name="root_verifier_placeholder_note">Сторонняя заглушка занимает пакет com.google.android.verifier. Orion не включает и не управляет заглушками.</string>
+    <string name="root_verifier_diag_title">Состояние защиты</string>
+    <string name="root_verifier_diag_pkg">Приложение проверки</string>
+    <string name="root_verifier_diag_overlay">Оверлей</string>
+    <string name="root_verifier_diag_users">Профили</string>
+    <string name="root_verifier_diag_samsung_blocker">Обнаружена Автоблокировка Samsung. Отключите её в разделе Безопасность и конфиденциальность, если установки по USB или ADB блокируются.</string>
+    <string name="root_verifier_use_direct_install">Прямая установка</string>
+    <string name="root_verifier_direct_install_hint">Установки через ADB и Shizuku освобождены от проверки разработчика.</string>
+    <string name="root_verifier_val_active">Активно</string>
+    <string name="root_verifier_val_off">Выкл.</string>
+    <string name="root_verifier_val_absent">Нет</string>
+    <string name="root_verifier_val_placeholder">Заглушка</string>
+    <string name="root_verifier_val_data">Play / данные</string>
+    <string name="root_verifier_val_system">Система</string>
 </resources>

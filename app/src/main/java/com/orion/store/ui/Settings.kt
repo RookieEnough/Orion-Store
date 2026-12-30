@@ -896,9 +896,13 @@ fun SettingsScreen(vm: MainViewModel) {
                             SRow(if (vs == com.orion.store.platform.Verifier.State.ACTIVE) Sym.GppBad else Sym.GppGood, stringResource(R.string.settings_developer_verification), when (vs) {
                                 com.orion.store.platform.Verifier.State.ACTIVE -> stringResource(R.string.settings_verifier_on_turn_it_off)
                                 com.orion.store.platform.Verifier.State.OFF -> stringResource(R.string.settings_verifier_off_sideloading_is_protected)
+                                com.orion.store.platform.Verifier.State.PLACEHOLDER -> stringResource(R.string.settings_verifier_placeholder)
                                 else -> stringResource(R.string.settings_verifier_not_on_this_phone)
                             }, onClick = { vm.haptic(H.LIGHT); vm.openVerifier() }) { Chevron() }
                             Toggle(Sym.Shield, stringResource(R.string.settings_protection_shield), stringResource(R.string.settings_protection_shield_desc), s.verifierBadge) { vm.set { it.copy(verifierBadge = !it.verifierBadge) } }
+                            Toggle(Sym.Timer, stringResource(R.string.settings_verifier_allow_timeout), stringResource(R.string.settings_verifier_allow_timeout_desc), s.verifierAllowOnTimeout) { vm.set { it.copy(verifierAllowOnTimeout = !it.verifierAllowOnTimeout) } }
+                            Toggle(Sym.Sync, stringResource(R.string.settings_verifier_auto_reprotect), stringResource(R.string.settings_verifier_auto_reprotect_desc), s.verifierAutoReprotect) { vm.set { it.copy(verifierAutoReprotect = !it.verifierAutoReprotect) } }
+                            SRow(Sym.Tune, stringResource(R.string.settings_verifier_dev_options), stringResource(R.string.settings_verifier_dev_options_desc), onClick = { vm.haptic(H.LIGHT); vm.openDeveloperOptions() }) { Chevron() }
                         }
                         Section(stringResource(R.string.settings_recovery)) {
                             SRow(Sym.Sync, stringResource(R.string.settings_force_rescan_packages), stringResource(R.string.settings_reload_every_installed_app_list), onClick = { vm.reload(); vm.scheduleInstalledSync(); vm.close(Overlay.SETTINGS) })

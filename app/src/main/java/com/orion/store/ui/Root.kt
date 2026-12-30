@@ -1141,6 +1141,8 @@ private fun VerifierDialog(vm: MainViewModel) {
     val cs = MaterialTheme.colorScheme
     val step = vm.verifierStep; val revert = vm.verifierReverting
     val working = step == "working"; val safe = step == "protected"; val failed = step == "failed"; val setup = step == "setup"
+    val isPlaceholder = vm.verifierState == com.orion.store.platform.Verifier.State.PLACEHOLDER
+    val report = vm.verifierReport
     AlertDialog({ if (!working) vm.finishVerifier() },
         properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false),
         icon = {
@@ -1154,18 +1156,89 @@ private fun VerifierDialog(vm: MainViewModel) {
         },
         title = {
             Text(when {
-                working -> if (revert) stringResource(R.string.root_verifier_reverting) else stringResource(R.string.root_verifier_securing); safe -> stringResource(R.string.root_verifier_protected); failed -> if (revert) stringResource(R.string.root_verifier_couldnt_revert) else stringResource(R.string.root_verifier_couldnt_secure)
-                setup -> stringResource(R.string.root_verifier_one_quick_setup_first); else -> stringResource(R.string.root_verifier_protect_sideloading)
+                working -> if (revert) stringResource(R.string.root_verifier_reverting) else stringResource(R.string.root_verifier_securing)
+                safe -> stringResource(R.string.root_verifier_protected)
+                failed -> if (revert) stringResource(R.string.root_verifier_couldnt_revert) else stringResource(R.string.root_verifier_couldnt_secure)
+                setup -> stringResource(R.string.root_verifier_one_quick_setup_first)
+                else -> stringResource(R.string.root_verifier_protect_sideloading)
             }, style = MaterialTheme.typography.headlineSmallEmphasized)
         },
         text = {
-            Text(when {
-                working -> if (revert) stringResource(R.string.root_verifier_switching_back_on) else stringResource(R.string.root_verifier_switching_off)
-                safe -> stringResource(R.string.root_verifier_safe_body)
-                failed -> vm.verifierError
-                setup -> stringResource(R.string.root_verifier_setup_body)
-                else -> stringResource(R.string.root_verifier_intro_body)
-            })
+            Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(when {
+                    working -> if (revert) stringResource(R.string.root_verifier_switching_back_on) else stringResource(R.string.root_verifier_switching_off)
+                    safe && isPlaceholder -> stringResource(R.string.root_verifier_placeholder_note)
+                    safe -> stringResource(R.string.root_verifier_safe_body)
+                    failed -> vm.verifierError
+                    setup -> stringResource(R.string.root_verifier_setup_body)
+                    else -> stringResource(R.string.root_verifier_intro_body)
+                })
+                if (!working && vm.verifierDriftAlert) {
+                    Surface(shape = RoundedCornerShape(14.dp), color = cs.errorContainer, contentColor = cs.onErrorContainer) {
+                        Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Sym.WarningAmber, null, Modifier.size(18.dp))
+                            Text(stringResource(R.string.root_verifier_drift_note), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                if (!working && report != null) {
+                    Surface(shape = RoundedCornerShape(16.dp), color = cs.surfaceContainerHigh) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(stringResource(R.string.root_verifier_diag_title), style = MaterialTheme.typography.labelLargeEmphasized, color = cs.primary)
+                            val pkgVal = when (report.state) {
+                                com.orion.store.platform.Verifier.State.ACTIVE -> stringResource(R.string.root_verifier_val_active)
+                                com.orion.store.platform.Verifier.State.OFF -> stringResource(R.string.root_verifier_val_off)
+                                com.orion.store.platform.Verifier.State.PLACEHOLDER -> stringResource(R.string.root_verifier_val_placeholder)
+                                com.orion.store.platform.Verifier.State.ABSENT -> stringResource(R.string.root_verifier_val_absent)
+                            }
+                            val homeVal = when (report.home) {
+                                com.orion.store.platform.Verifier.Home.DATA -> " · ${stringResource(R.string.root_verifier_val_data)}"
+                                com.orion.store.platform.Verifier.Home.SYSTEM -> " · ${stringResource(R.string.root_verifier_val_system)}"
+                                com.orion.store.platform.Verifier.Home.NONE -> ""
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(stringResource(R.string.root_verifier_diag_pkg), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                Text("$pkgVal$homeVal", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = if (report.state == com.orion.store.platform.Verifier.State.ACTIVE) cs.error else cs.primary)
+                            }
+                            if (report.overlayHome != com.orion.store.platform.Verifier.Home.NONE) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(stringResource(R.string.root_verifier_diag_overlay), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                    Text(stringResource(if (report.overlayEnabled) R.string.root_verifier_val_active else R.string.root_verifier_val_off),
+                                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = if (report.overlayEnabled) cs.error else cs.primary)
+                                }
+                            }
+                            if (report.users.size > 1) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(stringResource(R.string.root_verifier_diag_users), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                    Text(report.users.joinToString(", "), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            report.globals.forEach { g ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(g.key, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(g.value, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = if (g.ok) cs.primary else cs.onSurfaceVariant)
+                                }
+                            }
+                            if (report.samsungAutoBlocker) {
+                                Text(stringResource(R.string.root_verifier_diag_samsung_blocker), style = MaterialTheme.typography.bodySmall, color = cs.tertiary, modifier = Modifier.padding(top = 4.dp))
+                            }
+                        }
+                    }
+                }
+                if (!working && !safe && !setup) {
+                    Text(stringResource(R.string.root_verifier_direct_install_hint), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilledTonalButton({ vm.setupForVerifier() }, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                            Icon(Sym.Speed, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.root_verifier_use_direct_install), maxLines = 1)
+                        }
+                        FilledTonalButton({ vm.openDeveloperOptions() }, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                            Icon(Sym.Tune, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.settings_verifier_dev_options), maxLines = 1)
+                        }
+                    }
+                }
+            }
         },
         confirmButton = {
             when {
@@ -1179,6 +1252,7 @@ private fun VerifierDialog(vm: MainViewModel) {
         dismissButton = {
             when {
                 working -> {}
+                safe && isPlaceholder -> TextButton({ vm.finishVerifier() }) { Text(stringResource(R.string.xtra_close)) }
                 safe -> TextButton({ vm.revertVerifier() }) { Text(stringResource(R.string.root_revert)) }
                 else -> TextButton({ vm.finishVerifier() }) { Text(if (failed || setup) stringResource(R.string.xtra_close) else stringResource(R.string.root_not_now)) }
             }

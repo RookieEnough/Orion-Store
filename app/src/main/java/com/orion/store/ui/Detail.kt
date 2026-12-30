@@ -106,6 +106,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
     val isMagisk = app.id.startsWith("magisk:")
     val isExternalCatalog = isRelay || isMagisk
     val resolving = vm.resolvingExternalId == app.id
+    val resolvingMeta = !isExternalCatalog && app.availableVersions.isEmpty() && vm.resolvingVersionId == app.id
     val activeStream = s.streamFor(app)
     val heldByOther = remember(app.id, app.packageName, s.installedVersions, s.resolvedPackageNames, d.apps, d.importedApps) { !isExternalCatalog && packageHeldByAnotherEntry(app, s, vm.allApps()) }
     val local = s.installedVersions[app.id]
@@ -419,6 +420,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                             val resolved = resolveTargetVariant(app, activeStream, build?.variantKey, s, devArch, devAbis)
                             val offerOpt = resolved.option ?: preferredVersionOption(app, activeStream)
                             val (icon, label) = when {
+                                resolvingMeta -> Sym.Download to stringResource(R.string.common_loading)
                                 unavailable -> Sym.Block to stringResource(R.string.detail_currently_unavailable)
                                 fallback -> Sym.Code to stringResource(R.string.detail_view_on_github)
                                 external -> Sym.OpenInNew to stringResource(R.string.detail_get_from_source)
@@ -432,7 +434,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                                 app.platform == Platform.PC -> Sym.DesktopWindows to stringResource(R.string.detail_get_on_pc)
                                 else -> Sym.Download to stringResource(R.string.detail_download)
                             }
-                            Main(icon, if (installing) stringResource(R.string.detail_installing) else label, enabled = !installing && !fallback && !unavailable, busy = installing) { action() }
+                            Main(icon, if (installing) stringResource(R.string.detail_installing) else label, enabled = !installing && !fallback && !unavailable && !resolvingMeta, busy = installing || resolvingMeta) { action() }
                             if (needsUpdate && !installing && !fallback && !unavailable && isUpdateIgnored(app, s, System.currentTimeMillis()))
                                 Side(Sym.Notifications, stringResource(R.string.detail_stop_ignoring_this_update)) { vm.set { it.copy(ignoredUpdates = it.ignoredUpdates - app.id) }; vm.haptic(H.SUCCESS); vm.toast(updatesReturnMsg) }
                             else if (needsUpdate && !installing && !fallback && !unavailable) Box {
@@ -560,7 +562,6 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                             Text(label, style = MaterialTheme.typography.labelMedium, color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     val divider = @Composable { VerticalDivider(Modifier.padding(vertical = 8.dp), color = cs.outlineVariant) }
-                    val resolvingMeta = !isExternalCatalog && app.availableVersions.isEmpty() && vm.resolvingVersionId == app.id
                     val rawVer = (shown?.displayVersion() ?: app.latestVersion.takeIf { !it.equals("Latest", ignoreCase = true) && it.isNotBlank() } ?: app.version).removePrefix("v")
                     // Tier 0 bakes version and size at build time and tier 3 is the live truth, so while the
                     // fetch is in flight the value is withheld rather than shown and swapped a second later.

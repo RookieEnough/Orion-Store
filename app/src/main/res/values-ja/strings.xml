@@ -2197,12 +2197,12 @@
     <string name="root_uninstall_many_body">%1$s。端末上のデータも削除されます。</string>
     <string name="root_verifier_couldnt_revert">元に戻せませんでした</string>
     <string name="root_verifier_couldnt_secure">保護できませんでした</string>
-    <string name="root_verifier_intro_body">Android が開発者確認をオンにしました。サイドロードしたアプリが遅くなったりブロックされたりする場合があります。Orion が代わりにオフにできます。上部のシールドからいつでも元に戻せます。</string>
+    <string name="root_verifier_intro_body">Android が開発者検証を有効にしました。サイドロードが遅くなったりブロックされたりすることがあります。保護すると、一般的なパッケージ検証、ADB インストール検証、Play プロテクトの APK アップロード確認もオフになります。上部のシールドからいつでも元に戻せます。</string>
     <string name="root_verifier_one_quick_setup_first">まず簡単な設定が1つ必要です</string>
     <string name="root_verifier_protect_sideloading">サイドロードを保護</string>
     <string name="root_verifier_protected">保護済み</string>
     <string name="root_verifier_reverting">元に戻しています</string>
-    <string name="root_verifier_safe_body">開発者確認はオフで、サイドロードしたアプリは自由にインストールできます。気が変わりましたか？「元に戻す」で元の状態に戻ります。</string>
+    <string name="root_verifier_safe_body">開発者検証、一般的なパッケージ検証、ADB インストール確認、APK アップロード確認がオフになり、サイドロードを自由に行えます。元に戻す場合は「復元」ですべての以前の設定に戻せます。</string>
     <string name="root_verifier_securing">保護しています</string>
     <string name="root_verifier_setup_body">変更を実行するには、root、Shizuku、内蔵のワイヤレスデバッグのいずれかが必要です。ワイヤレスデバッグを一度設定すれば、このポップアップが戻ってきて完了させます。</string>
     <string name="root_verifier_switching_back_on">開発者確認を再びオンにしています。</string>
@@ -2520,6 +2520,10 @@
     <string name="magisk_api_level">API %1$d</string>
     <string name="magisk_could_not_load">Magisk ストアを読み込めませんでした</string>
     <string name="magisk_dir_not_found">モジュールフォルダが見つかりません</string>
+    <string name="magisk_flash_confirm_body">root モジュールはデバイスへの完全なアクセス権を持ちます。信頼できるソースの場合のみ続行してください。</string>
+    <string name="magisk_flash_confirm_module">モジュール: %1$s
+ID: %2$s
+バージョン: %3$s</string>
     <string name="magisk_flash_failed">モジュールのフラッシュに失敗しました（%1$d）</string>
     <string name="magisk_flash_installed">モジュールを導入しました。再起動すると有効になります。</string>
     <string name="magisk_handpicked_subtitle">厳選 Magisk モジュール</string>
@@ -2529,6 +2533,8 @@
     <string name="magisk_no_favorites">Magisk ストアにお気に入りはありません</string>
     <string name="magisk_no_favorites_body">モジュールのハートアイコンか ⋮ メニューから登録できます。</string>
     <string name="magisk_no_matched">一致するモジュールがありません</string>
+    <string name="magisk_not_a_module_body">%1$s 用にダウンロードされた ZIP には有効な module.prop が含まれていないため、フラッシュできません。デバイスは変更されていません。</string>
+    <string name="magisk_not_a_module_title">root モジュールではありません</string>
     <string name="magisk_root_flash_ready">Root フラッシュ対応</string>
     <string name="magisk_sort_modules">モジュールを並び替え</string>
     <string name="magisk_sort_verified">認証済み優先</string>
@@ -2980,8 +2986,6 @@
     <string name="guide_auto_clean_cache_desc">Shizukuまたはrootでアプリページを開いた瞬間にキャッシュを自動削除するか、進捗オーバーレイ付きのユーザー補助機能で端末全体を一括クリーンできます。</string>
     <string name="vm_downgrade_title">%1$s はインストール済みのビルドより古いバージョンです</string>
     <string name="vm_downgrade_body">ダウンロードした APK のバージョンコード %1$d は、端末にインストールされているバージョン %2$d より古いです。ダウングレードするには、先に既存のアプリをアンインストールする必要があります。</string>
-    <string name="ai_provider_note_aimlapi">複数のラボのチャットモデルを1つのキーで</string>
-    <string name="ai_provider_note_worldrouter">Claude、DeepSeek、GLM などを1つのキーで</string>
     <string name="apptracker_missing_package_name">このアプリには有効なパッケージ名がないため、変更できません。</string>
     <string name="apptracker_restore_blocked_shizuku">Android により Shizuku 経由での %1$s の復元がブロックされました。システム設定から再有効化するか、Root モードを使用してください。</string>
     <string name="detail_other_sources">その他のソース</string>
@@ -3020,6 +3024,9 @@
     <string name="settings_replay_dock_coach_desc">切り替えが行われるまで画面を暗くしてドックを指し示します。</string>
     <string name="vm_other_package_title">%1$s は別のアプリとしてインストールされます</string>
     <string name="vm_other_package_body">ダウンロードした APK は %1$s ですが、インストール済みアプリは %2$s です。Android では別アプリとして扱われるため、現在のアプリを置き換えずに並んでインストールされます。</string>
+    <string name="vm_other_microg_title">%1$s には別の MicroG が必要です</string>
+    <string name="vm_other_microg_new_body">このビルドは未インストールの MicroG 8.0 以降でサインインします。8.0 は別アプリのため古い MicroG では動作しません。これがないと Google アカウントにサインインできません。</string>
+    <string name="vm_other_microg_old_body">このビルドは未インストールの MicroG 7.6.2 以前でサインインします。MicroG 8.0 以降は別アプリのため動作しません。「MicroG をインストール」は GitHub で 7.6.2 を開きます。両方インストールしておくことができます。</string>
     <string name="wrapped_title">Orion Wrapped</string>
     <string name="wrapped_month_recap">%1$s のリキャップ</string>
     <string name="wrapped_kicker">%1$s</string>
@@ -3202,4 +3209,27 @@
     <string name="detail_open_source_repo">ソースリポジトリを開く</string>
     <string name="settings_detail_back_arrow">アプリ画面の戻る矢印</string>
     <string name="settings_detail_back_arrow_desc">アプリ詳細画面の上部バーに戻る矢印を表示します</string>
+    <string name="magisk_flash_confirm_title">%1$s をフラッシュしますか？</string>
+    <string name="settings_verifier_placeholder">プレースホルダーを検出しました。サイドロードは保護されています。</string>
+    <string name="settings_verifier_allow_timeout">検証タイムアウト時に許可</string>
+    <string name="settings_verifier_allow_timeout_desc">保護時に verifier_default_response=1 を設定し、検証がタイムアウトしてもインストールを許可します。</string>
+    <string name="settings_verifier_auto_reprotect">自動で再保護</string>
+    <string name="settings_verifier_auto_reprotect_desc">root または Shizuku が利用可能で、Play の更新で検証が再有効化されたときに自動で保護を再適用します。</string>
+    <string name="settings_verifier_dev_options">開発者向けオプション</string>
+    <string name="settings_verifier_dev_options_desc">未確認の開発者のアプリを許可する Android 公式設定を開きます (再起動と 24 時間待機が必要)。</string>
+    <string name="root_verifier_drift_note">Google Play またはシステムの更新により、検証が再び有効になった可能性があります。</string>
+    <string name="root_verifier_placeholder_note">Google 以外のプレースホルダーパッケージが com.google.android.verifier を占有しています。Orion はプレースホルダーを同梱・管理しません。</string>
+    <string name="root_verifier_diag_title">保護状態</string>
+    <string name="root_verifier_diag_pkg">検証アプリ</string>
+    <string name="root_verifier_diag_overlay">オーバーレイ</string>
+    <string name="root_verifier_diag_users">プロファイル</string>
+    <string name="root_verifier_diag_samsung_blocker">Samsung 自動ブロッカーを検出しました。USB や ADB インストールがブロックされる場合はセキュリティとプライバシーからオフにしてください。</string>
+    <string name="root_verifier_use_direct_install">ダイレクトインストールを使う</string>
+    <string name="root_verifier_direct_install_hint">ADB および Shizuku によるインストールは開発者検証の対象外です。</string>
+    <string name="root_verifier_val_active">有効</string>
+    <string name="root_verifier_val_off">オフ</string>
+    <string name="root_verifier_val_absent">なし</string>
+    <string name="root_verifier_val_placeholder">プレースホルダー</string>
+    <string name="root_verifier_val_data">Play / データ</string>
+    <string name="root_verifier_val_system">システム</string>
 </resources>

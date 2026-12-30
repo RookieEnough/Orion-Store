@@ -1656,8 +1656,6 @@
     <string name="ai_pick_on_device_model">Choisissez un modèle intégré dans les paramètres IA.</string>
     <string name="ai_progress_background">%1$d%% · continue en arrière-plan</string>
     <string name="ai_provider">Fournisseur</string>
-    <string name="ai_provider_note_aimlapi">Des modèles de chat issus de nombreux laboratoires, une seule clé</string>
-    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM et plus, une seule clé</string>
     <string name="ai_provider_note_claude">Modèles Claude</string>
     <string name="ai_provider_note_custom">N’importe quel serveur compatible OpenAI</string>
     <string name="ai_provider_note_deepseek">Petit prix</string>
@@ -2202,12 +2200,12 @@
     <string name="root_uninstall_many_body">%1$s. Leurs données sur ce téléphone sont supprimées aussi.</string>
     <string name="root_verifier_couldnt_revert">Impossible de rétablir</string>
     <string name="root_verifier_couldnt_secure">Impossible de sécuriser</string>
-    <string name="root_verifier_intro_body">Android a activé la vérification des développeurs, qui peut ralentir ou bloquer les applications installées hors boutique. Orion peut la désactiver pour vous, et l’annuler à tout moment depuis le bouclier en haut.</string>
+    <string name="root_verifier_intro_body">Android a activé la vérification des développeurs, ce qui peut ralentir ou bloquer les applis externes. Cette protection désactive aussi la vérification générale des paquets, la vérification des installations ADB et l\'envoi d\'APK à Play Protect. Vous pouvez tout annuler à tout moment depuis le bouclier en haut.</string>
     <string name="root_verifier_one_quick_setup_first">D’abord une configuration rapide</string>
     <string name="root_verifier_protect_sideloading">Protéger le sideloading</string>
     <string name="root_verifier_protected">Protégé</string>
     <string name="root_verifier_reverting">Rétablissement</string>
-    <string name="root_verifier_safe_body">La vérification des développeurs est désactivée et les applications installées hors boutique s’installent librement. Vous avez changé d’avis ? Rétablir remet tout comme avant.</string>
+    <string name="root_verifier_safe_body">La vérification des développeurs, la vérification générale des paquets, les contrôles ADB et l\'envoi d\'APK sont désactivés afin d\'installer les applis externes librement. Vous avez changé d\'avis ? Rétablir restaure tous les réglages précédents.</string>
     <string name="root_verifier_securing">Sécurisation</string>
     <string name="root_verifier_setup_body">Orion a besoin d’un moyen d’appliquer le changement : le root, Shizuku, ou son débogage sans fil intégré. Configurez le débogage sans fil une fois et cette fenêtre reviendra pour terminer.</string>
     <string name="root_verifier_switching_back_on">Réactivation de la vérification des développeurs.</string>
@@ -2525,6 +2523,10 @@
     <string name="magisk_api_level">API %1$d</string>
     <string name="magisk_could_not_load">Impossible de charger Magisk Store</string>
     <string name="magisk_dir_not_found">Dossier du module introuvable</string>
+    <string name="magisk_flash_confirm_body">Les modules root disposent d\'un accès complet à votre appareil. Continuez uniquement si vous faites confiance à la source.</string>
+    <string name="magisk_flash_confirm_module">Module : %1$s
+ID : %2$s
+Version : %3$s</string>
     <string name="magisk_flash_failed">Échec du flash du module (%1$d)</string>
     <string name="magisk_flash_installed">Module installé. Redémarrez pour appliquer les changements.</string>
     <string name="magisk_handpicked_subtitle">Modules Magisk sélectionnés</string>
@@ -2534,6 +2536,8 @@
     <string name="magisk_no_favorites">Aucun favori dans Magisk Store</string>
     <string name="magisk_no_favorites_body">Touchez le cœur sur un module ou passez par le menu ⋮ pour l\'ajouter.</string>
     <string name="magisk_no_matched">Aucun module correspondant</string>
+    <string name="magisk_not_a_module_body">Le ZIP téléchargé pour %1$s ne contient pas de fichier module.prop valide et ne peut pas être flashé. Rien n\'a été modifié sur votre appareil.</string>
+    <string name="magisk_not_a_module_title">Ce n\'est pas un module root</string>
     <string name="magisk_root_flash_ready">Flash root prêt</string>
     <string name="magisk_sort_modules">Trier les modules</string>
     <string name="magisk_sort_verified">Vérifiés d\'abord</string>
@@ -3020,6 +3024,9 @@
     <string name="settings_replay_dock_coach_desc">Assombrit l\'écran et indique le dock jusqu\'à ce qu\'un changement soit effectué.</string>
     <string name="vm_other_package_title">%1$s serait installé en tant que deuxième application</string>
     <string name="vm_other_package_body">L\'APK téléchargé est %1$s, mais l\'application installée est %2$s. Android les considère comme deux applications distinctes ; celle-ci s\'installera à côté de votre application actuelle sans la remplacer.</string>
+    <string name="vm_other_microg_title">%1$s nécessite un autre MicroG</string>
+    <string name="vm_other_microg_new_body">Cette version se connecte via MicroG 8.0 ou plus récent, qui n\'est pas installé. La version 8.0 est une application distincte : un ancien MicroG ne fonctionne pas. Sans elle, la connexion à votre compte Google ne fonctionnera pas.</string>
+    <string name="vm_other_microg_old_body">Cette version utilise encore MicroG 7.6.2 ou plus ancien, qui n\'est pas installé. MicroG 8.0 et plus récent est une application distincte incompatible. Installer MicroG ouvre la version 7.6.2 sur GitHub. Vous pouvez garder les deux installés.</string>
     <string name="wrapped_title">Orion Wrapped</string>
     <string name="wrapped_month_recap">Récap de %1$s</string>
     <string name="wrapped_kicker">%1$s</string>
@@ -3202,4 +3209,27 @@
     <string name="detail_open_source_repo">Ouvrir le dépôt source</string>
     <string name="settings_detail_back_arrow">Flèche de retour sur les pages d\'applis</string>
     <string name="settings_detail_back_arrow_desc">Affiche une flèche de retour dans la barre supérieure des fiches d\'applis</string>
+    <string name="magisk_flash_confirm_title">Flasher %1$s ?</string>
+    <string name="settings_verifier_placeholder">Paquet fictif détecté. Le sideloading est protégé.</string>
+    <string name="settings_verifier_allow_timeout">Autoriser en cas de délai dépassé</string>
+    <string name="settings_verifier_allow_timeout_desc">Définit verifier_default_response=1 lors de la protection afin d\'autoriser les installations si la vérification expire.</string>
+    <string name="settings_verifier_auto_reprotect">Réactivation auto de la protection</string>
+    <string name="settings_verifier_auto_reprotect_desc">Réapplique la protection discrètement lorsque root ou Shizuku est prêt et qu\'une mise à jour Play réactive la vérification.</string>
+    <string name="settings_verifier_dev_options">Options pour les développeurs</string>
+    <string name="settings_verifier_dev_options_desc">Ouvre le paramètre officiel d\'Android pour autoriser les applis de développeurs non vérifiés (redémarrage + 24 h d\'attente).</string>
+    <string name="root_verifier_drift_note">La vérification a été réactivée, probablement après une mise à jour de Google Play ou du système.</string>
+    <string name="root_verifier_placeholder_note">Un paquet fictif non Google occupe com.google.android.verifier. Orion n\'intègre ni ne gère de paquet fictif.</string>
+    <string name="root_verifier_diag_title">État de la protection</string>
+    <string name="root_verifier_diag_pkg">Appli de vérification</string>
+    <string name="root_verifier_diag_overlay">Superposition</string>
+    <string name="root_verifier_diag_users">Profils</string>
+    <string name="root_verifier_diag_samsung_blocker">Bloqueur auto Samsung détecté. Désactivez-le dans Sécurité et confidentialité si les installations USB ou ADB sont bloquées.</string>
+    <string name="root_verifier_use_direct_install">Utiliser l\'installation directe</string>
+    <string name="root_verifier_direct_install_hint">Les installations via ADB et Shizuku sont exemptées de la vérification des développeurs.</string>
+    <string name="root_verifier_val_active">Actif</string>
+    <string name="root_verifier_val_off">Désactivé</string>
+    <string name="root_verifier_val_absent">Absent</string>
+    <string name="root_verifier_val_placeholder">Fictif</string>
+    <string name="root_verifier_val_data">Play / données</string>
+    <string name="root_verifier_val_system">Système</string>
 </resources>

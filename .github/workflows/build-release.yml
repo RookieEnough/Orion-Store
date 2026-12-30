@@ -62,10 +62,10 @@ jobs:
           keyPassword=$KEY_PASSWORD
           EOF
 
-      - name: Build release APK
+      - name: Run unit tests and build release APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease --no-daemon
+          ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
 
       - name: Check release APK
         run: |

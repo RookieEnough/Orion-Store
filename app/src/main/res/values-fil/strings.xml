@@ -2197,12 +2197,12 @@
     <string name="root_uninstall_many_body">%1$s. Aalisin din ang data nila sa phone na ito.</string>
     <string name="root_verifier_couldnt_revert">Hindi maibalik</string>
     <string name="root_verifier_couldnt_secure">Hindi mai-secure</string>
-    <string name="root_verifier_intro_body">Binuksan ng Android ang developer verification, na kayang magpabagal o humarang sa mga na-sideload na app. Kayang patayin ito ni Orion para sa iyo, at i-undo anumang oras mula sa kalasag sa itaas.</string>
+    <string name="root_verifier_intro_body">Binuksan ng Android ang developer verification, na maaaring magpabagal o humarang sa mga sideloaded na app. Pinapatay din ng proteksyong ito ang pangkalahatang package verification, ADB install verification, at Play Protect APK upload checks. Maaari mo itong ibalik anumang oras mula sa shield sa itaas.</string>
     <string name="root_verifier_one_quick_setup_first">Isang mabilis na setup muna</string>
     <string name="root_verifier_protect_sideloading">Protektahan ang sideloading</string>
     <string name="root_verifier_protected">Protektado na</string>
     <string name="root_verifier_reverting">Ibinabalik</string>
-    <string name="root_verifier_safe_body">Naka-off ang developer verification at malayang nag-i-install ang mga na-sideload na app. Nagbago ang isip mo? Ibinabalik ng Ibalik ang lahat sa dati.</string>
+    <string name="root_verifier_safe_body">Naka-off ang developer verification, pangkalahatang package verification, ADB install checks, at APK upload checks para malayang ma-install ang mga sideloaded na app. Nagbago ang isip? Ibabalik ng Revert ang lahat ng dating setting.</string>
     <string name="root_verifier_securing">Sine-secure</string>
     <string name="root_verifier_setup_body">Kailangan ni Orion ng paraan para patakbuhin ang pagbabago: root, Shizuku, o ang built-in wireless debugging nito. I-set up ang wireless debugging nang isang beses at babalik ang popup na ito para tapusin ito.</string>
     <string name="root_verifier_switching_back_on">Binubuksan ulit ang developer verification.</string>
@@ -2520,6 +2520,10 @@
     <string name="magisk_api_level">API %1$d</string>
     <string name="magisk_could_not_load">Hindi ma-load ang Magisk Store</string>
     <string name="magisk_dir_not_found">Hindi mahanap ang folder ng module</string>
+    <string name="magisk_flash_confirm_body">May buong access sa iyong device ang mga root module. Magpatuloy lang kung pinagkakatiwalaan mo ang pinagmulan nito.</string>
+    <string name="magisk_flash_confirm_module">Module: %1$s
+ID: %2$s
+Bersyon: %3$s</string>
     <string name="magisk_flash_failed">Nabigo ang pag-flash ng module (%1$d)</string>
     <string name="magisk_flash_installed">Na-install na ang module. I-reboot ang phone para gumana.</string>
     <string name="magisk_handpicked_subtitle">Mga piling Magisk module</string>
@@ -2529,6 +2533,8 @@
     <string name="magisk_no_favorites">Walang paborito sa Magisk Store</string>
     <string name="magisk_no_favorites_body">I-tap ang puso sa kahit anong module o gamitin ang ⋮ menu para ilagay sa wishlist.</string>
     <string name="magisk_no_matched">Walang tugmang Magisk module</string>
+    <string name="magisk_not_a_module_body">Walang valid na module.prop file ang na-download na ZIP para sa %1$s kaya hindi ito ma-flash. Walang binago sa iyong device.</string>
+    <string name="magisk_not_a_module_title">Hindi root module</string>
     <string name="magisk_root_flash_ready">Handa ang root flash</string>
     <string name="magisk_sort_modules">Ayusin ang Magisk modules</string>
     <string name="magisk_sort_verified">Mga verified muna</string>
@@ -2980,8 +2986,6 @@
     <string name="guide_auto_clean_cache_desc">Awtomatikong linisin ang cache ng app pagkabukas ng page nito gamit ang Shizuku o root, o magpatakbo ng accessibility cleaning sa buong device na may live na progress overlay.</string>
     <string name="vm_downgrade_title">Mas luma ang %1$s kaysa sa naka-install na build</string>
     <string name="vm_downgrade_body">Ang na-download na APK na may version code na %1$d ay mas luma kaysa sa bersyong nasa telepono mo na %2$d. Hinaharang ng Android ang downgrade maliban na lang kung i-uninstall mo muna ang kasalukuyang app.</string>
-    <string name="ai_provider_note_aimlapi">Mga chat model mula sa maraming lab, isang key lang</string>
-    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM at iba pa, isang key lang</string>
     <string name="apptracker_missing_package_name">Walang wastong pangalan ng package ang app na ito kaya hindi ito mababago.</string>
     <string name="apptracker_restore_blocked_shizuku">Pinigilan ng Android ang pag-restore ng %1$s gamit ang Shizuku. I-enable ito ulit sa Mga Setting ng system o gumamit ng Root mode.</string>
     <string name="detail_other_sources">Iba pang pinagmulan</string>
@@ -3020,6 +3024,9 @@
     <string name="settings_replay_dock_coach_desc">Padilimin ang screen at ituro ang dock hanggang sa makalipat.</string>
     <string name="vm_other_package_title">Mai-install ang %1$s bilang pangalawang app</string>
     <string name="vm_other_package_body">Ang na-download na APK ay %1$s, pero ang naka-install na app ay %2$s. Itinuturing ito ng Android na dalawang magkaibang app, kaya mai-install ito sa tabi ng kasalukuyan mong app sa halip na palitan ito.</string>
+    <string name="vm_other_microg_title">Kailangan ng %1$s ng ibang MicroG</string>
+    <string name="vm_other_microg_new_body">Gumagamit ang build na ito ng MicroG 8.0 o mas bago, na hindi naka-install. Hiwalay na app ang bersyon 8.0 kaya hindi gagana ang lumang MicroG. Kung wala ito, hindi gagana ang pag-sign in sa Google Account.</string>
+    <string name="vm_other_microg_old_body">Gumagamit pa rin ang build na ito ng MicroG 7.6.2 o mas luma, na hindi naka-install. Hiwalay na app ang MicroG 8.0 at mas bago at hindi gagana rito. Bubuksan ng Install MicroG ang bersyon 7.6.2 sa GitHub. Puwede mong panatilihing naka-install ang pareho.</string>
     <string name="wrapped_title">Orion Wrapped</string>
     <string name="wrapped_month_recap">Recap ng %1$s</string>
     <string name="wrapped_kicker">%1$s</string>
@@ -3202,4 +3209,27 @@
     <string name="detail_open_source_repo">Buksan ang source repository</string>
     <string name="settings_detail_back_arrow">Back arrow sa pahina ng app</string>
     <string name="settings_detail_back_arrow_desc">Ipakita ang back arrow sa itaas na bar ng mga detalye ng app</string>
+    <string name="magisk_flash_confirm_title">I-flash ang %1$s?</string>
+    <string name="settings_verifier_placeholder">May nakitang placeholder. Protektado ang sideloading.</string>
+    <string name="settings_verifier_allow_timeout">Payagan kapag nag-timeout ang verification</string>
+    <string name="settings_verifier_allow_timeout_desc">Itinatakda ang verifier_default_response=1 kapag pinoprotektahan para payagan ang pag-install kung mag-timeout ang check.</string>
+    <string name="settings_verifier_auto_reprotect">Auto re-protect</string>
+    <string name="settings_verifier_auto_reprotect_desc">Tahimik na ibinabalik ang proteksyon kapag handa na ang root o Shizuku at binuksan muli ng update ng Play ang verification.</string>
+    <string name="settings_verifier_dev_options">Developer options</string>
+    <string name="settings_verifier_dev_options_desc">Buksan ang opisyal na daloy ng Android para sa pagpayag ng apps mula sa hindi beripikadong developer (restart + 24h na paghihintay).</string>
+    <string name="root_verifier_drift_note">Naibalik sa on ang verification, malamang pagkatapos ng update ng Google Play o ng system.</string>
+    <string name="root_verifier_placeholder_note">Isang hindi galing sa Google na placeholder package ang nasa com.google.android.verifier. Hindi nagba-bundle o namamahala ng placeholder ang Orion.</string>
+    <string name="root_verifier_diag_title">Status ng proteksyon</string>
+    <string name="root_verifier_diag_pkg">Verifier app</string>
+    <string name="root_verifier_diag_overlay">Overlay</string>
+    <string name="root_verifier_diag_users">Mga profile</string>
+    <string name="root_verifier_diag_samsung_blocker">Nakitang may Samsung Auto Blocker. I-off ito sa Security and privacy kung hinaharangan ang mga USB o ADB install.</string>
+    <string name="root_verifier_use_direct_install">Gamitin ang Direct Install</string>
+    <string name="root_verifier_direct_install_hint">Libre sa developer verification check ang mga install gamit ang ADB at Shizuku.</string>
+    <string name="root_verifier_val_active">Aktibo</string>
+    <string name="root_verifier_val_off">Naka-off</string>
+    <string name="root_verifier_val_absent">Wala</string>
+    <string name="root_verifier_val_placeholder">Placeholder</string>
+    <string name="root_verifier_val_data">Play / data</string>
+    <string name="root_verifier_val_system">System</string>
 </resources>

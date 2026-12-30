@@ -62,4 +62,31 @@ class CommunityBuildsLinkTest {
         // The page reads the stored app, so the result has to be applied as well
         assertEquals("13.4.6", vm.d.importedApps.single().version)
     }
+
+    @Test fun emptyCachedUpstreamResultDoesNotMarkMissingAppAsUpstreamResolved() {
+        val vm = MainViewModel(ApplicationProvider.getApplicationContext<Application>())
+        store.put("vm2", vm)
+        val path = "grininja/community-builds"
+        fun file(n: String) = Triple(n, "https://gitlab.invalid/x/$n", 1_000L)
+        val catalog = listOf(CatalogProcessor.Release("latest", "Morphe APKs", false, "2026-12-15T00:51:10Z", listOf(file("youtube-universal-morphe-v21.35.448.apk"))))
+        val (h1, h2) = OrionDataPlane.shardOf(path)
+        val repo = field<Any>(vm, "repo")
+        val epoch = field<Long>(repo, "bucketEpoch")
+        field<ConcurrentHashMap<String, Any>>(repo, "bucketCache")["$epoch|${Defaults.DATA_BASE}releases/$h1/$h2.json"] = mapOf(path to catalog)
+        // Simulate an earlier cached result for the shared repo that did not include Telegram (offline/non-routable domain)
+        val key = "gitlab:gitlab.invalid:$path"
+        field<ConcurrentHashMap<String, Any>>(vm, "upstreamRepoResults")[key] = emptyList<CatalogProcessor.Release>()
+        field<ConcurrentHashMap<String, Any>>(vm, "upstreamRepoChecked")[key] = System.currentTimeMillis()
+
+        val telegram = AppItem(id = "telegram-revanced", name = "Telegram Morphe", packageName = "org.telegram.messenger", repoUrl = "https://gitlab.invalid/Grininja/community-builds",
+            gitlabRepo = "Grininja/community-builds", gitlabDomain = "gitlab.invalid", releaseKeyword = "telegram")
+        vm.upd { it.copy(importedApps = listOf(telegram)) }
+
+        val url = CoroutineScope(Dispatchers.Main).async { vm.ensureReleaseUrl(telegram) }
+        val end = System.currentTimeMillis() + 15_000
+        while (!url.isCompleted && System.currentTimeMillis() < end) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(10) }
+
+        val resolved = field<MutableSet<String>>(vm, "libraryUpstreamResolved")
+        assertTrue("telegram-revanced must not be locked as upstream-resolved when no version was found", "telegram-revanced" !in resolved)
+    }
 }
