@@ -1665,8 +1665,6 @@
     <string name="ai_pick_on_device_model">Choisissez un modèle intégré dans les paramètres IA.</string>
     <string name="ai_progress_background">%1$d%% · continue en arrière-plan</string>
     <string name="ai_provider">Fournisseur</string>
-    <string name="ai_provider_note_aimlapi">Des modèles de chat issus de nombreux laboratoires, une seule clé</string>
-    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM et plus encore, une seule clé</string>
     <string name="ai_provider_note_claude">Modèles Claude</string>
     <string name="ai_provider_note_custom">N’importe quel serveur compatible OpenAI</string>
     <string name="ai_provider_note_deepseek">Petit prix</string>
@@ -2211,12 +2209,12 @@
     <string name="root_uninstall_many_body">%1$s. Leurs données sur ce téléphone sont supprimées aussi.</string>
     <string name="root_verifier_couldnt_revert">Impossible de rétablir</string>
     <string name="root_verifier_couldnt_secure">Impossible de sécuriser</string>
-    <string name="root_verifier_intro_body">Android a activé la vérification des développeurs, qui peut ralentir ou bloquer les applications installées hors boutique. Orion peut la désactiver pour vous, et l’annuler à tout moment depuis le bouclier en haut.</string>
+    <string name="root_verifier_intro_body">Android switched on developer verification, which can slow or block sideloaded apps. Securing also turns off general package verification, ADB install verification, and Play Protect APK upload checks. You can undo everything any time from the shield up top.</string>
     <string name="root_verifier_one_quick_setup_first">D’abord une configuration rapide</string>
     <string name="root_verifier_protect_sideloading">Protéger le sideloading</string>
     <string name="root_verifier_protected">Protégé</string>
     <string name="root_verifier_reverting">Rétablissement</string>
-    <string name="root_verifier_safe_body">La vérification des développeurs est désactivée et les applications installées hors boutique s’installent librement. Vous avez changé d’avis ? Rétablir remet tout comme avant.</string>
+    <string name="root_verifier_safe_body">Developer verification, general package verification, ADB install checks, and APK upload checks are off so sideloaded apps install freely. Changed your mind? Revert restores all prior settings.</string>
     <string name="root_verifier_securing">Sécurisation</string>
     <string name="root_verifier_setup_body">Orion a besoin d’un moyen d’appliquer le changement : le root, Shizuku, ou son débogage sans fil intégré. Configurez le débogage sans fil une fois et cette fenêtre reviendra pour terminer.</string>
     <string name="root_verifier_switching_back_on">Réactivation de la vérification des développeurs.</string>
@@ -2536,6 +2534,9 @@
     <string name="magisk_api_level">API %1$d</string>
     <string name="magisk_could_not_load">Impossible de charger Magisk Store</string>
     <string name="magisk_dir_not_found">Dossier du module introuvable</string>
+    <string name="magisk_flash_confirm_body">Root modules run with full access to your device. Only continue if you trust where this one comes from.</string>
+    <string name="magisk_flash_confirm_module">Module: %1$s\nID: %2$s\nVersion: %3$s</string>
+    <string name="magisk_flash_confirm_title">Flash %1$s?</string>
     <string name="magisk_flash_failed">Échec du flash du module (%1$d)</string>
     <string name="magisk_flash_installed">Module installé. Redémarrez pour appliquer les changements.</string>
     <string name="magisk_handpicked_subtitle">Modules Magisk sélectionnés</string>
@@ -2545,6 +2546,8 @@
     <string name="magisk_no_favorites">Aucun favori dans Magisk Store</string>
     <string name="magisk_no_favorites_body">Touchez le cœur sur un module ou passez par le menu ⋮ pour l\'ajouter.</string>
     <string name="magisk_no_matched">Aucun module correspondant</string>
+    <string name="magisk_not_a_module_body">The ZIP downloaded for %1$s has no valid module.prop file, so it can\'t be flashed. Nothing was changed on your device.</string>
+    <string name="magisk_not_a_module_title">Not a root module</string>
     <string name="magisk_root_flash_ready">Flash root prêt</string>
     <string name="magisk_sort_modules">Trier les modules</string>
     <string name="magisk_sort_verified">Vérifiés d\'abord</string>
@@ -3013,6 +3016,9 @@
     <string name="guide_auto_clean_cache_desc">Videz automatiquement le cache d\'une application lorsque sa page s\'ouvre via Shizuku ou root, ou lancez un nettoyage complet de l\'accessibilité de l\'appareil avec une fenêtre de progression en temps réel.</string>
     <string name="vm_other_package_title">%1$s serait installé en tant que deuxième application</string>
     <string name="vm_other_package_body">Le fichier APK téléchargé s\'appelle %1$s, mais l\'application installée s\'appelle %2$s. Android les considère comme deux applications distinctes ; l\'installation s\'effectue donc en parallèle de votre application actuelle, sans la remplacer. L\'application actuelle reste installée.</string>
+    <string name="vm_other_microg_title">%1$s needs another MicroG</string>
+    <string name="vm_other_microg_new_body">This build signs in through MicroG 8.0 or newer, which is not installed. Version 8.0 is a separate app, so an older MicroG does not work for it. Without it, signing in to your Google Account will not work.</string>
+    <string name="vm_other_microg_old_body">This build still signs in through MicroG 7.6.2 or older, which is not installed. MicroG 8.0 and newer is a separate app and does not work for it. Install MicroG opens version 7.6.2 on GitHub. You can keep both installed.</string>
     <string name="vm_downgrade_title">%1$s est plus ancien que la version installée</string>
     <string name="vm_downgrade_body">Le fichier APK téléchargé, dont le code de version est %1$d, est plus ancien que la version installée sur votre téléphone, %2$d. Android bloque les rétrogradations de version à moins que vous ne désinstalliez d\'abord l\'application existante.</string>
     <string name="detail_installed_via_other_store">Installé via une autre boutique</string>
@@ -3203,4 +3209,26 @@
     <string name="detail_open_source_repo">Open source repository</string>
     <string name="settings_detail_back_arrow">Back arrow on app pages</string>
     <string name="settings_detail_back_arrow_desc">Show a back arrow in the top bar of app detail pages</string>
+    <string name="settings_verifier_placeholder">Placeholder detected. Sideloading is protected.</string>
+    <string name="settings_verifier_allow_timeout">Allow on verification timeout</string>
+    <string name="settings_verifier_allow_timeout_desc">Sets verifier_default_response=1 when securing so timed-out checks allow installs.</string>
+    <string name="settings_verifier_auto_reprotect">Auto re-protect</string>
+    <string name="settings_verifier_auto_reprotect_desc">Silently re-apply protection when root or Shizuku is ready and a Play update flips verification back on.</string>
+    <string name="settings_verifier_dev_options">Developer options</string>
+    <string name="settings_verifier_dev_options_desc">Open Android\'s official Allow apps from unverified developers flow (restart + 24h wait).</string>
+    <string name="root_verifier_drift_note">Verification was turned back on, likely after a Google Play or system update.</string>
+    <string name="root_verifier_placeholder_note">A non-Google placeholder package is occupying com.google.android.verifier. Orion does not bundle or manage placeholders.</string>
+    <string name="root_verifier_diag_title">Protection status</string>
+    <string name="root_verifier_diag_pkg">Verifier app</string>
+    <string name="root_verifier_diag_overlay">Overlay</string>
+    <string name="root_verifier_diag_users">Profiles</string>
+    <string name="root_verifier_diag_samsung_blocker">Samsung Auto Blocker detected. Turn it off in Security and privacy if USB or ADB installs are blocked.</string>
+    <string name="root_verifier_use_direct_install">Use Direct Install</string>
+    <string name="root_verifier_direct_install_hint">ADB and Shizuku installs are exempt from developer verification checks.</string>
+    <string name="root_verifier_val_active">Active</string>
+    <string name="root_verifier_val_off">Off</string>
+    <string name="root_verifier_val_absent">Not present</string>
+    <string name="root_verifier_val_placeholder">Placeholder</string>
+    <string name="root_verifier_val_data">Play / data</string>
+    <string name="root_verifier_val_system">System</string>
 </resources>
