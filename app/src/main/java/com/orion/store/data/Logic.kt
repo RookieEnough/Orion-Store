@@ -2469,6 +2469,13 @@ fun microGNeeded(permissions: Collection<String>): String? =
 fun missingMicroG(apkPackage: String?, needed: String?, current: String?, isInstalled: (String) -> Boolean): String? =
     needed?.takeIf { normalizePackageName(apkPackage) !in MICROG_PACKAGES && it != current && !isInstalled(it) }
 
+/** One shell argument, taken literally. Anything another app can name (labels, versions, permissions, paths) goes through here. */
+fun shQuote(arg: String): String = "'" + arg.replace("'", "'\\''") + "'"
+
+/** File name for an APK copied off the phone. The label and version are free text, so only plain characters are kept. */
+fun extractedApkName(label: String, version: String?): String =
+    label.replace(Regex("[^a-zA-Z0-9]"), "_").take(80) + "_" + version.orEmpty().replace(Regex("[^a-zA-Z0-9._-]"), "_").take(60) + ".apk"
+
 fun clipNotes(md: String, max: Int = 2000): String {
     if (md.length <= max) return md
     val head = md.substring(0, max)

@@ -3704,6 +3704,25 @@ class LogicTest {
         assertTrue(runCatching { TokenVault.decrypt(tampered, "correct horse battery staple") }.isFailure)
     }
 
+    @Test fun textFromAnotherAppStaysPlainText() {
+        assertEquals("My_App_1.2.3-beta.apk", extractedApkName("My App", "1.2.3-beta"))
+        assertEquals("App_.apk", extractedApkName("App", null))
+        val odd = listOf("1.0\$(touch x)", "1.0`id`", "1; id", "1\" id \"", "1' id '", "../../x", "1\nid", "1 && id | id")
+        odd.forEach { v -> assertTrue(extractedApkName("App", v), extractedApkName("App", v).matches(Regex("[A-Za-z0-9._-]+"))) }
+        assertTrue(extractedApkName("a".repeat(500), "1".repeat(500)).length < 200)
+        assertEquals("'/data/app/a b/base.apk'", shQuote("/data/app/a b/base.apk"))
+        // A real shell hands every one of them back unchanged, as a single argument
+        val dir = java.nio.file.Files.createTempDirectory("quote").toFile()
+        try {
+            odd.forEach { v ->
+                val p = ProcessBuilder("sh", "-c", "printf '%s|' ${shQuote(v)}").directory(dir).start()
+                assertEquals("$v|", p.inputStream.bufferedReader().readText())
+                assertEquals(0, p.waitFor())
+            }
+            assertEquals(0, dir.list()!!.size)
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun magiskCompatibilityChecksApiAndTv() {
         val apiMod = MagiskModule(id = "mod_a", name = "Audio Fix", minApi = 28, maxApi = 34)
         assertEquals(MagiskCompat.COMPATIBLE, magiskCompatibility(apiMod, sdk = 33, isTv = false).status)
