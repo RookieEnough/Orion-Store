@@ -3165,6 +3165,51 @@ class LogicTest {
         assertTrue(hasAvailableUpdateForSettings(messenger, verified))
     }
 
+    @Test fun fileUploadedBeforeTheDownloadIsNotANewerRebuild() {
+        // #417: the catalog still said Dec 06 when YT Music was downloaded on Dec 28, but the link already served the Dec 27 file.
+        val music = AppItem(
+            id = "yt-music-revanced", name = "YT Music Morphe", packageName = "app.morphe.android.apps.youtube.music",
+            gitlabRepo = "Grininja/community-builds", latestVersion = "9.35.54",
+            availableVersions = listOf(VersionOption("Stable", "9.35.54", "2026-12-27T20:10:56Z",
+                listOf(AppVariant("ARM64", "https://x/m.apk", 86_034_734L, "youtube-music-arm64-v8a-morphe-v9.35.54.apk", date = "2026-12-27T20:10:56Z")), tag = "latest")),
+        )
+        val downloaded = parseReleaseEpochMs("2026-12-28T09:00:00Z")
+        val pending = PendingBuildInstall(music.packageName!!, music.id, "9.35.54", "2026-12-06T15:28:47Z", "ARMv8a", 86_034_734L, 0L, downloaded + 60_000L, downloadedAtMs = downloaded)
+        val build = reconcileInstalledBuild(music.id, "9.35.54", downloaded + 90_000L, 86_034_734L, false, "com.android.packageinstaller", null, listOf(pending), downloaded + 95_000L).build
+        assertEquals(downloaded, build.downloadedAtMs)
+        assertFalse(hasAvailableUpdate(music, "9.35.54", "Stable", build))
+        // A file uploaded after the download is a real rebuild and still shows
+        val rebuilt = music.copy(availableVersions = music.availableVersions.map { v ->
+            v.copy(date = "2026-12-29T20:00:00Z", variants = v.variants.map { it.copy(date = "2026-12-29T20:00:00Z") })
+        })
+        assertTrue(hasAvailableUpdate(rebuilt, "9.35.54", "Stable", build))
+        // Installs recorded before this field existed are judged as before
+        assertTrue(hasAvailableUpdate(music, "9.35.54", "Stable", build.copy(downloadedAtMs = 0L)))
+
+        // Revisions with their own tag have their own links: picking release.2 while release.3 is out must not hide release.3
+        fun rev(n: Int, date: String) = VersionOption("Stable", "13.4.6", date,
+            listOf(AppVariant("ARM64", "https://x/r$n.apk", 100L + n, "app-$n.apk", date = date)), tag = "v13.4.6-release.$n")
+        val rel2 = rev(2, "2026-12-14T12:00:00Z"); val rel3 = rev(3, "2026-12-24T12:00:00Z")
+        val older = InstalledBuild("13.4.6", "13.4.6", "2026-12-14T12:00:00Z", downloadedAtMs = downloaded)
+        val plain = AppItem(id = "revisions", name = "Revisions", packageName = "a.b.c", latestVersion = "13.4.6", availableVersions = listOf(rel3, rel2))
+        assertTrue(hasAvailableUpdate(plain, "13.4.6", "Stable", older))
+        assertTrue(hasAvailableUpdate(plain.copy(tags = listOf("patched")), "13.4.6", "Stable", older))
+        // The same when only the newer one is listed: the commit in the installed version tells them apart from a shared link
+        assertTrue(hasAvailableUpdate(plain.copy(availableVersions = listOf(rel3)), "13.4.6-c402281", "Stable", older.copy(versionName = "13.4.6-c402281")))
+    }
+
+    @Test fun catalogThatStopsShortDoesNotListTheApp() {
+        val list = listOf(CatalogProcessor.Release("latest", "Morphe APKs", false, "2026-12-15T00:51:10Z",
+            listOf(Triple("youtube-universal-morphe-v21.35.448.apk", "https://x/yt.apk", 1L))))
+        fun app(id: String, kw: String) = AppItem(id = id, gitlabRepo = "Grininja/community-builds", releaseKeyword = kw)
+        assertTrue(CatalogProcessor.listsApp(app("youtube-revanced", "youtube-universal"), list))
+        assertFalse(CatalogProcessor.listsApp(app("telegram-revanced", "telegram"), list))
+        assertFalse(CatalogProcessor.listsApp(app("telegram-revanced", "telegram"), emptyList()))
+        // Versions left over from an earlier session do not count as listed
+        val stale = app("telegram-revanced", "telegram").copy(availableVersions = listOf(VersionOption("Stable", "13.4.4", "", emptyList())))
+        assertFalse(CatalogProcessor.listsApp(stale, list))
+    }
+
     @Test fun developerFlagBeatsBetaInTheReleaseName() {
         // #330 Flambo: tag v2.0.0-beta.1 and title "First Beta", but GitHub marks the release Latest (not pre-release).
         assertEquals("Stable", CatalogProcessor.detectStream("flambo.apk", "v2.0.0-beta.1", false, "Flambo 2.0 — First Beta", flagAuthoritative = true))

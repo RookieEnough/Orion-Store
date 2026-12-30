@@ -606,6 +606,7 @@ fun reconcileInstalledBuild(
                     sourceAppId = matched.appId,
                     variantKey = matched.variantKey,
                     apkSize = freshApkSize,
+                    downloadedAtMs = matched.downloadedAtMs,
                 ),
                 matchedPending = true,
                 ownerAppId = matched.appId,
@@ -814,7 +815,8 @@ fun hasAvailableUpdate(
             ?: extractGitHash(offerOpt?.tag)
             ?: target.variant?.name?.substringBeforeLast('.')?.let(::extractGitHash)
         if (installedHash != null && offerHash != null && installedHash.equals(offerHash, ignoreCase = true)) return false
-        val commitOrRevisionBuild = installedHash != null || offerHash != null || hasDistinctReleaseRevision(app, offerOpt)
+        val separateRevisions = hasDistinctReleaseRevision(app, offerOpt)
+        val commitOrRevisionBuild = installedHash != null || offerHash != null || separateRevisions
         if (!patched && !commitOrRevisionBuild) return false
         val remoteMs = parseReleaseEpochMs(target.releaseDate.ifBlank { offerOpt?.date })
         if (remoteMs <= 0L) return false
@@ -828,6 +830,12 @@ fun hasAvailableUpdate(
         // without looping on the already-installed release.
         val refMs = if (recordedMs > 0L) recordedMs else if (!patched && commitOrRevisionBuild) installedLastUpdateTime else 0L
         if (refMs <= 0L) return false
+        // A rolling release serves its newest file under one link, while the date recorded with the download may come from
+        // a catalog copy that had not caught up yet. An upload older than the download is the file already on the phone, so
+        // the live check must not offer it again (#417). Revisions with their own tag or commit have their own links, so one
+        // that was already out when an older one was downloaded is still an update.
+        val otherBuild = separateRevisions || (installedHash != null && offerHash != null)
+        if (patched && !otherBuild && ownedOrLegacy && build.downloadedAtMs > 0L && remoteMs <= build.downloadedAtMs) return false
         // A rebuild re-upload moves only the file's upload date. When the served option carries a
         // variant with the exact byte size of the build on the phone, it is the same build, and
         // the newer date alone is not an update (the Morphe rebuild treadmill). A verified install
