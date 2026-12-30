@@ -2619,6 +2619,16 @@ fun installArgs(opts: Collection<String>, sdk: Int, owner: String): String {
     }
 }
 
+/** Root installs name Orion as the installer; [lock] also asks Android 14+ to keep other stores from updating the app. */
+fun ownerArgs(pkg: String, lock: Boolean, sdk: Int): String = " -i $pkg" + if (lock && sdk >= 34) " --update-ownership" else ""
+
+/** [args] without the switch this phone's pm says it does not know, or null when [err] is about something else. */
+fun withoutRejectedSwitch(args: String, err: String): String? = when {
+    "update-ownership" in err && " --update-ownership" in args -> args.replace(" --update-ownership", "")
+    "--user" in err && " --user current" in args -> args.replace(" --user current", "")
+    else -> null
+}
+
 /** Limits non-critical onboarding/promotional popups to at most [maxPerSession] per launch so they never stack back-to-back. */
 class SessionPopupBudget(private val maxPerSession: Int = 1) {
     private var shown = 0

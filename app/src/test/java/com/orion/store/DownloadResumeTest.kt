@@ -35,6 +35,8 @@ class DownloadResumeTest {
         private val socket = ServerSocket(0, 50)
         private val pool = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
         val sent = AtomicLong(); val whole = AtomicInteger(); @Volatile var down = false
+        /** How much of a plain download is sent before the server goes away, and whether it answers If-Range as it should. */
+        @Volatile var breakAt: Int? = null; @Volatile var ifRange = true
         val url = "http://127.0.0.1:${socket.localPort}/app.apk"
         init { servers += this; pool.execute { while (true) { val c = runCatching { socket.accept() }.getOrNull() ?: break; pool.execute { runCatching { c.use(::answer) } } } } }
         fun close() = socket.close()
@@ -42,11 +44,12 @@ class DownloadResumeTest {
         private fun answer(c: Socket) {
             val lines = c.getInputStream().bufferedReader().let { r -> generateSequence { r.readLine()?.takeIf { it.isNotEmpty() } }.toList() }
             if (down || lines.isEmpty()) return
-            val range = lines.firstOrNull { it.startsWith("Range:", true) }?.substringAfter("bytes=")?.trim()
+            val known = lines.firstOrNull { it.startsWith("If-Range:", true) }?.substringAfter(':')?.trim()
+            val range = lines.firstOrNull { it.startsWith("Range:", true) }?.substringAfter("bytes=")?.trim()?.takeIf { !ifRange || known == null || known == tag }
             val from = range?.substringBefore('-')?.toInt() ?: 0
             val to = range?.substringAfter('-')?.toIntOrNull() ?: (body.size - 1)
             val probe = from == 0 && to == 0
-            val n = when { range == null -> { whole.incrementAndGet(); body.size }; probe -> 1; else -> onPart(from..to) }
+            val n = when { range == null -> { whole.incrementAndGet(); breakAt?.also { down = true } ?: body.size }; probe -> 1; else -> onPart(from..to) }
             val out = c.getOutputStream()
             if (n == null) { out.write("HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); return }
             val head = if (range == null) "200 OK" else "206 Partial Content\r\nContent-Range: bytes $from-$to/${body.size}"
@@ -108,6 +111,37 @@ class DownloadResumeTest {
         assertArrayEquals(fresh, Downloads.file("changed.apk")!!.readBytes())
         assertEquals("only the rest is fetched", size - kept, again.sent.get())
         assertEquals("a changed file starts over", size.toLong(), other.sent.get())
+    }
+
+    /** The file is replaced while its parts are coming down: old and new parts must not end up in one file. */
+    @Test fun aFileReplacedDuringTheDownloadIsNotMixed() {
+        val fresh = Random(3).nextBytes(size); lateinit var s: Server
+        s = Server(content) { r -> if (r.first > size / 2) { s.body = fresh; s.tag = "\"two\"" } else Thread.sleep(200); Int.MAX_VALUE }
+        assertEquals(DlStatus.SUCCESSFUL, get(s, "replaced.apk"))
+        assertArrayEquals(fresh, Downloads.file("replaced.apk")!!.readBytes())
+        assertFalse(parts("replaced.apk").exists())
+    }
+
+    /** Small files come down in one stream. One that broke off is continued, but only when the server still has the same file. */
+    @Test fun aPlainDownloadContinuesOnlyTheSameFile() {
+        val old = Random(4).nextBytes(1_000_000); val fresh = Random(5).nextBytes(1_000_000); val half = 300_000
+        val names = listOf("p-same.apk", "p-changed.apk", "p-ignored.apk", "p-unknown.apk")
+        val broken = names.map { Server(old) { null }.apply { breakAt = half } }
+        names.zip(broken).forEach { (n, s) -> Downloads.start(s.url, n) }
+        names.forEach { assertEquals(DlStatus.FAILED, finish(it)); assertEquals(half.toLong(), File(Downloads.dir(), "$it.tmp").length()) }
+        // Left by an Orion that did not write down which file it was
+        assertTrue(File(Downloads.dir(), "p-unknown.apk.tmp.origin").delete())
+        Downloads.init(ApplicationProvider.getApplicationContext<Application>(), null)
+
+        val same = Server(old) { Int.MAX_VALUE }; val changed = Server(fresh, "\"two\"") { Int.MAX_VALUE }
+        val ignored = Server(fresh, "\"two\"") { Int.MAX_VALUE }.apply { ifRange = false }; val unknown = Server(fresh) { Int.MAX_VALUE }
+        listOf(same to old, changed to fresh, ignored to fresh, unknown to fresh).zip(names).forEach { (to, name) ->
+            assertEquals(name, DlStatus.SUCCESSFUL, get(to.first, name))
+            assertArrayEquals(name, to.second, Downloads.file(name)!!.readBytes())
+            assertFalse(File(Downloads.dir(), "$name.tmp.origin").exists())
+        }
+        assertEquals("only the rest is fetched", (old.size - half).toLong(), same.sent.get()); assertEquals(0, same.whole.get())
+        assertEquals("a changed file starts over", 1, changed.whole.get())
     }
 
     @Test fun cancellingAndRestartingLeaveNothingBehind() {
