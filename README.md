@@ -86,7 +86,7 @@ Saw a few people asking about "trackers" flagged in App Manager or TrackerContro
 
 Orion Store has been **rebuilt from the ground up as a native Android app**. The web app has been rewritten in Kotlin and Jetpack Compose on **Material 3 Expressive**, with spring motion, shape morphing, a new storefront and features that were never possible before. Updating from 1.x is a normal install over the old app, and your profile, XP, badges, favorites and settings come along.
 
-Read the full [2.0.0 release notes](RELEASE_NOTES_2.0.0.md).
+Read the full [2.0.0 release notes](https://github.com/RookieEnough/Orion-Store/releases/tag/2.0.0).
 
 <p align="center">
   <picture>
