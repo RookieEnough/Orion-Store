@@ -291,7 +291,7 @@
     <string name="community_obtained_the_crystal_of_uptime_stability">Vous avez obtenu le « Cristal de Disponibilité ». Stabilité +500 %%.</string>
     <string name="community_obtainium_export">Export Obtainium</string>
     <string name="community_obtainium_json">Obtainium JSON</string>
-    <string name="community_obtainium_json_valid">Obtainium JSON detected.</string>
+    <string name="community_obtainium_json_valid">Détection d\'un fichier JSON « Obtainium ».</string>
     <string name="community_of_unlocked">%1$s sur %2$s débloqués</string>
     <string name="community_old_friends">Vieux amis</string>
     <string name="community_open_badge_archive">Ouvrir l\'archive des badges</string>
@@ -1501,7 +1501,7 @@
     <string name="guide_most_popular_and_hidden_gems">Les plus populaires et les perles rares</string>
     <string name="guide_news_from_the_orion_team_drops_from">Les nouvelles de l’équipe Orion tombent depuis un mégaphone à côté des Paramètres dans l’en-tête. Il pulse jusqu’à ce que vous touchiez J’ai compris, puis disparaît jusqu’à la prochaine annonce. La dernière reste lisible depuis le mégaphone en haut des Paramètres. Il pulse jusqu’à ce que vous l’ayez lue.</string>
     <string name="guide_not_for_orbit">Pas pour Orbite</string>
-    <string name="orbit_refused_metrolist">Orion does not want Metrolist to be added on Orion.</string>
+    <string name="orbit_refused_metrolist">Orion ne souhaite pas que Metrolist soit intégré à Orion.</string>
     <string name="guide_obtainium_import_and_export">Import et export Obtainium</string>
     <string name="guide_on_tablets_foldables_tvs_and_wide">Sur les tablettes, les appareils pliables, les téléviseurs et les écrans divisés en deux parties, conservez la barre latérale ou déplacez la barre d\'accueil vers le bas ou vers le haut. Sur les téléphones, la barre d\'accueil doit toujours rester en bas.</string>
     <string name="guide_one_tap_install_and_update">Installation et mise à jour en un toucher</string>
@@ -2058,7 +2058,7 @@
     <string name="logic_fail_signer_body">Une autre copie de %1$s sur ce téléphone vient d’un autre créateur (comme le Play Store ou un autre mod), et Android ne mettra pas celle-ci par-dessus.\n\nSolution : désinstallez le %1$s actuel. C’est déjà fait ? Une copie cachée se trouve peut-être encore dans %2$s. Supprimez-la aussi de là, puis réessayez.</string>
     <string name="logic_fail_storage_body">Il n’y a pas assez d’espace libre pour installer %1$s. Supprimez quelques éléments et réessayez.</string>
     <string name="logic_fail_storage_title">Le stockage du téléphone est plein</string>
-    <string name="logic_fail_verify_body">Play Protect or your phone\'s own scanner blocked %1$s, so it was not installed. You can try again and choose Install anyway if it asks.\n\nNo such choice? Open Play Store, tap your profile picture, then Play Protect to see its settings.</string>
+    <string name="logic_fail_verify_body">Play Protect ou le scanner intégré à votre téléphone a bloqué %1$s ; son installation n\'a donc pas pu aboutir. Vous pouvez réessayer et sélectionner « Installer quand même » si l\'application vous le propose.\n\nCette option n\'apparaît pas ? Ouvrez le Play Store, appuyez sur votre photo de profil, puis sur Play Protect pour accéder à ses paramètres.</string>
     <string name="logic_fail_verify_title">Le contrôle de sécurité d’Android l’a arrêté</string>
     <string name="logic_hidden_spots">Dossier sécurisé, profil professionnel, applications doubles ou second espace</string>
     <string name="orbit_add_a_tag">Ajouter une étiquette</string>
@@ -2209,12 +2209,12 @@
     <string name="root_uninstall_many_body">%1$s. Leurs données sur ce téléphone sont supprimées aussi.</string>
     <string name="root_verifier_couldnt_revert">Impossible de rétablir</string>
     <string name="root_verifier_couldnt_secure">Impossible de sécuriser</string>
-    <string name="root_verifier_intro_body">Android switched on developer verification, which can slow or block sideloaded apps. Securing also turns off general package verification, ADB install verification, and Play Protect APK upload checks. You can undo everything any time from the shield up top.</string>
+    <string name="root_verifier_intro_body">Android a activé la vérification par les développeurs, ce qui peut ralentir ou bloquer les applications installées hors source. Le mode « Sécurisé » désactive également la vérification générale des paquets, la vérification des installations via ADB et les contrôles de téléchargement des fichiers APK effectués par Play Protect. Vous pouvez annuler ces modifications à tout moment en appuyant sur l\'icône en forme de bouclier située en haut de l\'écran.</string>
     <string name="root_verifier_one_quick_setup_first">D’abord une configuration rapide</string>
     <string name="root_verifier_protect_sideloading">Protéger le sideloading</string>
     <string name="root_verifier_protected">Protégé</string>
     <string name="root_verifier_reverting">Rétablissement</string>
-    <string name="root_verifier_safe_body">Developer verification, general package verification, ADB install checks, and APK upload checks are off so sideloaded apps install freely. Changed your mind? Revert restores all prior settings.</string>
+    <string name="root_verifier_safe_body">La vérification du développeur, la vérification générale des paquets, les contrôles d\'installation ADB et les contrôles de téléchargement des APK sont désactivés, ce qui permet d\'installer librement des applications provenant de sources externes. Vous avez changé d\'avis ? La fonction « Revert » rétablit tous les paramètres précédents.</string>
     <string name="root_verifier_securing">Sécurisation</string>
     <string name="root_verifier_setup_body">Orion a besoin d’un moyen d’appliquer le changement : le root, Shizuku, ou son débogage sans fil intégré. Configurez le débogage sans fil une fois et cette fenêtre reviendra pour terminer.</string>
     <string name="root_verifier_switching_back_on">Réactivation de la vérification des développeurs.</string>
@@ -2534,8 +2534,8 @@
     <string name="magisk_api_level">API %1$d</string>
     <string name="magisk_could_not_load">Impossible de charger Magisk Store</string>
     <string name="magisk_dir_not_found">Dossier du module introuvable</string>
-    <string name="magisk_flash_confirm_body">Root modules run with full access to your device. Only continue if you trust where this one comes from.</string>
-    <string name="magisk_flash_confirm_module">Module: %1$s\nID: %2$s\nVersion: %3$s</string>
+    <string name="magisk_flash_confirm_body">Les modules root s\'exécutent avec un accès complet à votre appareil. Ne continuez que si vous êtes certain de la provenance de celui-ci.</string>
+    <string name="magisk_flash_confirm_module">Module : %1$s\nID : %2$s\nVersion : %3$s</string>
     <string name="magisk_flash_confirm_title">Flash %1$s?</string>
     <string name="magisk_flash_failed">Échec du flash du module (%1$d)</string>
     <string name="magisk_flash_installed">Module installé. Redémarrez pour appliquer les changements.</string>
@@ -2546,7 +2546,7 @@
     <string name="magisk_no_favorites">Aucun favori dans Magisk Store</string>
     <string name="magisk_no_favorites_body">Touchez le cœur sur un module ou passez par le menu ⋮ pour l\'ajouter.</string>
     <string name="magisk_no_matched">Aucun module correspondant</string>
-    <string name="magisk_not_a_module_body">The ZIP downloaded for %1$s has no valid module.prop file, so it can\'t be flashed. Nothing was changed on your device.</string>
+    <string name="magisk_not_a_module_body">Le fichier ZIP téléchargé pour %1$s ne contient pas de fichier module.prop valide ; il est donc impossible de l\'installer. Aucune modification n\'a été apportée à votre appareil.</string>
     <string name="magisk_not_a_module_title">Not a root module</string>
     <string name="magisk_root_flash_ready">Flash root prêt</string>
     <string name="magisk_sort_modules">Trier les modules</string>
