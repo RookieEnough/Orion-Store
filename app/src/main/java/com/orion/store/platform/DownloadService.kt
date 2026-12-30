@@ -42,8 +42,10 @@ import okhttp3.Call
 import okhttp3.Interceptor
 import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.Response
 import java.io.File
 import java.io.RandomAccessFile
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLongArray
@@ -97,6 +99,26 @@ object Downloads {
     }
     private val parts = ConcurrentHashMap<String, Parts>()
     private fun partsFile(name: String) = File(dir(), "$name.parts")
+    /** Which file a half-finished `.tmp` belongs to. On disk, because the `.tmp` outlives a restart of Orion too. */
+    private class Origin(val tag: String, val total: Long, val link: String) {
+        /** Without a tag to tell, the link has to be the same one, as in [Parts.fits]. */
+        fun fits(url: String) = tag.isNotEmpty() || link == linkId(url)
+        /** Whether [r] continues this file from byte [at]. A server that leaves something out is not held against it. */
+        fun continues(r: Response, at: Long): Boolean {
+            val now = tagOf(r); val size = totalOf(r); val from = r.header("Content-Range")?.substringAfter("bytes ")?.substringBefore('-')?.trim()?.toLongOrNull()
+            return (now == null || tag.isEmpty() || now == tag) && (size == null || total <= 0 || size == total) && (from == null || from == at)
+        }
+        fun save(f: File) = f.writeText("$tag\n$total\n$link")
+        companion object {
+            fun read(f: File): Origin? = runCatching { f.readLines().let { Origin(it[0], it[1].toLong(), it[2]) } }.getOrNull()
+            /** Hashed: a signed link can carry a secret, and the downloads folder is not private on older phones. */
+            fun linkId(url: String) = MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
+        }
+    }
+    private fun originFile(name: String) = File(dir(), "$name.tmp.origin")
+    private fun dropTemp(name: String) { File(dir(), "$name.tmp").delete(); originFile(name).delete() }
+    private fun tagOf(r: Response) = r.header("ETag") ?: r.header("Last-Modified")
+    private fun totalOf(r: Response) = r.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
     private fun dropParts(name: String) { parts.remove(name); partsFile(name).delete() }
 
     /** For entry points that start without the store (the APK installer sheet): the folder only, no cleanup of other downloads. */
@@ -167,7 +189,7 @@ object Downloads {
             calls.keys.filter { it == name || it.startsWith("$name#") }.forEach { calls.remove(it) }
             // Only a finished (or cancelled) download gives up its parts: a failed one keeps them so the next try fetches only the rest.
             if (result == R.OK || name in cancelled) dropParts(name)
-            if (name in cancelled) { File(dir(), "$name.tmp").delete(); forget(name) }
+            if (name in cancelled) { dropTemp(name); forget(name) }
             else set(name) { if (result == R.OK) it.copy(progress = 100, status = DlStatus.SUCCESSFUL) else it.copy(status = DlStatus.FAILED) }
             // Publish final status and part cleanup before dropping from active() so observers never see a stale RUNNING state.
             jobs.remove(name)
@@ -221,8 +243,8 @@ object Downloads {
         var tag: String? = null
         val (real, total) = h1.newBuilder().readTimeout(12, TimeUnit.SECONDS).build().newCall(req(url).header("Range", "bytes=0-0").build()).also { calls[name] = it }.execute().use { r ->
             if (r.code != 206 || r.body.contentType()?.toString()?.contains("text/html") == true) return null
-            tag = r.header("ETag") ?: r.header("Last-Modified")
-            r.request.url.toString() to (r.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: return null)
+            tag = tagOf(r)
+            r.request.url.toString() to (totalOf(r) ?: return null)
         }
         if (total < MIN_SPLIT) return null
         // Its own name, so a single-stream resume never mistakes a half-filled split file for a finished prefix
@@ -232,7 +254,7 @@ object Downloads {
             RandomAccessFile(temp, "rw").use { it.setLength(total) }
             Parts(url, tag, total).also { parts[name] = it }
         }
-        val before = file.done(); val stalled = java.util.concurrent.atomic.AtomicBoolean()
+        val before = file.done(); val stalled = java.util.concurrent.atomic.AtomicBoolean(); val changed = java.util.concurrent.atomic.AtomicBoolean()
         val ok = coroutineScope {
             // Some servers (often what TVs reach through) accept the ranges and then send nothing: after 15 s without a byte, give up on the open connections
             val ticker = launch {
@@ -249,6 +271,8 @@ object Downloads {
                         runCatching {
                             h1.newCall(req(if (ref.isEmpty()) real else "$real#$ref").header("Range", "bytes=$pos-$end").build()).also { calls["$name#$i"] = it }.execute().use { r ->
                                 if (r.code != 206) return@async false
+                                val now = tagOf(r); val size = totalOf(r)
+                                if (tag != null && now != null && now != tag || size != null && size != total) { changed.set(true); return@async false }
                                 RandomAccessFile(temp, "rw").use { out ->
                                     out.seek(pos); val buf = ByteArray(1 shl 16); val inp = r.body.byteStream()
                                     while (pos <= end) {
@@ -270,6 +294,8 @@ object Downloads {
             ticker.cancel(); all
         }
         if (name in cancelled) return R.RETRY
+        // Replaced on the server while the parts came down: they no longer belong together, and one plain stream takes over
+        if (changed.get()) { dropParts(name); return null }
         // Parts broke off, but some data came: keep it, the next try asks only for the rest. If nothing came at all, splitting
         // does not work here and one plain stream takes over.
         if (!ok) return if (file.done() > before) R.RETRY else null
@@ -277,6 +303,9 @@ object Downloads {
     }
     private suspend fun attempt(url: String, name: String): R {
         val temp = File(dir(), "$name.tmp"); val fin = File(dir(), name)
+        // Only a file that is known to be the same one is continued
+        val origin = Origin.read(originFile(name))?.takeIf { it.fits(url) }
+        if (origin == null) dropTemp(name)
         var existing = if (temp.exists()) temp.length() else 0L
         // A probe that times out or breaks falls through to the plain stream instead of retrying the split forever.
         // GitHub archive ZIPs do not support byte ranges and regenerate on each request, so skip the split probe.
@@ -287,18 +316,23 @@ object Downloads {
             delay(1000)
         }
         val rb = req(url)
-        if (existing > 0) rb.header("Range", "bytes=$existing-")
+        if (existing > 0) {
+            rb.header("Range", "bytes=$existing-")
+            // The server then sends the whole file when it changed. Weak tags are not allowed here; the answer is checked below as well.
+            origin?.tag?.takeIf { it.isNotEmpty() && !it.startsWith("W/") }?.let { rb.header("If-Range", it) }
+        }
         val call = client.newCall(rb.build()).also { calls[name] = it }
         call.execute().use { r ->
-            if (existing > 0 && r.code == 416) { temp.delete(); return R.RETRY }
+            if (existing > 0 && r.code == 416) { dropTemp(name); return R.RETRY }
             if (r.code == 408 || r.code == 429 || r.code >= 500) return R.RETRY
             if (r.code >= 400 || r.body.contentType()?.toString()?.contains("text/html") == true) return R.FATAL
+            if (existing > 0 && r.code == 206 && origin?.continues(r, existing) != true) { dropTemp(name); return R.RETRY }
             // The server does send the file this way, so the parts are no longer needed
             dropParts(name)
             var total = r.body.contentLength(); val resume = r.code == 206
             if (resume) total += existing else existing = 0
             RandomAccessFile(temp, "rw").use { out ->
-                if (resume) out.seek(existing) else out.setLength(0)
+                if (resume) out.seek(existing) else { out.setLength(0); Origin(tagOf(r).orEmpty(), total, Origin.linkId(url)).save(originFile(name)) }
                 val buf = ByteArray(1 shl 16); var dl = existing; var last = 0L
                 r.body.byteStream().use { inp ->
                     while (true) {
@@ -312,7 +346,7 @@ object Downloads {
                 out.fd.sync()
             }
             if (total > 0 && temp.length() < total) return R.RETRY
-            fin.delete(); return if (temp.renameTo(fin)) R.OK else R.RETRY
+            fin.delete(); return if (temp.renameTo(fin)) { originFile(name).delete(); R.OK } else R.RETRY
         }
     }
 }

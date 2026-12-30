@@ -18,6 +18,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.orion.store.data.*
 import com.orion.store.platform.AppTracker
 import com.orion.store.platform.DlStatus
+import com.orion.store.platform.Bundles
 import com.orion.store.platform.Downloads
 import com.orion.store.platform.WirelessAdb
 import com.orion.store.platform.DhizukuBridge
@@ -164,9 +165,9 @@ object AutoUpdate {
             if (st != DlStatus.SUCCESSFUL || Downloads.status(name).status != DlStatus.SUCCESSFUL) return result(false, ctx.getString(R.string.autoupdate_download_failed_orion_retries_on_its))
         }
         // Never install something other than what is installed: a wrong or tampered file stops here
-        val actual = withContext(Dispatchers.IO) { if (tracker.isValidApk(f)) tracker.archivePackage(f) else null }
-        if (actual == null) { f.delete(); return result(false, ctx.getString(R.string.autoupdate_the_downloaded_file_is_not_a)) }
-        if (pkg.isNotEmpty() && actual != pkg) { f.delete(); return result(false, ctx.getString(R.string.autoupdate_the_download_is_a_different_app, actual)) }
+        val actual = withContext(Dispatchers.IO) { tracker.archivePackage(f) }
+        if (actual == null) { Bundles.delete(f); return result(false, ctx.getString(R.string.autoupdate_the_downloaded_file_is_not_a)) }
+        if (pkg.isNotEmpty() && actual != pkg) { Bundles.delete(f); return result(false, ctx.getString(R.string.autoupdate_the_download_is_a_different_app, actual)) }
         val now = System.currentTimeMillis()
         var recordedDownload = false
         var newInLibrary = false
@@ -178,7 +179,7 @@ object AutoUpdate {
             } else {
                 recordedDownload = true
                 newInLibrary = app.id !in cur.appLibrary
-                prev?.let { Downloads.file(it)?.delete() }
+                prev?.let { Downloads.file(it)?.let(Bundles::delete) }
                 cur.completeDownload(app.id, name, now)
             }
             base.copy(downloadTargets = base.downloadTargets + (app.id to dlMeta))
@@ -242,7 +243,7 @@ object AutoUpdate {
                 .clearPendingForPackage(actual)
                 .let { st -> st.copy(readyToInstall = st.readyToInstall - app.id) }
         }
-        f.delete()
+        Bundles.delete(f)
         return result(true)
     }
 
@@ -267,7 +268,7 @@ object AutoUpdate {
 
     /** PackageInstaller session that asks for no user action. Android allows it for apps Orion installed (Android 12+). */
     private suspend fun sessionInstall(ctx: Context, f: File, pkg: String): Pair<Int, String?> = withContext(Dispatchers.IO) {
-        val parts = com.orion.store.platform.Bundles.parts(ctx, f).ifEmpty { listOf(f) }
+        val parts = Bundles.parts(ctx, f).ifEmpty { listOf(f) }
         val pi = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(pkg); setSize(parts.sumOf { it.length() }); setInstallReason(PackageManager.INSTALL_REASON_USER)

@@ -365,8 +365,13 @@ class AppTracker(val ctx: Context) {
             }
             return false
         }
+        // A process the background updater started gets Shizuku's binder a moment after launch
+        if (!root) for (i in 0 until 30) { if (shizukuRunning()) break; delay(100) }
+        requireShizuku()
+        val owner = if (root) com.orion.store.data.ownerArgs(ctx.packageName, lock, Build.VERSION.SDK_INT) else ""
+        var args = installArgs(opts, Build.VERSION.SDK_INT, owner)
         if (parts.size > 1) {
-            try { installMany(parts, opts) } catch (e: Exception) {
+            try { installMany(parts, args) } catch (e: Exception) {
                 if (!streamDropped(e.message)) { if (landed()) return@withContext; throw e }
                 val (status, msg) = SessionInstall.commit(ctx, parts, null, true)
                 if (status != android.content.pm.PackageInstaller.STATUS_SUCCESS && status != android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION && !landed())
@@ -375,11 +380,6 @@ class AppTracker(val ctx: Context) {
             return@withContext
         }
         val f = parts[0]
-        // A process the background updater started gets Shizuku's binder a moment after launch
-        if (!root) for (i in 0 until 30) { if (shizukuRunning()) break; delay(100) }
-        requireShizuku()
-        val owner = if (root) " -i ${ctx.packageName}" + if (lock && Build.VERSION.SDK_INT >= 34) " --update-ownership" else "" else ""
-        val args = installArgs(opts, Build.VERSION.SDK_INT, owner)
         fun attempt(flags: String): Pair<Int, String> {
             val p = sh("pm install -r$flags -S ${f.length()}")
             try {
@@ -394,8 +394,10 @@ class AppTracker(val ctx: Context) {
         }
         var (code, err) = attempt(args)
         // Some ROMs ship a pm without --update-ownership or --user current: strip unsupported flags cleanly rather than failing
-        if (code != 0 && "update-ownership" in err) attempt(args.replace(" --update-ownership", "")).let { code = it.first; err = it.second }
-        if (code != 0 && "--user" in err && " --user current" in args) attempt(args.replace(" --user current", "")).let { code = it.first; err = it.second }
+        while (code != 0) {
+            args = com.orion.store.data.withoutRejectedSwitch(args, err) ?: break
+            attempt(args).let { code = it.first; err = it.second }
+        }
         // Shizuku's stdin pipe closes on large APKs. One retry, then the system session, which does not use that pipe.
         if (code != 0 && streamDropped(err)) attempt(args).let { code = it.first; err = it.second }
         if (code != 0 && streamDropped(err)) {
@@ -413,13 +415,15 @@ class AppTracker(val ctx: Context) {
     }
 
     /** Split bundles: pm install-create, then one stdin write per APK, then commit. */
-    private fun installMany(files: List<File>, opts: Collection<String>) {
-        val owner = if (root) " -i ${ctx.packageName}" + if (Build.VERSION.SDK_INT >= 34) "" else "" else ""
-        val args = installArgs(opts, Build.VERSION.SDK_INT, owner)
+    private fun installMany(files: List<File>, args: String) {
         val created = sh("pm install-create -r$args -S ${files.sumOf { it.length() }}")
         val cout = created.inputStream.bufferedReader().readText(); val ccode = created.waitFor()
         val id = Regex("\\[(\\d+)]").find(cout)?.groupValues?.get(1)
-        if (ccode != 0 || id == null) throw NativeError(cout.trim().ifEmpty { "INSTALL_FAILED" })
+        if (ccode != 0 || id == null) {
+            val err = "${cout.trim()} ${created.err()}".trim()
+            com.orion.store.data.withoutRejectedSwitch(args, err)?.let { return installMany(files, it) }
+            throw NativeError(err.ifEmpty { "INSTALL_FAILED" })
+        }
         try {
             files.forEachIndexed { i, f ->
                 val p = sh("pm install-write -S ${f.length()} $id ${if (i == 0) "base.apk" else "split$i.apk"} -")
@@ -665,7 +669,7 @@ class AppTracker(val ctx: Context) {
         } ?: "UNKNOWN"
     }.getOrDefault("UNKNOWN")
 
-    fun deleteFile(name: String) { val f = Downloads.file(name) ?: throw NativeError("INVALID_FILE_NAME"); Downloads.io { f.delete() } }
+    fun deleteFile(name: String) { val f = Downloads.file(name) ?: throw NativeError("INVALID_FILE_NAME"); Downloads.io { Bundles.delete(f) } }
 
     @Suppress("DEPRECATION")
     suspend fun exportFile(name: String): String = withContext(Dispatchers.IO) {

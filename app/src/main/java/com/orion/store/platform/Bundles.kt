@@ -45,17 +45,36 @@ object Bundles {
             copy.setReadable(true, false)
             return if (readableApk(ctx, copy)) listOf(copy) else emptyList()
         }
-        val parent = f.parentFile ?: return emptyList()
-        val dir = File(parent, "splits-${f.nameWithoutExtension}-${f.length()}").apply { mkdirs() }
-        parent.listFiles { d -> d.isDirectory && d.name.startsWith("splits-${f.nameWithoutExtension}-") && d.name != dir.name }?.forEach { it.deleteRecursively() }
-        val have = dir.listFiles { x -> x.isFile && x.extension.equals("apk", true) }?.toList().orEmpty()
-        val apks = if (have.isNotEmpty()) have else extractApks(f, dir)
+        val apks = extracted(f).associateBy { it.name }
         if (apks.isEmpty()) return emptyList()
-        val abis = Build.SUPPORTED_ABIS.toList()
-        val dpi = ctx.resources.displayMetrics.densityDpi
-        val picked = choose(apks.map { it.name }, abis, dpi).toSet()
-        return apks.filter { it.name in picked }.ifEmpty { apks }.sortedBy { it.name.lowercase().let { n -> if (n == "base.apk") 0 else 1 } }
+        // Base first: callers read the app's name and package from the first file
+        return choose(apks.keys.sorted(), Build.SUPPORTED_ABIS.toList(), ctx.resources.displayMetrics.densityDpi).mapNotNull(apks::get)
+            .ifEmpty { apks.values.toList() }
     }
+
+    /** Folders with the split files of [f]. The size tells two files of the same name apart. */
+    private fun folders(f: File): List<File> {
+        val name = Regex(Regex.escape("splits-${f.nameWithoutExtension}-") + "\\d+(-ready|-part)?")
+        return f.parentFile?.listFiles { d -> d.isDirectory && name.matches(d.name) }?.toList().orEmpty()
+    }
+
+    /** The split files of [f], unpacked once. They are unpacked under another name, and the folder is renamed when all of them
+     *  are there: Orion can be stopped halfway, and a folder with some files missing must never be taken for a whole app. */
+    @Synchronized
+    private fun extracted(f: File): List<File> {
+        val name = "splits-${f.nameWithoutExtension}-${f.length()}"
+        val ready = File(f.parentFile ?: return emptyList(), "$name-ready")
+        fun apks(dir: File) = dir.listFiles { x -> x.isFile && x.extension.equals("apk", true) }?.toList().orEmpty()
+        folders(f).forEach { if (it.name != ready.name) it.deleteRecursively() }
+        apks(ready).ifEmpty { null }?.let { return it }
+        val part = File(ready.parentFile, "$name-part").apply { mkdirs() }
+        if (extractApks(f, part).isEmpty()) { part.deleteRecursively(); return emptyList() }
+        ready.deleteRecursively()
+        return apks(if (part.renameTo(ready)) ready else part)
+    }
+
+    /** Deletes [f] and the split files unpacked from it. */
+    fun delete(f: File) { f.delete(); folders(f).forEach { it.deleteRecursively() } }
 
     private fun readableApk(ctx: Context, f: File) = runCatching { ctx.packageManager.getPackageArchiveInfo(f.absolutePath, 0)?.packageName }.getOrNull() != null
 
