@@ -1665,8 +1665,6 @@
     <string name="ai_pick_on_device_model">Выберите модель на устройстве в настройках ИИ.</string>
     <string name="ai_progress_background">%1$d%% · продолжается в фоне</string>
     <string name="ai_provider">Провайдер</string>
-    <string name="ai_provider_note_aimlapi">Chat models from many labs, one key</string>
-    <string name="ai_provider_note_worldrouter">Claude, DeepSeek, GLM and more, one key</string>
     <string name="ai_provider_note_claude">Модели Claude</string>
     <string name="ai_provider_note_custom">Любой сервер, совместимый с OpenAI</string>
     <string name="ai_provider_note_deepseek">Низкая цена</string>
@@ -2211,12 +2209,12 @@
     <string name="root_uninstall_many_body">%1$s. Их данные на этом телефоне тоже будут удалены.</string>
     <string name="root_verifier_couldnt_revert">Не удалось вернуть обратно</string>
     <string name="root_verifier_couldnt_secure">Не удалось защитить</string>
-    <string name="root_verifier_intro_body">Android включил проверку разработчика, которая может замедлять или блокировать приложения из сторонних источников. Orion может отключить её за вас и вернуть обратно в любой момент через щит вверху.</string>
+    <string name="root_verifier_intro_body">Android switched on developer verification, which can slow or block sideloaded apps. Securing also turns off general package verification, ADB install verification, and Play Protect APK upload checks. You can undo everything any time from the shield up top.</string>
     <string name="root_verifier_one_quick_setup_first">Сначала одна быстрая настройка</string>
     <string name="root_verifier_protect_sideloading">Защитить установку из сторонних источников</string>
     <string name="root_verifier_protected">Защищено</string>
     <string name="root_verifier_reverting">Возвращаем обратно</string>
-    <string name="root_verifier_safe_body">Проверка разработчика выключена, и приложения из сторонних источников устанавливаются свободно. Передумали? Кнопка «Вернуть обратно» восстановит всё как было.</string>
+    <string name="root_verifier_safe_body">Developer verification, general package verification, ADB install checks, and APK upload checks are off so sideloaded apps install freely. Changed your mind? Revert restores all prior settings.</string>
     <string name="root_verifier_securing">Защищаем</string>
     <string name="root_verifier_setup_body">Orion нужен способ внести изменение: root, Shizuku или его собственная беспроводная отладка. Настройте беспроводную отладку один раз, и это окно вернётся, чтобы завершить.</string>
     <string name="root_verifier_switching_back_on">Включаем проверку разработчика обратно.</string>
@@ -2536,6 +2534,9 @@
     <string name="magisk_api_level">API %1$d</string>
     <string name="magisk_could_not_load">Не удалось загрузить Magisk Store</string>
     <string name="magisk_dir_not_found">Папка модуля не найдена</string>
+    <string name="magisk_flash_confirm_body">Root modules run with full access to your device. Only continue if you trust where this one comes from.</string>
+    <string name="magisk_flash_confirm_module">Module: %1$s\nID: %2$s\nVersion: %3$s</string>
+    <string name="magisk_flash_confirm_title">Flash %1$s?</string>
     <string name="magisk_flash_failed">Ошибка прошивки модуля (%1$d)</string>
     <string name="magisk_flash_installed">Модуль установлен. Перезагрузите телефон, чтобы он заработал.</string>
     <string name="magisk_handpicked_subtitle">Отобранные модули Magisk</string>
@@ -2545,6 +2546,8 @@
     <string name="magisk_no_favorites">В Magisk Store нет избранного</string>
     <string name="magisk_no_favorites_body">Нажмите на сердечко внутри модуля или откройте меню ⋮, чтобы добавить его в избранное.</string>
     <string name="magisk_no_matched">Подходящие модули не найдены</string>
+    <string name="magisk_not_a_module_body">The ZIP downloaded for %1$s has no valid module.prop file, so it can\'t be flashed. Nothing was changed on your device.</string>
+    <string name="magisk_not_a_module_title">Not a root module</string>
     <string name="magisk_root_flash_ready">Root-прошивка готова</string>
     <string name="magisk_sort_modules">Сортировать модули Magisk</string>
     <string name="magisk_sort_verified">Сначала проверенные</string>
@@ -3013,6 +3016,9 @@
     <string name="guide_auto_clean_cache_desc">Clear an app\'s cache automatically when its page opens via Shizuku or root, or run whole-device accessibility cleaning with a live progress overlay.</string>
     <string name="vm_other_package_title">%1$s would be installed as a second app</string>
     <string name="vm_other_package_body">The downloaded APK is %1$s, but the installed app is %2$s. Android treats them as two different apps, so this installs next to your current app instead of replacing it. The current app stays installed.</string>
+    <string name="vm_other_microg_title">%1$s needs another MicroG</string>
+    <string name="vm_other_microg_new_body">This build signs in through MicroG 8.0 or newer, which is not installed. Version 8.0 is a separate app, so an older MicroG does not work for it. Without it, signing in to your Google Account will not work.</string>
+    <string name="vm_other_microg_old_body">This build still signs in through MicroG 7.6.2 or older, which is not installed. MicroG 8.0 and newer is a separate app and does not work for it. Install MicroG opens version 7.6.2 on GitHub. You can keep both installed.</string>
     <string name="vm_downgrade_title">%1$s is older than the installed build</string>
     <string name="vm_downgrade_body">The downloaded APK with version code %1$d is older than the version on your phone, %2$d. Android blocks downgrades unless you uninstall the existing app first.</string>
     <string name="detail_installed_via_other_store">Installed via another store</string>
@@ -3203,4 +3209,26 @@
     <string name="detail_open_source_repo">Open source repository</string>
     <string name="settings_detail_back_arrow">Back arrow on app pages</string>
     <string name="settings_detail_back_arrow_desc">Show a back arrow in the top bar of app detail pages</string>
+    <string name="settings_verifier_placeholder">Placeholder detected. Sideloading is protected.</string>
+    <string name="settings_verifier_allow_timeout">Allow on verification timeout</string>
+    <string name="settings_verifier_allow_timeout_desc">Sets verifier_default_response=1 when securing so timed-out checks allow installs.</string>
+    <string name="settings_verifier_auto_reprotect">Auto re-protect</string>
+    <string name="settings_verifier_auto_reprotect_desc">Silently re-apply protection when root or Shizuku is ready and a Play update flips verification back on.</string>
+    <string name="settings_verifier_dev_options">Developer options</string>
+    <string name="settings_verifier_dev_options_desc">Open Android\'s official Allow apps from unverified developers flow (restart + 24h wait).</string>
+    <string name="root_verifier_drift_note">Verification was turned back on, likely after a Google Play or system update.</string>
+    <string name="root_verifier_placeholder_note">A non-Google placeholder package is occupying com.google.android.verifier. Orion does not bundle or manage placeholders.</string>
+    <string name="root_verifier_diag_title">Protection status</string>
+    <string name="root_verifier_diag_pkg">Verifier app</string>
+    <string name="root_verifier_diag_overlay">Overlay</string>
+    <string name="root_verifier_diag_users">Profiles</string>
+    <string name="root_verifier_diag_samsung_blocker">Samsung Auto Blocker detected. Turn it off in Security and privacy if USB or ADB installs are blocked.</string>
+    <string name="root_verifier_use_direct_install">Use Direct Install</string>
+    <string name="root_verifier_direct_install_hint">ADB and Shizuku installs are exempt from developer verification checks.</string>
+    <string name="root_verifier_val_active">Active</string>
+    <string name="root_verifier_val_off">Off</string>
+    <string name="root_verifier_val_absent">Not present</string>
+    <string name="root_verifier_val_placeholder">Placeholder</string>
+    <string name="root_verifier_val_data">Play / data</string>
+    <string name="root_verifier_val_system">System</string>
 </resources>
