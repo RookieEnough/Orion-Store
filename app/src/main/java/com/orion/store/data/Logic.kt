@@ -761,6 +761,18 @@ fun offerPredatesInstalled(offerDate: String?, installedMs: Long): Boolean {
     return offered < installedMs - STALE_OFFER_DAYS * 86_400_000L
 }
 
+/** The listed release that is the build on the phone, for projects that put the APK's versionCode into the release name and not
+ *  into the version the phone reports. Nagram's 13.4.6.1268 installs as versionName 13.4.6 with versionCode 1268, so comparing
+ *  names alone offered it again after every update (#435). Codes below 100 prove nothing: 1.2.1 is an ordinary release after 1.2. */
+private fun releaseNamedByVersionCode(app: AppItem, installed: String, versionCode: Long): VersionOption? {
+    if (versionCode < 100L) return null
+    val core = parseVersionSpec(installed)?.core ?: return null
+    return app.availableVersions.firstOrNull { v ->
+        val listed = parseVersionSpec(v.displayVersion())?.core ?: return@firstOrNull false
+        listed.last() == versionCode && (listed.size == 1 || trimTrailingZeros(listed.dropLast(1)) == core)
+    }
+}
+
 fun hasAvailableUpdate(
     app: AppItem,
     installed: String?,
@@ -788,6 +800,9 @@ fun hasAvailableUpdate(
     if (isComparableVersion(offerCmp) && isComparableVersion(installed) && compareVersions(offerCmp, installed) < 0) return false
     // A release published long before the installed build is an old listing, not an update — however high its number.
     if (offerPredatesInstalled(offerOpt?.date, installedLastUpdateTime)) return false
+    if (!isPatchedBuildApp(app)) releaseNamedByVersionCode(app, installed, installedVersionCode)?.let {
+        return compareVersions(offerCmp, it.displayVersion()) > 0
+    }
 
     val known = installedAs(app, installed, build) ?: build?.takeIf {
         (it.versionName == installed || compareVersions(it.versionName, installed) == 0) && !stampNamesNewerBuild(it.offered, installed)

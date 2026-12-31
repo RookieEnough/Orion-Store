@@ -631,8 +631,7 @@ object Orbit {
     /** A release newer than GitHub's Latest tag is not Stable. Nightly and Beta builds published ahead of that tag were wearing the Stable badge. */
     private fun CatalogProcessor.Release.pastLatest(latest: String): CatalogProcessor.Release {
         if (tag == latest) return this
-        val file = assets.firstOrNull()?.first.orEmpty()
-        if (CatalogProcessor.detectStream(file, tag, prerelease, name) != "Stable") return this
+        if (CatalogProcessor.detectStream(CatalogProcessor.streamFile(assets), tag, prerelease, name) != "Stable") return this
         val newer = compareVersions(CatalogProcessor.extractVersion(tag) ?: tag, CatalogProcessor.extractVersion(latest) ?: latest) > 0
         return if (newer) CatalogProcessor.Release(tag, name, true, date, assets, downloads, "Nightly", notes, id, assetDates, assetIds) else this
     }
@@ -879,7 +878,7 @@ object Orbit {
                             val assets = parseExpandedAssets(expHtml, allowZip)
                             if (assets.isEmpty()) return@withPermit true to null
                             var isPre = "prerelease" in entry.tag.lowercase() ||
-                                CatalogProcessor.detectStream(assets.first().first, entry.tag, false, entry.title) != "Stable"
+                                CatalogProcessor.detectStream(CatalogProcessor.streamFile(assets), entry.tag, false, entry.title) != "Stable"
                             if (!isPre) {
                                 val tagHtml = runCatching { Net.text("$repoUrl/releases/tag/$encTag", c = Net.browser) }.getOrNull().orEmpty()
                                 if (tagHtml.isNotBlank()) {
@@ -905,7 +904,7 @@ object Orbit {
                 val assets = parseExpandedAssets(expHtml, allowZip)
                 if (assets.isEmpty()) continue
                 var isPre = "prerelease" in entry.tag.lowercase() ||
-                    CatalogProcessor.detectStream(assets.first().first, entry.tag, false, entry.title) != "Stable"
+                    CatalogProcessor.detectStream(CatalogProcessor.streamFile(assets), entry.tag, false, entry.title) != "Stable"
                 if (!isPre) {
                     val tagHtml = runCatching { Net.text("$repoUrl/releases/tag/$encTag", c = Net.browser) }.getOrNull().orEmpty()
                     if (tagHtml.isNotBlank()) {
@@ -1483,7 +1482,7 @@ object Orbit {
         return CatalogProcessor.filterByPackage(rel, o.packageName).filter { r ->
             if (rFilter != null && !rFilter.containsMatchIn(r.name) && !rFilter.containsMatchIn(r.tag)) return@filter false
             if (o.verifyLatestTag && !allowPre) {
-                val stream = r.channel ?: CatalogProcessor.detectStream(r.assets.firstOrNull()?.first.orEmpty(), r.tag, r.prerelease, r.name)
+                val stream = r.channel ?: CatalogProcessor.detectStream(CatalogProcessor.streamFile(r.assets), r.tag, r.prerelease, r.name)
                 if (stream != "Stable" || r.prerelease) return@filter false
             }
             allowPre || !r.prerelease || channelBuild(r)
@@ -1507,9 +1506,8 @@ object Orbit {
                     }.distinctBy { it.url }
             } else emptyList()
             val optDate = variants.fold(r.date) { acc, v -> CatalogProcessor.maxIsoDate(acc, v.date) }
-            val streamAsset = (apks.firstOrNull { "debug" !in it.first.lowercase() } ?: apks.firstOrNull())?.first.orEmpty()
             VersionOption(
-                r.channel ?: CatalogProcessor.detectStream(streamAsset, r.tag, r.prerelease, r.name),
+                r.channel ?: CatalogProcessor.detectStream(CatalogProcessor.streamFile(apks), r.tag, r.prerelease, r.name),
                 ver,
                 optDate,
                 variants,
