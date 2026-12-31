@@ -396,6 +396,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                             val installFocus = remember { androidx.compose.ui.focus.FocusRequester() }
                             if (Device.isTv) LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { installFocus.requestFocus() } }
                             Main(if (isZip) Sym.BoltFilled else Sym.InstallMobile, readyLabel, enabled = !installing && vm.flashingId != app.id, busy = installing || vm.flashingId == app.id, focus = installFocus) { action() }
+                            if (!isZip) Side(Sym.SaveAlt, stringResource(R.string.detail_export_apk_to_downloads), enabled = !installing) { vm.exportApk(app, ready) }
                             Side(Sym.Delete, if (isZip) stringResource(R.string.detail_remove_zip) else stringResource(R.string.detail_remove_apk), enabled = !installing && vm.flashingId != app.id) { vm.haptic(H.MEDIUM); vm.deleteReadyFile(app, ready) }
                         }
                         cleanup != null && android && !isMagisk -> {
