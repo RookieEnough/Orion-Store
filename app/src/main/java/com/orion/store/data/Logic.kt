@@ -1486,16 +1486,20 @@ fun applyFormFactor(list: List<Pair<AppVariant, Pair<Boolean, Boolean>>>, device
  * primary. Several flavors sharing the locked arch (full vs foss, or a standard build
  * the listing keyword pushed into secondary beside an fdroid primary) open the picker,
  * as does a lone secondary build, which the user should see and tap themselves.
+ *
+ * [strictFilter]: the secondary builds were left out by a filter the user set (Orbit's APK
+ * filter), which already answers the flavor question, so they do not count (#437).
  */
 fun lockedVariantPick(
     picks: List<AppVariant>,
     secondary: List<AppVariant>,
     s: Settings,
     device: FormFactor = if (Device.isTv) FormFactor.TV else FormFactor.PHONE,
+    strictFilter: Boolean = false,
 ): AppVariant? {
     if (!s.lockVariant || s.preferredVariant.isEmpty()) return null
     val wantTv = device == FormFactor.TV || s.preferredVariant.equals("TV", true)
-    val allMatches = (picks + secondary.filter(::isInstallableVariant))
+    val allMatches = (if (strictFilter) picks else picks + secondary.filter(::isInstallableVariant))
         .distinctBy { it.url }
         .filter { it.arch.equals(s.preferredVariant, true) }
     // On a phone/tablet, TV builds (e.g. BitChordTV-arm64-v8a) belong in extra APKs and must not
@@ -1515,18 +1519,20 @@ fun lockedVariantPick(
  *  set should surface the best flavor of their arch, not whichever the keyword kept. Other-arch
  *  and wrong-form-factor builds tuck into the hidden "show all APKs" section so nothing becomes
  *  unreachable. When no locked-arch build exists anywhere the full primary list shows, never an
- *  empty picker, and secondary builds keep their existing hidden behavior. */
+ *  empty picker, and secondary builds keep their existing hidden behavior. With [strictFilter]
+ *  (see [lockedVariantPick]) secondary builds always stay in the hidden section. */
 fun lockedPickerSplit(
     primary: List<AppVariant>,
     secondary: List<AppVariant>,
     s: Settings,
     device: FormFactor = if (Device.isTv) FormFactor.TV else FormFactor.PHONE,
+    strictFilter: Boolean = false,
 ): Pair<List<AppVariant>, List<AppVariant>> {
     val primaryUrls = primary.mapTo(HashSet()) { it.url }
     val extra = secondary.filter { it.url !in primaryUrls }.distinctBy { it.url }
     if (!s.lockVariant || s.preferredVariant.isEmpty()) return primary to extra
     val pool = (primary + extra).distinctBy { it.url }
-    val archMatches = pool.filter { it.arch.equals(s.preferredVariant, true) }
+    val archMatches = (if (strictFilter) primary.distinctBy { it.url } else pool).filter { it.arch.equals(s.preferredVariant, true) }
         .sortedBy { CatalogProcessor.flavorRank(it.name.ifBlank { it.url }) }
     if (archMatches.isEmpty()) return primary to extra
     val wantTv = device == FormFactor.TV || s.preferredVariant.equals("TV", true)

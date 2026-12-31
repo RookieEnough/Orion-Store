@@ -175,13 +175,15 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         if (app.id in Defaults.MICROG_DEPENDENT_APPS && ready == null && MICROG_PACKAGES.none { runCatching { vm.tracker.appInfo(it).installed }.getOrDefault(false) }) { microG = true; return }
         vm.download(app, u)
     }
+    // Orbit's secondary builds are the ones the user's own APK filter left out; the catalog's were left out by a listing keyword
+    val strictFilter = Orbit.owns(app.id)
     fun proceed(v: VersionOption, allowLockedSkip: Boolean = true) {
         val picks = v.variants.filter(::isInstallableVariant).ifEmpty { v.variants }
         if (picks.size > 1) {
             // Lock variant: skip the picker only when the locked arch has exactly one phone/TV flavor,
             // and never when the user explicitly picked a version from the version list so cross-ABI
             // flavors (e.g. mpv-android allstorage-universal) stay reachable (#337).
-            if (allowLockedSkip) lockedVariantPick(picks, v.secondaryVariants, s, deviceFormFactor)?.let { microGThen(it.url); return }
+            if (allowLockedSkip) lockedVariantPick(picks, v.secondaryVariants, s, deviceFormFactor, strictFilter)?.let { microGThen(it.url); return }
             target = v; variants = true
         } else microGThen(picks.firstOrNull()?.url ?: app.downloadUrl)
     }
@@ -200,7 +202,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                 if (shown != null) proceed(shown) else {
                     val picks = app.variants.filter(::isInstallableVariant).ifEmpty { app.variants }
                     if (picks.size > 1) {
-                        lockedVariantPick(picks, app.availableVersions.firstOrNull()?.secondaryVariants.orEmpty(), s, deviceFormFactor)
+                        lockedVariantPick(picks, app.availableVersions.firstOrNull()?.secondaryVariants.orEmpty(), s, deviceFormFactor, strictFilter)
                             ?.let { microGThen(it.url); return }
                         variants = true
                     } else microGThen(picks.firstOrNull()?.url ?: app.downloadUrl)
@@ -808,7 +810,7 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
         // With a locked variant the sheet shows only that arch by default; other-arch and wrong-form-factor builds move into the
         // hidden section below so they stay reachable. Labels still resolve against the full set.
         val (shownPrimary, hiddenRaw) = remember(rawPrimary, rawSecondary, s.lockVariant, s.preferredVariant, deviceFormFactor) {
-            lockedPickerSplit(rawPrimary, rawSecondary, s, deviceFormFactor)
+            lockedPickerSplit(rawPrimary, rawSecondary, s, deviceFormFactor, strictFilter)
         }
         val list2 = remember(shownPrimary, raw, abis, deviceFormFactor, s.lockVariant, s.preferredVariant) {
             shownPrimary.map { it to archCompat(it.arch, raw, abis) }
