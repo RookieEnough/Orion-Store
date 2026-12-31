@@ -108,6 +108,11 @@ object CatalogProcessor {
         }
     }
 
+    /** The file that tells which channel a release is on. Many projects attach a debug APK beside the real one, and GitHub lists
+     *  "app-debug.apk" before "app.apk", so a debug file only counts when there is nothing else (#403). */
+    fun streamFile(assets: List<Triple<String, String, Long?>>): String =
+        (assets.firstOrNull { "debug" !in it.first.lowercase() } ?: assets.firstOrNull())?.first.orEmpty()
+
     private fun sanitizeUrl(u: String?): String = u?.trim().let { if (it.isNullOrEmpty() || it.lowercase().startsWith("javascript:")) "#" else it }
 
     fun parseSize(s: String?): Double {
@@ -647,8 +652,7 @@ object CatalogProcessor {
             val cands = r.assets.filter { (n, u) -> isInstallerAsset(n, u) }
             val assets = if (kw == null) cands else matchKeywordRelaxed(kw, cands, r)
             if (assets.isEmpty()) return@mapNotNull null
-            val streamAsset = assets.firstOrNull { "debug" !in it.first.lowercase() }?.first ?: assets[0].first
-            val stream = r.channel ?: detectStream(streamAsset, r.tag, r.prerelease, r.name, flagAuthoritative = true)
+            val stream = r.channel ?: detectStream(streamFile(assets), r.tag, r.prerelease, r.name, flagAuthoritative = true)
             val tagV = r.tag.takeIf { it.lowercase() !in setOf("latest", "all") }?.let(::extractVersion)
             val fileV = extractVersion(assets[0].first)
             // A usable tag version (2+ numeric parts) outranks the asset filename: a misnamed file
