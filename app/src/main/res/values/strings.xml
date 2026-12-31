@@ -3207,8 +3207,8 @@
     <string name="detail_copy_version">Copy version</string>
     <string name="detail_version_copied">Version copied</string>
     <string name="detail_open_source_repo">Open source repository</string>
-    <string name="settings_detail_back_arrow">Back arrow on app pages</string>
-    <string name="settings_detail_back_arrow_desc">Show a back arrow in the top bar of app detail pages</string>
+    <string name="settings_detail_back_arrow">Back arrow</string>
+    <string name="settings_detail_back_arrow_desc">Show a back arrow at the top of app pages and Settings</string>
     <string name="settings_verifier_placeholder">Placeholder detected. Sideloading is protected.</string>
     <string name="settings_verifier_allow_timeout">Allow on verification timeout</string>
     <string name="settings_verifier_allow_timeout_desc">Sets verifier_default_response=1 when securing so timed-out checks allow installs.</string>

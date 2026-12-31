@@ -684,8 +684,9 @@ class AppTracker(val ctx: Context) {
 
     fun deleteFile(name: String) { val f = Downloads.file(name) ?: throw NativeError("INVALID_FILE_NAME"); Downloads.io { Bundles.delete(f) } }
 
+    /** Puts a downloaded file into the public Downloads folder. With [keep] Orion's own copy stays, for a file still waiting to be installed. */
     @Suppress("DEPRECATION")
-    suspend fun exportFile(name: String): String = withContext(Dispatchers.IO) {
+    suspend fun exportFile(name: String, keep: Boolean = false): String = withContext(Dispatchers.IO) {
         val src = Downloads.file(name) ?: throw NativeError("INVALID_FILE_NAME")
         if (!src.exists()) throw NativeError(ctx.getString(R.string.apptracker_file_not_found))
         try {
@@ -695,7 +696,8 @@ class AppTracker(val ctx: Context) {
             while (dest.exists()) dest = File(pub, "${stem}_${i++}$ext")
             src.copyTo(dest)
             if (dest.length() != src.length()) throw NativeError(ctx.getString(R.string.apptracker_verification_failed))
-            src.delete(); dest.absolutePath
+            if (!keep) src.delete()
+            dest.absolutePath
         } catch (e: NativeError) { throw e } catch (e: Exception) { throw NativeError(ctx.getString(R.string.apptracker_export_failed, e.message)) }
     }
 

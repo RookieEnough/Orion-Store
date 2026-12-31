@@ -2840,9 +2840,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         toast(ctx.getString(R.string.vm_all_updates_completed)); haptic(H.SUCCESS)
     }
 
-    fun exportApk(app: AppItem, file: String) = viewModelScope.launch {
+    fun exportApk(app: AppItem, file: String) = exportApk(app.id, file)
+
+    /** A file that is still ready to install is copied, not moved, so Install keeps working after it was saved. */
+    fun exportApk(appId: String, file: String) = viewModelScope.launch {
         haptic(H.SELECTION)
-        try { tracker.exportFile(file); toast(ctx.getString(R.string.vm_exported_to_downloads)); haptic(H.SUCCESS); upd { it.copy(pendingCleanup = it.pendingCleanup - app.id) } }
+        try { tracker.exportFile(file, keep = d.readyToInstall[appId] == file); toast(ctx.getString(R.string.vm_exported_to_downloads)); haptic(H.SUCCESS); upd { it.copy(pendingCleanup = it.pendingCleanup - appId) } }
         catch (e: Exception) { error(e.message ?: ctx.getString(R.string.vm_export_failed)) }
     }
 

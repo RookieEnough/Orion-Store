@@ -1300,7 +1300,8 @@ private fun Hub(vm: MainViewModel, s: Settings, d: DataState, active: Int, ready
     val cs = MaterialTheme.colorScheme
     fun cat(id: String) = CATS.first { it.id == id }
     Column(Modifier.fillMaxSize().background(cs.surface).verticalScroll(rememberScrollState()).readableWidth().windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).padding(bottom = 32.dp)) {
-        Row(Modifier.padding(start = 24.dp, end = 16.dp, top = 24.dp), verticalAlignment = Alignment.Top) {
+        if (s.showDetailBackArrow) BackArrow { vm.close(Overlay.SETTINGS) }
+        Row(Modifier.padding(start = 24.dp, end = 16.dp, top = if (s.showDetailBackArrow) 4.dp else 24.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 Text("Settings", style = MaterialTheme.typography.displaySmallEmphasized)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1429,6 +1430,11 @@ private fun Hub(vm: MainViewModel, s: Settings, d: DataState, active: Int, ready
         }
     }
 }
+
+/** The same optional arrow app pages have, on its own line so large titles keep their place (#439). */
+@Composable
+private fun BackArrow(onBack: () -> Unit) =
+    IconButton(onBack, Modifier.padding(start = 12.dp, top = 4.dp)) { Icon(Sym.ArrowBack, stringResource(R.string.xtra_back)) }
 
 /** Hub section header with an optional trailing action. */
 @Composable
@@ -1590,7 +1596,9 @@ private fun Page(cat: Cat, modifier: Modifier, onBack: () -> Unit, content: @Com
             Box(Modifier.fillMaxWidth().clipToBounds().background(Brush.verticalGradient(listOf(bg, cs.surface)))) {
                 Spinner(cat.shape, fg.copy(.08f), 260.dp, Modifier.align(Alignment.TopEnd).offset(70.dp, (-30).dp), periodMs = 40_000)
                 Column(Modifier.readableWidth().windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).padding(bottom = 12.dp)) {
-                    Box(Modifier.padding(start = 24.dp, top = 24.dp).size(72.dp), contentAlignment = Alignment.Center) {
+                    val arrow = LocalS.current.showDetailBackArrow
+                    if (arrow) BackArrow(onBack)
+                    Box(Modifier.padding(start = 24.dp, top = if (arrow) 4.dp else 24.dp).size(72.dp), contentAlignment = Alignment.Center) {
                         Spinner(cat.shape, fg.copy(.16f), 72.dp, periodMs = 18_000)
                         Icon(cat.icon, null, Modifier.size(34.dp), tint = fg)
                     }
@@ -1752,9 +1760,12 @@ fun DownloadsSheet(vm: MainViewModel, onDismiss: () -> Unit) = OrionSheet(onDism
                                 IconButton({ vm.installingId = null }) { Icon(Sym.Close, stringResource(R.string.settings_stop_waiting)) }
                             }
                             vm.scanningId == id -> LoadingIndicator(Modifier.size(28.dp))
-                            else -> Button({
-                                if (a == null) vm.toast(ctx.getString(R.string.settings_download_unlinked)) else vm.installFile(a, file)
-                            }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text(stringResource(R.string.common_install)) }
+                            else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (!file.endsWith(".zip", true)) IconButton({ vm.exportApk(id, file) }) { Icon(Sym.SaveAlt, stringResource(R.string.detail_export_apk_to_downloads)) }
+                                Button({
+                                    if (a == null) vm.toast(ctx.getString(R.string.settings_download_unlinked)) else vm.installFile(a, file)
+                                }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.SmallContentPadding) { Text(stringResource(R.string.common_install)) }
+                            }
                         }
                     }) { Text(a?.name ?: id, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }

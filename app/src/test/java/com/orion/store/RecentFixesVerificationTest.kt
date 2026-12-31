@@ -231,7 +231,7 @@ class RecentFixesVerificationTest {
             }
         }
         pump(800)
-        val row = rule.onNodeWithText("Back arrow on app pages")
+        val row = rule.onNodeWithText("Back arrow")
         row.assertExists()
         row.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         pump(300)
