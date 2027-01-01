@@ -539,6 +539,68 @@ private fun extractDivByClass(html: String, className: String): String? {
 /** Extracts the release body HTML block from a public GitHub release web page when API calls hit rate limits. */
 internal fun extractGithubWebReleaseNotes(html: String): String? = extractDivByClass(html, "markdown-body")
 
+/** One GitHub release's JSON, fetched once per session however many readers ask for it: the release notes and
+ *  [fetchSourceLag] read the same `/releases/tags/` response, so opening a page costs one call, not two.
+ *  A failed call is forgotten, so the next page open tries again. */
+private val githubReleaseRaw = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<String?>>()
+
+private suspend fun githubReleaseJson(url: String, h: Map<String, String>): String? {
+    val mine = kotlinx.coroutines.CompletableDeferred<String?>()
+    val held = githubReleaseRaw.putIfAbsent(url, mine)
+    if (held != null) return held.await()
+    val raw = runCatching { Net.text(url, h) }
+        .recoverCatching { e -> if (e is HttpError && (e.code == 401 || e.code == 403) && h.isNotEmpty()) Net.text(url) else throw e }
+        .getOrNull()
+    if (raw == null) githubReleaseRaw.remove(url, mine)
+    mine.complete(raw)
+    return raw
+}
+
+/**
+ * A GitHub release whose files came out long after the code its tag points to.
+ *
+ * GitHub documents a release's `created_at` as the date of the commit the release was made from, not the date it was
+ * published. When a release's APK appears months after that commit, the "Source code" archive on the release is older than
+ * the APK next to it, so the APK can't have been built from it. That is how a project can publish closed builds from a repo
+ * that looks open: the same old commit gets a new tag for every release while the APKs keep changing.
+ *
+ * Not proof on its own (a maintainer can publish a draft late, or re-upload a build), which is why it is shown as a fact
+ * with both dates, and only past [SOURCE_LAG_DAYS].
+ */
+data class SourceLag(val sourceAt: Long, val releasedAt: Long, val url: String) {
+    val days: Long get() = (releasedAt - sourceAt) / 86_400_000L
+}
+
+const val SOURCE_LAG_DAYS = 30L
+
+/** Reads a GitHub release JSON object into a [SourceLag], or null when its files came out within [SOURCE_LAG_DAYS] of its commit. */
+internal fun parseSourceLag(raw: String): SourceLag? {
+    val o = runCatching { json.parseToJsonElement(raw) as JsonObject }.getOrNull() ?: return null
+    fun JsonObject.s(k: String) = (get(k) as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+    fun ms(iso: String) = if (iso.isEmpty()) 0L else parseReleaseEpochMs(iso)
+    val source = ms(o.s("created_at")).takeIf { it > 0 } ?: return null
+    // The newest installable file decides: an APK uploaded later than the release itself is newer than its source too
+    val files = (o["assets"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        .filter { CatalogProcessor.isInstallerAsset(it.s("name"), it.s("browser_download_url")) }
+    if (files.isEmpty()) return null
+    val released = maxOf(ms(o.s("published_at")), files.maxOf { ms(it.s("updated_at")) })
+    if (released - source < SOURCE_LAG_DAYS * 86_400_000L) return null
+    return SourceLag(source, released, o.s("html_url"))
+}
+
+/** [SourceLag] for the release of [app] tagged [tag]. GitHub only: it is the host that documents `created_at` as the commit date. */
+suspend fun fetchSourceLag(app: AppItem, tag: String, githubToken: String): SourceLag? {
+    if (tag.isBlank() || appRepo(app)?.provider != "github") return null
+    val h = if (githubToken.isNotEmpty()) mapOf("Authorization" to "Bearer $githubToken") else emptyMap()
+    val altTag = if (tag.startsWith("v", ignoreCase = true)) tag.drop(1) else "v$tag"
+    for (t in listOf(tag, altTag).distinct()) {
+        val url = releaseNotesApi(app, t)?.first ?: continue
+        val raw = githubReleaseJson(url, h) ?: continue
+        return parseSourceLag(raw)
+    }
+    return null
+}
+
 suspend fun fetchReleaseNotes(app: AppItem, tag: String, githubToken: String): String? {
     val api = releaseNotesApi(app, tag)
     if (api == null) {
@@ -557,10 +619,11 @@ suspend fun fetchReleaseNotes(app: AppItem, tag: String, githubToken: String): S
     val r = appRepo(app)
     val h = if ("api.github.com" in url && githubToken.isNotEmpty()) mapOf("Authorization" to "Bearer $githubToken") else emptyMap()
     suspend fun fetchApi(apiUrl: String): String? {
-        val raw = runCatching { if ("gitlab" in apiUrl) GitlabPace.text(apiUrl, h) else Net.text(apiUrl, h) }
+        val raw = (if ("api.github.com" in apiUrl) githubReleaseJson(apiUrl, h)
+        else runCatching { if ("gitlab" in apiUrl) GitlabPace.text(apiUrl, h) else Net.text(apiUrl, h) }
             .recoverCatching { e ->
                 if (e is HttpError && (e.code == 401 || e.code == 403) && h.isNotEmpty()) Net.text(apiUrl) else throw e
-            }.getOrNull() ?: return null
+            }.getOrNull()) ?: return null
         return runCatching {
             cleanNotes(CatalogProcessor.str((json.parseToJsonElement(raw) as kotlinx.serialization.json.JsonObject)[field]).orEmpty())
         }.getOrNull()

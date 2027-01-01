@@ -491,6 +491,9 @@
     <string name="detail_show_less">Show less</string>
     <string name="detail_source_code">Source code</string>
     <string name="detail_source_safety">Source &amp; safety</string>
+    <string name="detail_source_older_title">Source is older than this release</string>
+    <string name="detail_source_older_body">The code this release points to is from %1$s, its APK from %2$s (%3$d days later). The APK may not be built from the published code.</string>
+    <string name="detail_open_release_page">Open the release page</string>
     <string name="detail_stop_ignoring_this_update">Stop ignoring this update</string>
     <string name="detail_tap_to_hide">Tap to hide</string>
     <string name="detail_the_apk_for">"The APK for "</string>
