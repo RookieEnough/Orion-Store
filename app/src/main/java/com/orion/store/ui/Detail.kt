@@ -243,6 +243,8 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
     val notes = directNotes ?: fetchedNotes
     // Asked of the repo's host once per session: a fork shows where it came from
     val fork by produceState<ForkInfo?>(null, app.id, sourceRepoUrl(app)) { value = fetchForkOf(app, s.githubToken) }
+    // Reads the same release JSON as the notes above: a release whose files came out long after the commit it was tagged on
+    val sourceLag by produceState<SourceLag?>(null, app.id, notesTag) { value = fetchSourceLag(app, notesTag, s.githubToken) }
     // Anything that ends up as an APK on this phone can be read first: a downloaded file, the installed copy, or the direct link
     val directApk = remember(app) { inspectUrl(app) }
     val hasRepo = remember(app) { appRepo(app) != null }
@@ -685,7 +687,8 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                 SectionTitle(stringResource(R.string.detail_source_safety), Modifier.padding(top = 20.dp))
                 val repo = sourceRepoUrl(app)
                 val f = fork
-                val n = 1 + (if (repo != null) 1 else 0) + (if (f != null) 1 else 0)
+                val lag = sourceLag
+                val n = 1 + (if (repo != null) 1 else 0) + (if (f != null) 1 else 0) + (if (lag != null) 1 else 0)
                 var at = 0
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                     repo?.let { r ->
@@ -701,6 +704,15 @@ fun DetailScreen(vm: MainViewModel, base: AppItem) {
                             leadingContent = { IconBox(Sym.AccountTree, cs.secondary) }, trailingContent = { Icon(Sym.OpenInNew, stringResource(R.string.detail_open_the_original_project)) },
                             supportingContent = { Text(listOfNotNull(it.parent, it.stars?.let { n -> stringResource(R.string.detail_stars, compactCount(n)) }).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis) }) {
                             Text(stringResource(R.string.detail_forked_from), style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                    // The release's own "Source code" archive is older than its APK by months: said with both dates, not as a verdict
+                    lag?.let { l ->
+                        val day = remember { java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM) }
+                        SegmentedListItem({ vm.haptic(H.SELECTION); if (l.url.isNotEmpty()) vm.tracker.open(l.url) }, ListItemDefaults.segmentedShapes(at++, n), colors = ListItemDefaults.segmentedColors(containerColor = cs.surfaceContainer),
+                            leadingContent = { IconBox(Sym.WarningAmber, cs.tertiary) }, trailingContent = { Icon(Sym.OpenInNew, stringResource(R.string.detail_open_release_page)) },
+                            supportingContent = { Text(stringResource(R.string.detail_source_older_body, day.format(java.util.Date(l.sourceAt)), day.format(java.util.Date(l.releasedAt)), l.days)) }) {
+                            Text(stringResource(R.string.detail_source_older_title), style = MaterialTheme.typography.titleMedium)
                         }
                     }
                     SegmentedListItem({ vm.haptic(H.SELECTION); vm.vtTarget = app }, ListItemDefaults.segmentedShapes(at, n), colors = ListItemDefaults.segmentedColors(containerColor = cs.surfaceContainer),
