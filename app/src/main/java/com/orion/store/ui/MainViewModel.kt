@@ -3357,7 +3357,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             materiallyChanged = false
             val nextOrbit = st.orbit.map { existing ->
                 if (existing.id != id) existing
-                else if (existing.url == fresh.url && existing.apkFilter == fresh.apkFilter && existing.versionRegex == fresh.versionRegex &&
+                else if (existing.url == fresh.url && existing.apkFilter == fresh.apkFilter && existing.apkFilterInvert == fresh.apkFilterInvert && existing.linkFilter == fresh.linkFilter && existing.versionRegex == fresh.versionRegex &&
                     existing.releaseFilter == fresh.releaseFilter && existing.includePre == fresh.includePre && existing.verifyLatestTag == fresh.verifyLatestTag &&
                     existing.token == fresh.token) {
                     val merged = existing.copy(
