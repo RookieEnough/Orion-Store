@@ -2569,6 +2569,10 @@
     <string name="orbit_paste_or_choose_local">Paste an image link or choose a local file</string>
     <string name="orbit_paste_public_shot_hint">Paste public image link (Play Store, author site, or GitHub)</string>
     <string name="orbit_refresh_source">Refresh source</string>
+    <string name="orbit_apk_filter_invert">Exclude matching files</string>
+    <string name="orbit_apk_filter_invert_desc">Skip the APK files the filter matches and keep all the others</string>
+    <string name="orbit_link_filter">Link filter</string>
+    <string name="orbit_link_filter_hint">Pattern a download link on the page must match, like BETA</string>
     <string name="orbit_release_title_filter">Release title filter</string>
     <string name="orbit_release_title_filter_hint">Pattern the release title or tag must match, like ^Release v</string>
     <string name="orbit_reset_icon">Reset icon</string>

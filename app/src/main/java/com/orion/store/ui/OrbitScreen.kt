@@ -653,7 +653,7 @@ fun OrbitAddSheet(vm: MainViewModel, base: OrbitApp?, onDismiss: () -> Unit) = O
         }
     }
     // Filter / regex / toggle tuning runs locally in 0ms once raw releases are cached, fetching once on demand if editing
-    val filterKey = "${draft?.apkFilter}|${draft?.includePre}|${draft?.versionRegex}|${draft?.releaseFilter}|${draft?.verifyLatestTag}|${draft?.token}|$globalPre"
+    val filterKey = "${draft?.apkFilter}|${draft?.apkFilterInvert}|${draft?.linkFilter}|${draft?.includePre}|${draft?.versionRegex}|${draft?.releaseFilter}|${draft?.verifyLatestTag}|${draft?.token}|$globalPre"
     LaunchedEffect(filterKey) {
         val u = url.trim(); val dr = draft ?: return@LaunchedEffect
         if (!u.startsWith("http") || dr.url != u) return@LaunchedEffect
@@ -676,6 +676,7 @@ fun OrbitAddSheet(vm: MainViewModel, base: OrbitApp?, onDismiss: () -> Unit) = O
             }
         }
     }
+    val linkFilterErr = remember(draft?.linkFilter) { draft?.linkFilter?.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.isFailure } == true }
     val apkFilterErr = remember(draft?.apkFilter) { draft?.apkFilter?.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.isFailure } == true }
     val versionRegexErr = remember(draft?.versionRegex) { draft?.versionRegex?.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.isFailure } == true }
     val releaseFilterErr = remember(draft?.releaseFilter) { draft?.releaseFilter?.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.isFailure } == true }
@@ -721,6 +722,16 @@ fun OrbitAddSheet(vm: MainViewModel, base: OrbitApp?, onDismiss: () -> Unit) = O
                     }
                     OrbitField(dr.apkFilter, { draft = draft?.copy(apkFilter = it) }, stringResource(R.string.orbit_apk_filter),
                         hint = if (apkFilterErr) stringResource(R.string.orbit_invalid_regex) else stringResource(R.string.orbit_apk_filter_hint), error = apkFilterErr)
+                    if (dr.apkFilter.isNotBlank()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHigh).clickable { draft = draft?.copy(apkFilterInvert = !dr.apkFilterInvert) }
+                        .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.orbit_apk_filter_invert), style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.orbit_apk_filter_invert_desc), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        }
+                        Switch(dr.apkFilterInvert, { draft = draft?.copy(apkFilterInvert = it) })
+                    }
+                    if (dr.linkFilter.isNotBlank() || Orbit.sourceOf(dr.url) == OrbitSource.WEB) OrbitField(dr.linkFilter, { cachedReleases = null; draft = draft?.copy(linkFilter = it) }, stringResource(R.string.orbit_link_filter),
+                        hint = if (linkFilterErr) stringResource(R.string.orbit_invalid_regex) else stringResource(R.string.orbit_link_filter_hint), error = linkFilterErr)
                     OrbitField(dr.versionRegex, { draft = draft?.copy(versionRegex = it) }, stringResource(R.string.orbit_version_pattern),
                         hint = if (versionRegexErr) stringResource(R.string.orbit_invalid_regex) else stringResource(R.string.orbit_version_pattern_hint), error = versionRegexErr)
                     OrbitField(dr.releaseFilter, { draft = draft?.copy(releaseFilter = it) }, stringResource(R.string.orbit_release_title_filter),

@@ -744,6 +744,27 @@ class LogicTest {
         assertEquals("$raw/fastlane/metadata/android/en-US/images/icon.png", pickReadmeIcon(imgs))
     }
 
+    @Test fun orbitReadsObtainiumInvertedApkFilterAndLinkFilter() {
+        val extra = "{\"apkFilterRegEx\": \"\\\\barm\\\\b|x86|x64\", \"invertAPKFilter\": true, \"customLinkFilterRegex\": \"BETA\"}"
+        val export = kotlinx.serialization.json.buildJsonObject {
+            put("apps", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.buildJsonObject {
+                put("id", kotlinx.serialization.json.JsonPrimitive("com.example.beta")); put("url", kotlinx.serialization.json.JsonPrimitive("https://example.org/beta/"))
+                put("name", kotlinx.serialization.json.JsonPrimitive("Example")); put("additionalSettings", kotlinx.serialization.json.JsonPrimitive(extra))
+            })))
+        }.toString()
+        val o = Orbit.parseImport(export, 0).single()
+        assertTrue(o.apkFilterInvert); assertEquals("BETA", o.linkFilter); assertEquals("\\barm\\b|x86|x64", o.apkFilter)
+        val files = listOf("Example-BETA-arm.apk", "Example-BETA-x86.apk", "Example-BETA-x64.apk", "Example-BETA-arm64.apk")
+        val rel = com.orion.store.data.CatalogProcessor.Release("1.2.3", "", false, "", files.map { Triple(it, "https://example.org/$it", 1L) })
+        assertEquals(listOf("Example-BETA-arm64.apk"), Orbit.versionsOf(o, listOf(rel)).single().variants.map { it.name })
+        assertEquals(listOf("Example-BETA-arm.apk", "Example-BETA-x86.apk", "Example-BETA-x64.apk"), Orbit.versionsOf(o.copy(apkFilterInvert = false), listOf(rel)).single().variants.map { it.name })
+        val back = Orbit.parseImport(Orbit.export(listOf(o)), 0).single()
+        assertTrue(back.apkFilterInvert); assertEquals("BETA", back.linkFilter)
+        assertFalse(Orbit.sameEntry(o, o.copy(id = "other", apkFilterInvert = false)))
+        assertFalse(Orbit.sameEntry(o, o.copy(id = "other", linkFilter = "")))
+        assertFalse(Orbit.parseImport(export.replace("invertAPKFilter", "unrelated"), 0).single().apkFilterInvert)
+    }
+
     @Test fun orbitReadsObtainiumAndSources() {
         val extra = "{" + "\"apkFilterRegEx\": \"web-release\", \"includePrereleases\": true" + "}"
         val export = kotlinx.serialization.json.buildJsonObject {

@@ -39,6 +39,10 @@ import java.net.URLEncoder
     val packageName: String? = null,
     /** Obtainium's apkFilterRegEx: only APK files whose names match. */
     val apkFilter: String = "",
+    /** Obtainium's invertAPKFilter: the APK filter drops the files that match instead of keeping them. */
+    val apkFilterInvert: Boolean = false,
+    /** Obtainium's customLinkFilterRegex: on a web page, only links that match are read as downloads. */
+    val linkFilter: String = "",
     val includePre: Boolean = false,
     /** Obtainium's versionExtractionRegEx: the version is read from the release tag with it (first group, or the whole match). */
     val versionRegex: String = "",
@@ -189,7 +193,7 @@ object Orbit {
         if (a.id == b.id) return true
         if (a.url.trim().trimEnd('/') != b.url.trim().trimEnd('/')) return false
         if (normalizePackageName(a.packageName) != normalizePackageName(b.packageName)) return false
-        if (a.apkFilter != b.apkFilter || a.versionRegex != b.versionRegex || a.releaseFilter != b.releaseFilter) return false
+        if (a.apkFilter != b.apkFilter || a.apkFilterInvert != b.apkFilterInvert || a.linkFilter != b.linkFilter || a.versionRegex != b.versionRegex || a.releaseFilter != b.releaseFilter) return false
         return a.name.isBlank() || b.name.isBlank() || a.name.equals(b.name, ignoreCase = true)
     }
 
@@ -426,7 +430,7 @@ object Orbit {
         OrbitSource.DISCORD -> discord(o.url)
         OrbitSource.APPGALLERY -> appGallery(o.url)
         OrbitSource.APK -> listOf(direct(o.url))
-        OrbitSource.WEB -> page(o.url)
+        OrbitSource.WEB -> page(o.url, o.linkFilter)
     }
 
     private fun JsonObject.str(k: String) = (get(k) as? JsonPrimitive)?.contentOrNull.orEmpty()
@@ -1032,8 +1036,8 @@ object Orbit {
     }
 
     /** Any web page that links to APKs. If the page only links to a download step, that step is read too. */
-    private suspend fun page(url: String): List<CatalogProcessor.Release> {
-        val links = linkedPackages(url, hop = true)
+    private suspend fun page(url: String, linkFilter: String = ""): List<CatalogProcessor.Release> {
+        val links = linkedPackages(url, hop = true, linkFilter = linkFilter.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it, RegexOption.IGNORE_CASE) }.getOrNull() })
         val releases = ArrayList<CatalogProcessor.Release>(links.size)
         for (u in links) {
             val f = u.substringBefore('?').substringAfterLast('/')
@@ -1043,16 +1047,16 @@ object Orbit {
         return releases.sortedWith { a, b -> compareVersions(b.tag, a.tag) }
     }
 
-    private suspend fun linkedPackages(url: String, hop: Boolean): List<String> {
+    private suspend fun linkedPackages(url: String, hop: Boolean, linkFilter: Regex? = null): List<String> {
         val html = Net.text(url, c = Net.browser); val base = URI(url)
         fun abs(h: String) = runCatching { base.resolve(h.replace("&amp;", "&")).toString() }.getOrNull()
-        val direct = (HREF.findAll(html).map { it.groupValues[1] }.mapNotNull(::abs) + FILE_URL.findAll(html).map { it.value }).distinct().filter(::pkgFile).take(8).toList()
+        val direct = (HREF.findAll(html).map { it.groupValues[1] }.mapNotNull(::abs) + FILE_URL.findAll(html).map { it.value }).distinct().filter(::pkgFile).filter { linkFilter == null || linkFilter.containsMatchIn(it) }.take(8).toList()
         if (direct.isNotEmpty() || !hop) return direct
         val next = ANY_HREF.findAll(html).map { it.groupValues[1] }.mapNotNull(::abs).distinct().filter { link ->
             val uri = runCatching { URI(link) }.getOrNull() ?: return@filter false
             uri.host.equals(base.host, true) && HOP.containsMatchIn(uri.path.orEmpty()) && !pkgFile(link)
         }.take(4).toList()
-        return next.flatMap { runCatching { linkedPackages(it, hop = false) }.getOrDefault(emptyList()) }.distinct().take(8)
+        return next.flatMap { runCatching { linkedPackages(it, hop = false, linkFilter = linkFilter) }.getOrDefault(emptyList()) }.distinct().take(8)
     }
 
     /** "31 MB" and the same shapes the stores print next to a file. */
@@ -1490,7 +1494,7 @@ object Orbit {
         }.mapNotNull { r ->
             val allowZip = releases(o)
             val rawApks = r.assets.filter { (n, u) -> assetFile(n, allowZip) || assetFile(u, allowZip) }
-            val apks = rawApks.filter { (n, _) -> filter == null || filter.containsMatchIn(n) }
+            val apks = rawApks.filter { (n, _) -> filter == null || filter.containsMatchIn(n) != o.apkFilterInvert }
             if (apks.isEmpty() && !o.trackOnly) return@mapNotNull null
             val fromTag = vre?.find(r.tag)?.let { m -> m.groupValues.getOrNull(1)?.ifEmpty { null } ?: m.value }
             val ver = fromTag ?: CatalogProcessor.extractVersion(r.tag) ?: r.tag.removePrefix("v").ifBlank { null } ?: apks.firstOrNull()?.first?.let(CatalogProcessor::extractVersion) ?: r.date.substringBefore('T')
@@ -1697,6 +1701,7 @@ object Orbit {
         }
         val age = x("minimumUpdateAgeDays").ifEmpty { o.str("minimumUpdateAgeDays") }.toIntOrNull() ?: -1
         val relFilter = x("filterReleaseTitlesByRegEx").ifEmpty { x("releaseFilter") }
+        val invert = flag("invertAPKFilter")
         val vLatest = flag("verifyLatestTag") || flag("verifyLatestVersion")
         val resolvedIcon = listOf(icon, o.str("icon"), o.str("iconUrl"), x("icon"), x("iconUrl")).firstOrNull { it.startsWith("http", ignoreCase = true) }.orEmpty()
         val resolvedAbout = listOf(about, o.str("about"), o.str("description"), x("about"), x("description")).firstOrNull { it.isNotBlank() }.orEmpty()
@@ -1707,12 +1712,14 @@ object Orbit {
         val identity = buildList {
             if (pkgId != null) add(pkgId)
             else if (displayName.isNotBlank()) add(displayName)
-            addAll(listOf(x("apkFilterRegEx"), x("versionExtractionRegEx"), relFilter, x("filterReleaseTitlesByRegEx")).filter { it.isNotBlank() })
+            if (invert && x("apkFilterRegEx").isNotBlank()) add("invert")
+            addAll(listOf(x("customLinkFilterRegex"), x("apkFilterRegEx"), x("versionExtractionRegEx"), relFilter, x("filterReleaseTitlesByRegEx")).filter { it.isNotBlank() })
         }
         val appId = if (identity.isEmpty()) idFor(url) else idFor(url, identity.joinToString("|"))
         return OrbitApp(appId, url, name = displayName, author = o.str("author").ifBlank { x("appAuthor") },
             icon = resolvedIcon, about = resolvedAbout, packageName = id.takeIf { '.' in it && ' ' !in it },
-            apkFilter = x("apkFilterRegEx"), includePre = x("includePrereleases") == "true", versionRegex = x("versionExtractionRegEx"),
+            apkFilter = x("apkFilterRegEx"), apkFilterInvert = invert && x("apkFilterRegEx").isNotBlank(), linkFilter = x("customLinkFilterRegex"),
+            includePre = x("includePrereleases") == "true", versionRegex = x("versionExtractionRegEx"),
             releaseFilter = relFilter, verifyLatestTag = vLatest, tags = tags, addedAt = now,
             trackOnly = flag("trackOnly"), minAgeDays = age)
     }
@@ -1799,7 +1806,8 @@ object Orbit {
             buildJsonObject {
                 put("id", o.packageName ?: o.id.removePrefix(PREFIX)); put("url", o.url); put("author", o.author); put("name", o.name)
                 put("additionalSettings", json.encodeToString(JsonObject.serializer(), buildJsonObject {
-                    if (o.apkFilter.isNotBlank()) put("apkFilterRegEx", o.apkFilter); if (o.includePre) put("includePrereleases", true)
+                    if (o.apkFilter.isNotBlank()) put("apkFilterRegEx", o.apkFilter); if (o.apkFilterInvert && o.apkFilter.isNotBlank()) put("invertAPKFilter", true)
+                    if (o.linkFilter.isNotBlank()) put("customLinkFilterRegex", o.linkFilter); if (o.includePre) put("includePrereleases", true)
                     if (o.versionRegex.isNotBlank()) put("versionExtractionRegEx", o.versionRegex); if (o.about.isNotBlank()) put("about", o.about)
                     if (o.releaseFilter.isNotBlank()) put("filterReleaseTitlesByRegEx", o.releaseFilter); if (o.verifyLatestTag) put("verifyLatestTag", true)
                     if (o.trackOnly) put("trackOnly", true); if (o.minAgeDays >= 0) put("minimumUpdateAgeDays", o.minAgeDays)
@@ -2156,7 +2164,7 @@ fun OrbitApp.toItem(minDays: Int = 0, stream: String = "Stable", now: Long = Sys
 /** This entry with what a check of its source found in [f]. Everything the user set or edited stays. Null when the entry was
  *  pointed at another source or given other filters since the check began: [f] then answers an old question. */
 fun OrbitApp.withCheck(f: OrbitApp): OrbitApp? {
-    if (url != f.url || apkFilter != f.apkFilter || versionRegex != f.versionRegex || releaseFilter != f.releaseFilter ||
+    if (url != f.url || apkFilter != f.apkFilter || apkFilterInvert != f.apkFilterInvert || linkFilter != f.linkFilter || versionRegex != f.versionRegex || releaseFilter != f.releaseFilter ||
         includePre != f.includePre || verifyLatestTag != f.verifyLatestTag || token != f.token) return null
     return copy(
         name = name.ifBlank { f.name },
