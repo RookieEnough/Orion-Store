@@ -1982,8 +1982,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // waiting for a tap (#339). Auto-update keeps using the same path.
                     val st = s
                     val silentRoute = (st.rootMode || st.useShizuku || st.useDhizuku) && runCatching { tracker.elevatedReady() }.getOrDefault(false)
-                    if (queued || fromUpdateAll || silentRoute) autoInstall(item, file)
-                    else { installToast(item, file); notifyReady(item, file) }
+                    when {
+                        queued || fromUpdateAll -> autoInstall(item, file)
+                        // A download the user started, with Beyond install on, asks for its switches first, as the setting
+                        // promises ("before each install"). autoInstall hands over the saved switches, which skips that sheet.
+                        silentRoute && st.installOptions && (st.rootMode || st.useShizuku) -> installFile(item, file)
+                        silentRoute -> autoInstall(item, file)
+                        else -> { installToast(item, file); notifyReady(item, file) }
+                    }
                 }
             }
         } else upd { it.failDownload(id) }
